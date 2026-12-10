@@ -1,0 +1,78 @@
+#!/bin/bash -xv 
+#
+# swait : セマフォを待つ
+#
+# Usage : swait -f <semfile> -T <waittime> [-D <waitday>] # # 指定したファイル（セマフォ）が存在していれば正常終了
+# 存在していない場合、指定した時間までセマフォが出来るのを待ち、時間切れになったらエラーを返します
+#
+# waitday省略時は今日です
+
+while getopts f:e:T:D: OPT
+do
+  case $OPT in
+    "f" ) semfile="$OPTARG" ;;
+    "e" ) extfile="$OPTARG" ;;
+    "T" ) waittime="$OPTARG" ;;
+    "D" ) waitday="$OPTARG" ;;
+  esac
+done
+
+# コマンド書式の表示
+if [ -z "${semfile}" -o -z "${waittime}" ]; then
+  echo  "Usage : swait -f <semfile> [-e<exitfile>] -T <waittime> -D [waitday]" 1>&2
+  echo  "semfileに\*利用する場合唯一ファイルを確保お願いします" 1>&2
+  echo  "Version : 2012.2.21" 1>&2
+  exit 1
+fi
+
+# 引数の取得
+waitday=${waitday:-$(date +%Y%m%d)}
+
+#引数チェック
+if [[ ! "${waittime}" =~ "^[0-9][0-9]*$" ]]; then
+	echo "-Tに正しい時間を設定ください" 1>&2
+	exit 1	
+fi
+if [[ ! "${waitday}" =~ "^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]$" ]]; then
+        echo "-Dに正しい日付を設定ください" 1>&2
+        exit 1
+fi
+
+
+
+# 日をまたいでは待てません
+if [ 2400 -le $waittime ]; then
+  echo "semwait : Err $semfile by $waitday $waittime" 1>&2
+  exit 1
+fi
+
+# セマフォをまつ
+  nowday=$(date +%Y%m%d)
+  nowtime=$(date +%H%M)
+  echo "semwait : Now wait for $semfile by $waitday $waittime at $nowday $nowtime" 1>&2
+  while true;
+  do
+    if [ -e $semfile ]; then
+       # みつけた
+       echo "semwait : Now find $semfile by $nowday $nowtime" 1>&2
+       break;
+    fi
+    if [ -e "$extfile" ]; then
+         echo "semwait : find $extfile by $nowday $nowtime" 1>&2
+         exit 2
+    fi
+    if [ $nowday -eq $waitday ]; then
+      if [ $nowtime -ge $waittime ]; then
+         # じかんぎれ
+        echo "semwait : Cannot find $semfile by $nowday $waittime" 1>&2
+        exit 1
+      fi
+    fi
+    # まちぼうけ
+    sleep 1
+    nowday=$(date +%Y%m%d)
+    nowtime=$(date +%H%M)
+  done
+
+# おわり
+exit 0

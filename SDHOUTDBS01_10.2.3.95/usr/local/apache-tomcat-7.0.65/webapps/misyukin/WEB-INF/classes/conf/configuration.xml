@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tayers-configuration>
+
+    <!-- 用于定义特定组件配置信息 -->
+    <components>
+    </components>
+    <!-- 用来处理自定义配置内容 -->
+    <adds>
+        <add key="filepath" value="/app/develop/riskbase/output"/>
+    </adds>
+    
+    <!-- 平台相关项目 -->
+    <!-- 日志配置文件路径 -->
+    <log-config-path>conf/log.properties</log-config-path>
+    <!-- 默认语言 -->
+    <lang>zh</lang>
+    <tayers-manager-url>http://172.17.1.61:8038/tayers-manager/</tayers-manager-url>
+    <tayers-url>http://172.17.1.61:8028/tayers/</tayers-url>
+    <!-- Mybatis配置文件路径 -->
+    <mybatis-config-path>conf/mybatis.xml</mybatis-config-path>
+    <!-- Proxool配置文件路径 -->
+    <proxool-config-path>conf/proxool.xml</proxool-config-path>
+    
+</tayers-configuration>

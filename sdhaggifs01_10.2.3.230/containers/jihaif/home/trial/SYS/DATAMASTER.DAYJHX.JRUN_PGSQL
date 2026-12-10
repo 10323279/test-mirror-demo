@@ -1,0 +1,105 @@
+#!/bin/bash -xv
+#
+#//DATAMASTER.DAYJHX.JRUN_PGSQL >>> PGSQLデータに対してのCRUD作業用DATAMASTER
+#//Usage : //DATAMASTER.DAYJHX.JRUN_PGSQL <FILELIST> <FILENAME> (YYYYMMDD)
+#//例 : DATAMASTER.DAYJHX.JRUN_PGSQL <LIST.DATACRUD.DAYJHX.JRUN_PGSQL> <MSTCAOTBLSETTING> (YYYYMMDD)
+#
+#/作成課題：502670127.自動発注日配品薄＆期間特売後改善
+#/作成時間：20240320
+#/作成者　：10267114ZhouChen
+#/作成内容：PGSQLデータに対してのCRUD作業用DATAMASTER作成
+#	    今回の目的：週間一回で自動的に指定TBLゴミデータを削除すること
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 3 ] ; then
+    filelist=$1
+    filename=$2
+    sday=$3
+elif [ $# -eq 2 ] ; then
+    filelist=$1
+    filename=$2
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+#rcvsemd=/RCV/SEMAPHORE
+#rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+#lv2d=/${jobcon}/LV2
+#lv3d=/${jobcon}/LV3
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  unlock -f /tmp/lock/$(basename $0)_${sday}_${filename}.${SMART_HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動ロックファイルを生成する
+echo "$(date +%Y%m%d%H%M%S@%N)"
+mkdir -p /tmp/lock/
+lock -f /tmp/lock/$(basename $0)_${sday}_${filename}.${SMART_HOSTNAME}.LOCK -t 1
+lock_status=$?
+if [ ${lock_status} == 0 ];then
+   echo "lock is sucess"
+elif [ ${lock_status} == 2 ];then
+   echo "locking!quit!"
+   exit 0
+else
+   ERROR_TOUCH
+   #1.
+fi
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/LIST.DATACRUD.DAYJHX.JRUN_PGSQL PGSQLデータCRUD作業管理リスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//1.PGSQLのMSTCAOTABLESETTINGにより指定tableのデータを削除すること
+${sysd}/DATADEL_MSTCAOTBLSETTING.DAYJHX.JRUN_PGSQL ${filelist} ${filename} ${sday}
+
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+unlock -f /tmp/lock/$(basename $0)_${sday}_${filename}.${SMART_HOSTNAME}.LOCK
+rm -rf ${tmp}-* &>/dev/null
+exit 0

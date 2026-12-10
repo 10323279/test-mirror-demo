@@ -1,0 +1,14 @@
+select	
+	right(replicate('0',10)+cast(ProcessID as varchar),10) AS ProcessID
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified
+from trnCSPRegInfo WITH(NOLOCK)	
+where EXISTS(							
+	select 
+		* 
+	FROM 
+		Transfer_ProdImportRegInfo A 
+	where 
+		A.ProcessID=trnCSPRegInfo.ProcessID 
+	and 
+		A.Status=3					
+)

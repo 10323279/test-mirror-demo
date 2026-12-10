@@ -1,0 +1,132 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_TABLE_JAN_SPARALLEL.JAN_DELETE.SMART >>> DBとPG(5432)削除処理
+#
+# Usage : CHUPDATE_CLOCKED.DB_TABLE_JAN_SPARALLEL.JAN_DELETE.SMART
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 9 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE      # ジョブグループ
+#jobgrp=SYUTTEN      # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#1.サーバー区分 2.サーバーIP 3.DB名 4.スキーマ 5.ユーザ 6.パスワード 7.ポート番号(PostgreSQLポート) 8.削除表 9.削除表JAN列
+#sakiType sakiName sakiSV sakidb sakiSchema usr psw sakiTable sakiCol
+sakiType=$1
+sakiName=$2
+sakiSV=$3
+sakidb=$4
+sakiSchema=$5
+usr=$6
+psw=$7
+sakiTable=$8
+sakiCol=$9
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+mkdir -p ${tbld}/DISTRI_LIST
+
+zcat ${outd}/todo.gz|fmtdecimal -c1                                            >${tmp}-jan_data
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+split -l 1000 -d -a 4 "${tmp}-jan_data" "${tmp}-jan-part-"
+
+##削除
+ls "${tmp}-jan-part-"*                                                         |
+tov                                                                            |
+while read tmpFile; do
+    :>${tmp}-jan
+    cat ${tmpFile}                                                             |
+    selcol -c1                                                                 >${tmp}-jan
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ -s ${tmp}-jan ] ; then
+        janStr=$(paste -sd ',' "${tmp}-jan" | sed "s/[^,]*/'&'/g")
+        [ $? -eq 0 ] || ERROR_EXIT
+
+        ### 送信処理開始
+        # タイプにより転送
+        if [ ${sakiType} == "PG" ]; then
+            #　変量の振替
+            cat ${tbld}/SQL_PROC/PROC_PG_UPDATE_SQL_NOT_LINKED_JAN_DELETE      |
+            sed 's/{DB_SCHEMA}/'${sakiSchema}'/g'                              |
+            sed 's/{DB_TABLE}/'${sakiTable}'/g'                                |
+            sed 's/{DB_COLUMN}/'${sakiCol}'/g'                                 |
+            sed 's/{JAN_STR}/'${janStr}'/g'                                    >${tmp}-proc_update
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+            
+            # PGの実行してデータ削除
+            retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_update &> /dev/null
+            [ $? -eq 0 ] || ERROR_EXIT
+            
+            #成功後ファイル名をリストに追加する
+            echo ${sakiSV} ${sakidb} ${sakiSchema} ${sakiTable} ${ts} >> ${tbld}/DISTRI_LIST/"PG".DELETE_ONLY.${sday}."LIST"
+            [ $? -eq 0 ] || ERROR_EXIT
+        elif [ ${sakiType} == "DB" ]; then    
+            #　変量の振替
+            cat ${tbld}/SQL_PROC/PROC_DB_UPDATE_SQL_JAN_DELETE                 |
+            sed 's/{DB_DATABASE}/'${sakidb}'/g'                                |
+            sed 's/{DB_SCHEMA}/'${sakiSchema}'/g'                              |
+            sed 's/{DB_TABLE}/'${sakiTable}'/g'                                |
+            sed 's/{DB_COLUMN}/'${sakiCol}'/g'                                 |
+            sed 's/{JAN_STR}/'${janStr}'/g'                                    >${tmp}-proc_update
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        #cat ${tmp}-proc_update
+
+            # DBのストアド実行してデータ挿入
+            java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_update &> /dev/null
+            [ $? -eq 0 ] || ERROR_EXIT
+            
+            #成功後ファイル名をリストに追加する
+            echo ${sakiSV} ${sakidb} ${sakiSchema} ${sakiTable} ${ts} >> ${tbld}/DISTRI_LIST/"DB".DELETE_ONLY.${sday}."LIST"
+            [ $? -eq 0 ] || ERROR_EXIT
+        fi
+    fi
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

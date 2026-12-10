@@ -1,0 +1,1 @@
+truncate table deletedb.jan_delete_result;

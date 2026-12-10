@@ -1,0 +1,234 @@
+###/////////////////////////////////////////////////////////////////////////////////////////
+# 転送用配信リスト
+# 1.wkテーブル 2.fmtfloat項目
+###/////////////////////////////////////////////////////////////////////////////////////////
+wrk_Areas                            fmtfloat -c1,2
+wrk_Blocks                           fmtfloat -c1,2
+wrk_BranchFormat                     fmtfloat -c1
+wrk_BranchGroups                     fmtfloat -c1
+wrk_BranchPurchase                   fmtfloat -c1,5 -c7 -c12 -c19,20
+wrk_BranchPurchaseSpecial            fmtfloat -c1,5 -c7 -c12 -c19,20 
+esc_BranchPurchaseSpecial            fmtfloat -c1,5 -c7 -c12 -c19,20
+wrk_BranchSales                      fmtfloat -c1,5
+wrk_BranchSalesSpecial               fmtfloat -c1,5
+esc_BranchSalesSpecial               fmtfloat -c1,5
+wrk_BranchScale                      fmtfloat -c1
+wrk_BranchTypes                      fmtfloat -c1
+wrk_BranchUnits                      fmtfloat -c1,5
+wrk_Branches                         fmtfloat -c1 -c5,10 -c19,22 -c25
+wrk_Bundles                          fmtfloat -c1,2
+wrk_ClassConverts                    fmtfloat -c1,4
+wrk_Colors                           fmtfloat -c1
+wrk_Companies                        fmtfloat -c1 -c5 -c16
+wrk_ConditionTypes                   fmtfloat -c1 -c5
+wrk_Countries                        fmtfloat -c1
+wrk_DCTypes                          fmtfloat -c1
+wrk_DataTypes                        fmtfloat -c1
+wrk_Departments                      fmtfloat -c1 -c5
+wrk_DifBranchPurchaseInfo            fmtfloat -c1,3 -c6,7 -c16 -c20,23 -c26,27 -c35 -c38,39
+wrk_DifBranchSalesInfo               fmtfloat -c1,2 -c8,10 -c15,16
+esc_DifBranchPurchaseInfo            fmtfloat -c1,3 -c6,7 -c16 -c20,23 -c26,27 -c35 -c38,39
+wrk_esc_DifBranchPurchaseInfo        fmtfloat -c1,3 -c6,7 -c16 -c20,23 -c26,27 -c35 -c38,39
+esc_DifBranchSalesInfo               fmtfloat -c1,2 -c8,10 -c15,16
+wrk_DifProducts                      fmtfloat -c1 -c10 -c12,15 -c19,20 -c22,30 -c34,35 -c49
+wrk_DifPurchaseGroupInfo             fmtfloat -c1,3 -c8 -c10,11 
+wrk_DifSalesGroupInfo                fmtfloat -c1,2 -c7
+wrk_DisBranchPurchaseFuture          fmtfloat -c1,5 -c7 -c12 -c19,20 
+wrk_DisBranchPurchaseSpecial         fmtfloat -c1,5 -c7 -c12 -c19,20
+esc_DisBranchPurchaseSpecial         fmtfloat -c1,5 -c7 -c12 -c19,20
+wrk_DisBranchSalesSpecial            fmtfloat -c1,5
+esc_DisBranchSalesSpecial            fmtfloat -c1,5
+wrk_DisPurchaseGroupProductsFuture   fmtfloat -c1,5 -c7 -c12 -c19,20 
+esc_DisPurchaseGroupProductsFuture   fmtfloat -c1,5 -c7 -c12 -c19,20
+wrk_Divisions                        fmtfloat -c1 -c5
+wrk_Enterprises                      fmtfloat -c1
+wrk_Footholds                        fmtfloat -c1
+wrk_HandleTypes                      fmtfloat -c1
+wrk_Items                            fmtfloat -c1,4
+wrk_LargeGroups                      fmtfloat -c1
+wrk_Lines                            fmtfloat -c1 -c5
+wrk_SendControls                     fmtfloat -c1
+#wrk_MD_CompletePosControl            fmtfloat -c1
+wrk_Makers                           fmtfloat -c1,2
+wrk_MaterialTypes                    fmtfloat -c1
+wrk_MiddleGroups                     fmtfloat -c1,2
+wrk_MstBranchStopOrderInfo           fmtfloat -c1,2
+wrk_MstGroupStopOrderInfo            fmtfloat -c1,2
+wrk_MstSpecialStopOrderInfo          fmtfloat -c1,2 
+wrk_MtRebate                         fmtfloat -c1,2 -c4,10 -c12,13
+wrk_MtRebateItem                     fmtfloat -c1,4 -c6
+wrk_MtRebateOrg                      fmtfloat -c1,5
+wrk_OfficeTypes                      fmtfloat -c1
+wrk_OrderUnits                       fmtfloat -c1
+wrk_Organizations                    fmtfloat -c1
+wrk_Origins                          fmtfloat -c1
+wrk_POSTypes                         fmtfloat -c1
+wrk_Products                         fmtfloat -c1 -c10 -c12,15 -c19,20 -c22,23 -c25,28 -c32 -c50 -c52 -c62,63 -c65 -c68
+wrk_PurchaseGroupBranches            fmtfloat -c1,2
+wrk_PurchaseGroupProducts            fmtfloat -c1,5 -c7 -c12 -c19,20
+wrk_PurchaseGroups                   fmtfloat -c1
+wrk_Regions                          fmtfloat -c1
+wrk_SaleGroupBranches                fmtfloat -c1,2
+wrk_SaleGroupProducts                fmtfloat -c1,5
+wrk_SaleGroups                       fmtfloat -c1
+wrk_SeasonTypes                      fmtfloat -c1
+wrk_SetProducts                      fmtfloat -c1,2
+wrk_ShippingTypes                    fmtfloat -c1
+wrk_Sizes                            fmtfloat -c1
+wrk_SpecificationUnits               fmtfloat -c1
+wrk_States                           fmtfloat -c1
+wrk_SubDepartments                   fmtfloat -c1,2
+wrk_SubSegments                      fmtfloat -c1,5
+wrk_T_D_Address                      fmtfloat -c2
+wrk_T_D_Basic                        fmtfloat -c3 -c6,8 -c10,12
+wrk_T_D_Order                        fmtfloat -c1,3 -c5,6
+wrk_TaxRates2                        fmtfloat -c1
+wrk_TemperatureZones                 fmtfloat -c1
+wrk_Units                            fmtfloat -c1,2
+wrk_Varieties                        fmtfloat -c1,3
+#返品用
+wrk_ReturnReason                     fmtfloat -c1
+wrk_Prefectures                      fmtfloat -c1,2
+wrk_EightRegion                      fmtfloat -c1
+wrk_Agent                            fmtfloat -c1
+wrk_SyodanSyobun                     fmtfloat -c1
+wrk_Suppliers                        fmtfloat -c1 -c5,6 -c9 -c11 -c14,16 -c20,25 -c27
+### 名称マスタ_生鮮用
+wrk_Advert                           fmtfloat -c1
+wrk_AdvertPurpose                    fmtfloat -c1
+wrk_AdvertReference                  fmtfloat -c1,3
+wrk_CookingMethod                    fmtfloat -c1
+wrk_CookingMethodPurpose             fmtfloat -c1
+wrk_CookingMethodReference           fmtfloat -c1,3
+wrk_DeliveryGroup                    fmtfloat -c1
+wrk_DeliveryGroupDetails             fmtfloat -c1,2
+wrk_DeliveryGroupPurpose             fmtfloat -c1
+wrk_DeliveryGroupReference           fmtfloat -c1,4
+wrk_FreshAreaMaster                  fmtfloat -c1 -c3
+wrk_InventoryLocationLine            fmtfloat -c1,3
+wrk_InventoryLocationMaster          fmtfloat -c1
+wrk_InventoryLocationPurpose         fmtfloat -c1
+wrk_InventoryLocationReference       fmtfloat -c1,3
+wrk_OperateProcess                   fmtfloat -c1
+wrk_OperateProcessPurpose            fmtfloat -c1
+wrk_OperateProcessReference          fmtfloat -c1,3
+wrk_Preparation                      fmtfloat -c1
+wrk_PreparationCont                  fmtfloat -c1
+wrk_PreparationContPurpose           fmtfloat -c1
+wrk_PreparationContReference         fmtfloat -c1,3
+wrk_PreparationPurpose               fmtfloat -c1
+wrk_PreparationReference             fmtfloat -c1,3
+wrk_Preservation                     fmtfloat -c1
+wrk_PreservationPurpose              fmtfloat -c1
+wrk_PreservationReference            fmtfloat -c1,3
+wrk_ProcessUse                       fmtfloat -c1
+wrk_ProcessUsePurpose                fmtfloat -c1
+wrk_ProcessUseReference              fmtfloat -c1,3
+wrk_Production                       fmtfloat -c1
+wrk_ProductionPurpose                fmtfloat -c1
+wrk_ProductionReference              fmtfloat -c1,3
+wrk_ProductUseRank                   fmtfloat -c1
+wrk_PurchaseGroupMaster              fmtfloat -c1 -c3,4
+wrk_SalesRankAnyGroup                fmtfloat -c1
+wrk_ScaleType                        fmtfloat -c1
+wrk_ScaleTypePurpose                 fmtfloat -c1
+wrk_ScaleTypeReference               fmtfloat -c1,3
+wrk_SortGroup                        fmtfloat -c1
+wrk_UnitMaster                       fmtfloat -c1
+wrk_UnitPurpose                      fmtfloat -c1
+wrk_UnitReference                    fmtfloat -c1,3
+wrk_SubProductType                   fmtfloat -c1 -c3,4
+### 区分マスタ_生鮮用
+wrk_DistributionTypeMaster           fmtfloat -c1
+wrk_ProductTypes                     fmtfloat -c1
+### 取引マスタ
+wrk_Vendor                           fmtfloat -c1
+### 商品添加物マスタ
+wrk_Additive                         fmtfloat -c1,2
+### 店舗ランクマスタ
+#wrk_BranchRank                       fmtfloat -c1,2
+### 原材料グループマスタ
+wrk_MaterialGroupMaster              fmtfloat -c1,2 -c4
+wrk_MaterialGroupDetails             fmtfloat -c1,2
+### 原材料グループ用途
+wrk_MaterialGroupProcessUse          fmtfloat -c1,2
+### 材料商品単位換算マスタ
+wrk_Rate                             fmtfloat -c1,3
+### 生鮮ランク売価マスタ
+wrk_SalesRankPriceAttr               fmtfloat -c1,2 -c8
+### 生鮮ランク強度マスタ
+wrk_SalesRankStore                   fmtfloat -c1,3
+### 商品レシピマスタ
+wrk_RecipeMaster                     fmtfloat -c1,5
+wrk_RecipeMasterMGroup               fmtfloat -c1,5
+### 商品生鮮マスタ
+wrk_BaseProducts                     fmtfloat -c1
+wrk_InProductAttri                   fmtfloat -c1,2 
+wrk_PcProductAttri                   fmtfloat -c1,2
+wrk_PcProductAttriBranchs            fmtfloat -c1,2
+wrk_PurchaseSaleAreas                fmtfloat -c1,2 -c4 -c12 -c21,22 
+wrk_PurchaseSaleBranchs              fmtfloat -c1,2 -c4 -c11 -c18
+### 品揃えエリアマスタ
+#wrk_ProductUseAreas                  fmtfloat -c1,3
+### 店舗別品揃えマスタ
+wrk_ProductUseBranchs                fmtfloat -c1,3
+### 作業手順マスタ
+wrk_OperateStepDetails               fmtfloat -c1,3
+### 作業手順完成図
+wrk_OperateStep                      fmtfloat -c1,2
+### 商品棚卸場所
+wrk_InventoryLocations               fmtfloat -c1,2
+### 自動振替マスタ
+wrk_AutoTransMaster                  fmtfloat -c1,3
+### 商品契約マスタ
+wrk_trans_mtlogiitem                 fmtfloat -c3,6
+### 商品配送店舗マスタ
+wrk_trans_mtlogiitemstore            fmtfloat -c3,7
+### 配送便発注洗替管理
+wrk_trans_mtlogimail                 fmtfloat -c3,4
+### 店舗マスタDCセンタ属性
+wrk_trans_mtlogistoredc              fmtfloat -c3,4
+### 店舗マスタ通過センタ属性
+wrk_trans_mtlogistoretc              fmtfloat -c3,7
+### ベンダ物流契約
+wrk_trans_mtlogivendor               fmtfloat -c3,5
+### 取引先別(ライン別)センタ物流料率
+wrk_trans_mtlogivendorcenterfee      fmtfloat -c3,4
+### ベンダ店舗個別設定
+wrk_trans_mtlogivendorstore          fmtfloat -c3,4 -c7,9
+### ベンダ店舗個別設定
+wrk_trans_MtLogiVendorStore          fmtfloat -c3,4 -c7,9
+### 商品契約マスタ
+wrk_trans_MtLogiItem                 fmtfloat -c3,6
+### 商品配送店舗マスタ
+wrk_trans_MtLogiItemStore            fmtfloat -c3,7
+### 配送便発注洗替管理
+wrk_trans_MtLogiMail                 fmtfloat -c3,4
+### 店舗マスタ通過センタ属性
+wrk_trans_MtLogiStoreTC              fmtfloat -c3,7
+### ベンダ物流契約
+wrk_trans_MtLogiVendor               fmtfloat -c3,5
+### 取引先別(ライン別)センタ物流料率
+wrk_trans_MtLogiVendorCenterfee      fmtfloat -c3,4
+### 店舗マスタDCセンタ属性
+wrk_trans_MtLogiStoreDC              fmtfloat -c3,4
+### 棚卸使用単位
+wrk_InventoryUseUnit                 fmtfloat -c1,2
+### 医薬品マスタ
+wrk_MtItemMedicalAttr                fmtfloat -c1,2
+###計量器配信不可設定作成
+wrk_ScaleNotDelivery                 fmtfloat -c1,3
+###売変データマスタ
+wrk_pacer_pricealter_dirinfo         fmtfloat -c2 -c11 -c13 -c15 -c17 -c24
+###棚割指示書マスタ作成
+wrk_sn_instruction                 fmtfloat -c3,4 -c6
+wrk_sn_instructioncutproinfo                 fmtfloat -c2,3 -c7,8
+wrk_sn_instructioncutproshelf                 fmtfloat -c3,4
+wrk_sn_instructiondetail                 fmtfloat -c2
+wrk_sn_instructionnewproinfo                 fmtfloat -c2,3 -c7,8
+wrk_sn_instructionnewproshelf                 fmtfloat -c3,4
+###内税外税マスタ
+wrk_mst_inclusive_tax_target                fmtfloat -c1,2
+### SHELF
+wrk_mst_shelf                fmtfloat -c1,4
+wrk_mst_shelfname                fmtfloat -c1,2

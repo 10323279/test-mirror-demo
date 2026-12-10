@@ -1,0 +1,205 @@
+#!/bin/bash -xv
+#
+# DATADELETE.DAYJHX.BYMODIFY >>>S_SYS_092_保存期間以外のデータを削除
+#
+# Usage : DATADELETE.DAYJHX.BYMODIFY <YYYYMMDD>
+#
+# Written by Jianghuifen
+#LIST.DATADELETE.DAYJHX.BYMODIFY
+#1:保存日数 2:SMART_JOBCON 3:削除データアドレス
+#30 JIHAX /JIHAX/LV3
+#100 JIHAXM /JIHAXM/LV3
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+
+#引き数の確認
+sday=$1
+paramNum=0
+if [ $# -eq ${paramNum} ] ;then
+   sday=$(date +%Y%m%d)
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+
+#日付変数
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+#処理部
+#/////////////////////////////////////////////////////////////////////////
+
+yday=$(sdate ${sday}/-1)
+y7day=$(sdate ${sday}/-7)
+
+# ファイルが有るかどうか、チェックする
+[ ! -e ${tbld}/LIST.DATADELETE.DAYJHX.BYMODIFY ] && ERROR_TOUCH
+
+mkdir -p /${jobcon}/DELETEBK
+
+# 削除用リストデータ取得
+cat ${tbld}/LIST.DATADELETE.DAYJHX.BYMODIFY    |
+# 1:保留日数 2:JOBGROUP 3:SETDIR 4.flg 
+cln                                                      |
+# 1:保留日数 2:JOBGROUP 3:SETDIR 4.flg
+awk  '$1!~/^#/&&($2=="'${jobcon}'"||$2=="_"){print $1,$2,$3,$4}' |
+# 1:保留日数 2:JOBGROUP 3.SETDIR 4.flg
+tee  ${tmp}-list                                         |
+# 1:保留日数 2:JOBGROUP 3.SETDIR 4.flg
+awk '$4==3{print $3}'                                    |
+#1.SETDIR
+toh -l " -o -path "                                      >${tmp}-listout
+#1.除外対象アドレス
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+dirout=$(cat ${tmp}-listout)
+preflg=" -path "
+#afterflg="\" "
+
+# 削除データフォイルドのリストを取得する
+:>${tmp}-dirlist
+cat ${tmp}-list   |
+# 1:保留日数 2:JOBGROUP 3.SETDIR 4.flg
+awk '$4==1{print $1,$3}'             |
+#1:保留日数 2:SETDIR
+while read dates1 setdir; do
+    [ ! -e ${setdir} ] && continue
+    find ${setdir} \( ${preflg}${dirout} \) -prune -o -mtime +${dates1} -type d  -print >>${tmp}-dirlist
+    #1:フォイルドadress
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#LV2 LV3以外削除データフォイルドのリストを取得する
+:>${tmp}-dirlist-special
+cat ${tmp}-list   |
+# 1:保留日数 2:JOBGROUP 3.SETDIR 4.flg
+awk '$4==2{print $1,$3}'             |
+#1:保留日数 2:SETDIR
+while read dates1special setdirspecial; do
+    [ ! -e ${setdirspecial} ] && continue
+    find ${setdirspecial} \( ${preflg}${dirout} \) -prune -o -mtime +${dates1special} -type d  -print >>${tmp}-dirlist-special
+    #1:フォイルドadress
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#フォイルド名整理⇒xxxx/日付 まで
+cat ${tmp}-dirlist ${tmp}-dirlist-special   |
+#1:フォイルドadress
+awk -F "/" '{print $0,$NF}'                 |
+#1:フォイルドadress 2:最後層の名称
+#最後層の名称=日付名
+awk 'length($2)==8{maedirspecial=substr($1,1,length($1)-length($2)-1);print $0,maedirspecial}'|
+#1:フォイルドadress 2:最後層の名称 3:次後層のADRESS名称
+awk '$2~/^([0-9])+$/{print $1,$3}'                         >${tmp}-dirlist-tmp
+#1:フォイルドadress 2:次後層のADRESS名称
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#------------------------------
+
+#削除あるべきフォイルド移動
+cat ${tmp}-dirlist-tmp                  |
+#1:フォイルドadress 2:次後層のADRESS名称
+while read dirzen dirmv; do
+    mkdir -p /${jobcon}/DELETEBK/${sday}${dirmv}
+    mv ${dirzen} /${jobcon}/DELETEBK/${sday}${dirzen}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+       
+##ファイル移動
+# 削除用リストデータ取得
+:>${tmp}-filelist
+cat ${tmp}-list   |
+# 1:保留日数 2:JOBGROUP 3.SETDIR 4.flg
+awk '$4==1{print $1,$3}'             |
+#1:保留日数 2:SETDIR
+while read dates2 setdir2; do
+    [ ! -e ${setdir2} ] && continue
+    find ${setdir2} \( ${preflg}${dirout} \) -prune -o -mtime +${dates2} -type f  -print >>${tmp}-filelist
+    #1:ファイルadress
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#Lv2 LV3以外ファイル移動
+# 削除用リストデータ取得
+:>${tmp}-filelist-special
+cat ${tmp}-list   |
+# 1:保留日数 2:JOBGROUP 3.SETDIR 4.flg
+awk '$4==2{print $1,$3}'             |
+#1:保留日数 2:SETDIR
+while read dates2special setdir2special; do
+     [ ! -e ${setdir2special} ] && continue
+    find ${setdir2special} \( ${preflg}${dirout} \) -prune -o -mtime +${dates2special} -type f  -print >>${tmp}-filelist-special
+    #1:ファイルadress
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#フォイルド名整理⇒xxxx/日付 まで
+cat ${tmp}-filelist  ${tmp}-filelist-special        |
+#1:ファイルadress
+awk -F "/" '{print $0,$NF}'                         |
+#1:ファイルadress 2:fileの名称
+awk '{maedirfilespecial=substr($1,1,length($1)-length($2)-1);print $0,maedirfilespecial}'|
+#1:ファイルadress 2:fileの名称 3:次後層のADRESS名称
+selcol -c1 -c3                                      >${tmp}-filelist-tmp
+#1:ファイルadress 2:次後層のADRESS名称
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#削除あるべきフォイルド移動
+cat ${tmp}-filelist-tmp     |
+while read filezen filedirmv;do
+   mkdir -p /${jobcon}/DELETEBK/${sday}${filedirmv}
+   mv ${filezen} /${jobcon}/DELETEBK/${sday}${filezen}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+cat ${tmp}-dirlist-tmp  ${tmp}-filelist-tmp       |
+gzip -f                                           >/${jobcon}/DELETEBK/${sday}.gz
+
+#---------------------------昨日BK削除
+rm -rf /${jobcon}/DELETEBK/${y7day}
+
+#---------------------------Memory Clear
+freecache -r  /${jobcon}/LV3
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

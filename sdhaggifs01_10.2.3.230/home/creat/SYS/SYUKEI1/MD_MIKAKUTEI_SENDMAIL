@@ -1,0 +1,121 @@
+#!/bin/bash -xv
+#
+# 未確定ファクタリングベンダーリスト送信
+# Usage : MD_MIKAKUTEI_SENDMAIL <to> [<cc>] <attach-file-path>
+#
+# Written by : fujiki / Date:2018/05/28
+# Update by : tou.kenichirou / Date:2018/05/28
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#環境変数
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=/home/creat/SEMAPHORE
+sname=$(basename $0)
+sday=$(date +%Y%m%d)
+logd=/home/creat/LOG
+#mTitle=ファクタリング未確定ベンダー一覧
+#mFrom='systemAdmin<admin@cn.tre-inc.com>'
+#sv_ip="10.2.1.211"
+mFrom='systemAdminadmin@me.trial-net.co.jp'
+sv_ip="157.7.165.201"
+eday=$4
+cmonth=$(echo $5 | substr -c1.1.2 | fmtdecimal -c1)
+cday=$(echo $5 | substr -c1.3.2 | fmtdecimal -c1)
+
+#echo $eday
+#echo $cmonth
+#echo $cday
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    exit 1
+}
+
+##########################################################################
+# 追加
+##########################################################################
+
+### 件名作成 ###
+mTitle="【締日"${eday}"営業日経過】締日　"${cmonth}"月"${cday}"日　ファクタリング支払未確定対象取引先"
+
+#echo $mTitle
+
+##########################################################################
+# ここまで
+##########################################################################
+
+
+if [ $# -eq 4 ]; then
+  addrTo=$1
+  addrCc=""
+  filed=$2
+elif [ $# -eq 5 ]; then
+  addrTo=$1
+  addrCc="-c "$2
+  filed=$3
+else 
+  echo "Usage: ${sname} <to> [<cc>] <attach-file-path>"
+  exit 1
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# メール中身
+cat <<FIN >${tmp}-mail
+お疲れ様です。
+支払未確定のファクタリングベンダーリストの自動送信です。
+
+締日${eday}営業日経過していますが、支払未確定の取引先となります、支払確定をお願いします。
+データ詳細は添付資料ご参照ください。
+
+以上です。
+よろしくお願いします。
+FIN
+
+# メール中身(ファイルサイズ＞5M)
+cat <<FIN >${tmp}-mail5000
+お疲れ様です。
+支払未確定のファクタリングベンダーリストの自動送信です。
+
+締日${eday}営業日経過していますが、支払未確定の取引先となります、支払確定をお願いします。
+ファイルサイズが5Mを超えているので、下記のパスからコピーしてください。
+サーバー：${HOSTNAME}
+パス：${filed}
+
+以上です。
+よろしくお願いします。
+FIN
+
+fileSize=`du -k ${filed} | awk '{print $1}'`
+
+#ファイルサイズ5Mを超えるかチェック
+if [ ${fileSize} -le 5000 ]
+   then
+        # メール送信
+        # mutt -e "my_hdr from:${mFrom}" ${addrTo} ${addrCc} -s ${mTitle} -a ${filed} <${tmp}-mail
+        smail_attach2  -v ${sv_ip} -f ${mFrom} -t ${addrTo} ${addrCc} -s ${mTitle} -a ${filed} ${tmp}-mail
+        [ $? -eq 0 ] || ERROR_EXIT
+   else
+        # mutt -e "my_hdr from:${mFrom}" ${addrTo} ${addrCc} -s ${mTitle} <${tmp}-mail5000
+        smail_attach2  -v ${sv_ip} -f ${mFrom} -t ${addrTo} ${addrCc} -s ${mTitle} ${tmp}-mail5000
+        [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+rm -rf ${tmp}* &>/dev/null
+exit 0

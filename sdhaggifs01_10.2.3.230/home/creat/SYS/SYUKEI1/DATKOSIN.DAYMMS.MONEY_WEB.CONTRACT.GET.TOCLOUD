@@ -1,0 +1,97 @@
+#!/bin/bash -xv
+#
+# DATKOSIN.DAYMMS.MONEY_WEB.CONTRACT.GET >>DBからLV3データ作成
+# Usage : DATKOSIN.DAYMMS.MONEY_WEB.CONTRACT.GET
+#
+# Written by zhangyujing /Date : 20201214
+
+HOME=/home/creat
+logd=${HOME}/LOG
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+lv3d=/SYUKEI1/LV3/URE_MONEY/MONEY_WEB
+mstd=${lv3d}/MST                  # 共通テーブルディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+# 引き数の確認
+if [ $# -eq 1 ];then
+  sday=$(date -d $1 "+%Y%m%d")
+else
+  sday=$(date +%Y%m%d)
+fi
+
+tday=$(sdate ${sday}d/-1)
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+cat ${mstd}/LIST.DISTRI.MONEY_WEB.CONTRACT                                      |
+#1:ターゲットファイル名 2:ターゲットディレクトリ 3:エンドファイルディレクトリ 
+#4:サーバーIP(接続サーバー(詳細/home/DB/SQLSVR_CONNに設定))
+#5:port 6:DataBase 7:ユーザ 8:パスワード 9:sqlファイル(全パス)
+sed '/^#/d;s/\t/ /g'                                                           |
+cln                                                                 >${tmp}-list
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-list ] ; then
+  cat $tmp-list                                                                |
+  while read data dir enddir server port db user password sqlfile;do
+    [ -e ${mstd}/SQL_GET/${sqlfile} ] || ERROR_EXIT
+    mkdir -p ${dir}  
+    cat ${mstd}/SQL_GET/${sqlfile}                                             |
+    sed 's/${tday}/'''${tday}'''/g'                                            |
+    jd2s_pg.jar -P -p${port} -s${server}:${db}:${user}:${password} -q -        |
+    sed 's/_/0/g'                                                              |
+    #sed 's/-//g'                                                               |
+    awk '{gsub("-","",$3);print}'                                              |
+    fmtfixed -w4 -c1                                                           |
+    ssort -k1                                                                  |
+    gzip -c                                                   >${dir}/${data}_${sday}.gz
+    if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] ; then
+      touch ${enddir}/${data}_${sday}.END
+    else
+      ERROR_EXIT
+    fi
+    rclone copy -v ${dir}/${data}_${sday}.gz gs:${gcsd}/DBRCV/URE_MONEY/
+    [ $? -eq 0 ] || ERROR_EXIT
+    rm ${dir}/${data}_${sday}.gz
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT                                  
+  :; done
+else
+  ERROR_EXIT
+fi
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

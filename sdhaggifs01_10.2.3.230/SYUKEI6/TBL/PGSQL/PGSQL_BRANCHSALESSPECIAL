@@ -1,0 +1,27 @@
+DELETE FROM SCHEMA.branchsalesspecial;
+INSERT INTO SCHEMA.branchsalesspecial
+SELECT
+	productcd
+	,branchcd
+	,processid
+	,processline
+	,conditiontype
+	,standardprice
+	,salesstartdate
+	,salesenddate
+	,mdcd
+	,limitbargainstatus
+	,sourcetype
+	,freecolumn1
+	,freecolumn2
+	,freecolumn3
+	,freecolumn4
+	,freecolumn5
+	,author
+	,maintainer
+	,registered
+	,modified
+FROM
+    rcv_coresaver.wrk_branchsalesspecial
+WHERE 
+    delflag = 0 ;

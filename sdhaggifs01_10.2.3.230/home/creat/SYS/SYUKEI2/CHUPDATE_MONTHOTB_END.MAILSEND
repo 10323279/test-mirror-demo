@@ -1,0 +1,151 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_MONTHOTB_END.MAILSEND  >>> OTB完了報告自動送信
+# Usage : CHUPDATE_SIRE_UNYO.MAILSEND
+#
+# Written by WenChunYan / Date : 2021/10/25
+# Altered by: Jiang.Lan Date :20220208 集計Serverｸﾗｳﾄﾞ化
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI2/LV3/OTB/TBL                    #通常マスタ保管
+
+
+if [ $# -eq 1 ]; then
+    flg=$1
+    smon=$(sdate thismonth/-1)
+elif [ $# -eq 3 ]; then
+    flg=$1
+    filepath=$2
+    smon=$3
+else
+    exit 1
+fi
+year=${smon:0:4}
+month=${smon:4:2}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#メール送信用サーバーIP
+cat ${tbld}/SND_MAIL/MST_IP                                                    |
+#01：メールIP
+sed  '/^$/d'                                                                   |
+#01：メールIP
+grep -v "^#"                                                        >${tmp}-mailip
+#01：メールIP
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+sv_ip=$(awk '{print $1}' ${tmp}-mailip)
+[ -z ${sv_ip} ] && ERROR_EXIT
+
+#該当メール関連者確定
+cat ${tbld}/SND_MAIL/MST_MAILFROMTO                                            |
+#01:maleFLG 02:メール差出人 03:メール宛先対象 04:メールCC対象
+sed  '/^$/d'                                                                   |
+#01:maleFLG 02:メール差出人 03:メール宛先対象 04:メールCC対象
+grep -v "^#"                                                                   |
+#01:maleFLG 02:メール差出人 03:メール宛先対象 04:メールCC対象
+awk '$1=='${flg}'{print $2,$3,$4}'                                   >${tmp}-mailfromto
+#01:メール差出人 02:メール宛先対象 03:メールCC対象
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#メール差出人確定
+addr_from=$(awk '{print $1}' ${tmp}-mailfromto|kuniq -k1|toh -l,)
+#01:メール差出人
+[ -z ${addr_from} ] && ERROR_EXIT
+
+#メール宛先対象者確定
+selcol -c2 ${tmp}-mailfromto                                         >${tmp}-mailto
+#01:メール宛先対象
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+addr_to=$(awk '{print $1}' ${tmp}-mailto|toh -l,)
+[ -z ${addr_to} ] && ERROR_EXIT
+
+#CCメールアドレス確定
+selcol -c3 ${tmp}-mailfromto                                        >${tmp}-mailcc
+#01:メールCC対象
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+addr_cc=$(awk '{print $1}' ${tmp}-mailcc|toh -l,)
+#[ -z ${addr_cc} ] && ERROR_EXIT
+
+#メール送信内容
+remark=$(echo ${flg}|awk '{printf("%04d\n",$0)}')
+
+cat ${tbld}/SND_MAIL/MST_MAILTEXT_${remark}                                    |
+#01:メールテキスト
+sed 's/${smon}/'${smon}'/g'                                                   |
+#01:メールテキスト
+sed 's/,/\r\n/g'                                                   >${tmp}-mailtxt
+#01:メールテキスト
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#該当のメール名、添付有無確定
+cat ${tbld}/SND_MAIL/MST_MAILSUBJECT                                           |
+#01:mailflg 02:メール名 03:添付有無
+sed  '/^$/d'                                                                   |
+#01:mailflg 02:メール名 03:添付有無
+grep -v "^#"                                                                   |
+#01:mailflg 02:メール名 03:添付有無
+awk '$1=='${flg}'{print $2,$3}'                                 >${tmp}-mailsubject
+#01:メール名 02:添付有無
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+subject=$(awk '{print $1}' ${tmp}-mailsubject|kuniq -k1)
+mailnm="【自動処理通知】"${year}"年"${month}"月"${subject}
+filepathflg=$(awk '{print $2}' ${tmp}-mailsubject|kuniq -k1)
+
+if [ ${filepathflg} != 0 ]; then
+    #メール内容
+    cat ${tmp}-mailtxt                                                               |
+    #01:メールテキスト
+    #smail_attach2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${mailnm} -a ${filepath}
+    smail_attach2_v2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${mailnm} -a ${filepath} -p 587 -w SystemM@1L
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+else
+    #メール内容
+    cat ${tmp}-mailtxt                                                               |
+    #01:メールテキスト
+    #smail -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${mailnm}
+    smail_v2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${mailnm} -p 587 -w SystemM@1L
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+# 終了処理
+#///////////////////////////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-*
+exit 0

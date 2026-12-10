@@ -1,0 +1,264 @@
+#!/bin/bash -xv
+#
+# 店別商品ﾏｽﾀsv統廃合(共通送信対応だけ)
+# 処理名: DISTRI.DAYSK.MASTER.WKTOMASTER.SPARALLEL_SUB >>> 受信SVへ送信する
+# Usage : DISTRI.DAYSK.MASTER.WKTOMASTER.SPARALLEL_SUB
+# 引数　: <wkテーブル> <サーバーIP> <サーバー区分(DB/PG)> <送信先サーバーID> <LV3データ元> <対象日時> <dateType> <送信データ>
+#
+# Author : Lv.xuanxuan / Date : 2018-02-26
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+wkTable=$1                # 処理するwkテーブル名
+svIP=$2                   # サーバーIP
+svKn=$3                   # サーバー区分(DB:sql / PG:postgres)
+svID=$4                   # 送信先サーバーID
+gzlv3=$5
+smin=$6                   # 対象日時(復旧時も使う)
+dataType=$7               # データタイプ(REAL:リアル/DAILY:日次)
+sndData=$8                # 送信データ
+
+# 変数定義
+sday=${smin:0:8}          # 対象日
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI6/LV3
+tbld=/SYUKEI6/TBL
+datamaster=DISTRI.DAYSK.MASTER.WKTOMASTER    # 親処理名
+logProc=PROC_NEWMDSendTableControl
+title=$(echo ${datamaster} ${wkTable} ${smin} $(date +%Y%m%d%H%M%S))
+# 1.参照処理 2.wkテーブル 3.対象日時 4.処理日時
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+# 異常発生する時、調査のため、logfile情報を追加する
+loopCnt=4                           # 失敗時の最大Loop回数（４だけど、実は3回）
+#waitTim=300                         # 指定時間(秒)待って、次の実行開始する
+waitTim=20
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+### ------------------------------------------------------------------------- ###
+### 該当wkTable受信SV情報取得
+if [ ${dataType} == "REAL" ] ; then
+    configD=LIST.DISTRI.DAYSK.MASTER_CONFIG_REAL
+elif [ ${dataType} == "DAILY" ] ; then
+    configD=LIST.DISTRI.DAYSK.MASTER_CONFIG_DAILY
+fi
+
+cat ${tbld}/${configD}                                                          |
+# 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル 7.処理用ストアド名
+# 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列 13.転換前(From) 14.転換後(To) 15.サーバー区分 16.シリーズ
+cln                                                                             |
+awk '$1!~/^#/ && $6=="'${wkTable}'"'                                            |
+hejoin -k3,4 <(echo ${svID} ${svIP}) -                                          |
+head -n1                                                                        > ${tmp}-dbcon
+# 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル 7.処理用ストアド名
+# 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列 13.転換前(From) 14.転換後(To) 15.サーバー区分 16.シリーズ
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 共通パラメータ設定
+db=$(selcol -c5 ${tmp}-dbcon)           # 受信DB
+procID=$(selcol -c7 ${tmp}-dbcon)       # PROC名
+pgSVID=$(selcol -c8 ${tmp}-dbcon)       # Postgres用サーバーID
+user=$(cat /home/DB/SQLSVR_CONN |awk '$1!~/^#/' |hejoin -k1,2 <(echo ${svID} ${svIP}) - |selcol -c3 |head -n1) # ユーザー
+psw=$(cat /home/DB/SQLSVR_CONN |awk '$1!~/^#/' |hejoin -k1,2 <(echo ${svID} ${svIP}) - |selcol -c4 |head -n1)  # パスワード
+### SQL2000対象判断(0:非sql2000対象)
+sql2000=$(cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_IPOFSQL2000 | awk '$1!~/^#/' | awk '$1=="'${svIP}'"' | rowc)
+### 一本化用パラメータ設定
+paraProc="PROC_WrkToMst_MasterDB_NNNN_SendData"  # 一本化共通処理名(固定)
+paraKeys=$(selcol -c10 ${tmp}-dbcon)     # キー列
+paraOpes=$(selcol -c11 ${tmp}-dbcon)     # 操作列
+paraUpdDB=$(selcol -c8 ${tmp}-dbcon)     # 反映先DB
+paraUpdTB=$(selcol -c9 ${tmp}-dbcon)     # 反映先テーブル
+paraSpeCols=$(selcol -c12 ${tmp}-dbcon)  # 特殊加工列
+paraSpeFrom=$(selcol -c13 ${tmp}-dbcon)  # 特殊加工、転換前の字符
+paraSpeTo=$(selcol -c14 ${tmp}-dbcon)    # 特殊加工、転換後の字符
+### 一本化じゃない場合、引数なし
+if [ ${procID} != ${paraProc} ]; then
+    paras=""
+else
+    paras=$(echo "'${db}','${wkTable}','${paraKeys}','${paraOpes}','${paraUpdDB}','${paraUpdTB}','${paraSpeCols}','${paraSpeFrom}','${paraSpeTo}'")
+fi
+
+### 事前定義処理
+# SQL処理系用
+echo " TRUNCATE TABLE ${db}.dbo.${wkTable}"                                     > ${tmp}-sql_truncate
+echo " exec ${db}.dbo.${logProc} ${wkTable},0,0"                                > ${tmp}-sql_start
+echo " exec ${db}.dbo.${logProc} ${wkTable},0,1"                                > ${tmp}-sql_end
+echo " exec ${db}.dbo.${procID} ${paras}"                                       > ${tmp}-sql_update
+
+# Postgres処理系用
+echo " TRUNCATE TABLE ${pgSVID}.${db}.${wkTable}"                               > ${tmp}-pg_truncate
+echo " select * from ${db}.${logProc}('"${wkTable}"',0,0)"                      > ${tmp}-pg_start
+echo " select * from ${db}.${logProc}('"${wkTable}"',0,1)"                      > ${tmp}-pg_end
+echo " select * from ${db}.${procID}()"                                         > ${tmp}-pg_update
+
+### メッセージ定義
+errStep10="Step1.ストアド開始起動が失敗しました"
+errStep21="Step2.ワークテーブルクリアが失敗しました"
+errStep22="Step2.ストアド終了起動が失敗しました"
+errStep31="Step3.対象テーブルへデータ挿入は失敗しました"
+errStep32="Step3.ストアド終了起動が失敗しました"
+msgStep40="Step4.無ストアド処理成功しました"
+errStep41="Step4.ストアド更新は失敗しました"
+msgStep41="Step4.ストアド更新は成功しました"
+errStep50="Step5.ストアド終了起動が失敗しました"
+msgStep60="Step6.送信データがありません"
+errWait01="サーバー接続上限回数に超えた失敗"
+errWait02="サーバーに接続不可"
+
+### データ送信
+if [ -s ${sndData} ] ;then
+
+    ### 送信前に送信先への接続状態確認
+    Times=1         # 実行回数(初期)
+    maxCycle=3      # 最大ループ回数
+    maxWaitTime=20  # 最大待ち時間(秒)
+    while true; do
+        ping -c 1 ${svIP}
+        if [ $? -eq 0 ]; then
+            break
+        else
+            if [ ${Times} -gt ${maxCycle} ]; then
+                echo ${title} "NG" ${svIP} ${errWait01} ${svKn} ${dataType} ${logfile}                             >> ${lv3d}/MST/ERROR_LOG/${sday}
+                ERROR_EXIT
+            else
+                echo ${title} "NG" ${svIP} "${Times}回目"${errWait02} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday}
+                Times=$((Times+1))      # 実行回数+１
+                sleep ${maxWaitTime}    # 待ち
+            fi
+        fi
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### SQL処理系送信
+    if [ ${svKn} == "DB" ]; then
+        # 起動フラグ挿入
+        retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_start'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep10} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ; 
+                          ERROR_EXIT ; }
+
+        # wkテーブルクリア
+        retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_truncate'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep21} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ; 
+                          retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_end' ;
+                          [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep22} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ;
+                          ERROR_EXIT ; }
+
+        # wkテーブルにデータ挿入
+        if [ ${sql2000} -eq 0 ]; then
+            retry2 -r${loopCnt} -w${waitTim} '/home/SMART_TRIAL/dbset -C '${svID}' -d '${db}' -t '${wkTable}' '${sndData}
+            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep31} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                          retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_end' ;
+                          [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep32} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ;
+                          ERROR_EXIT ; }
+        else
+            # SQL2000サーバーへ送信対応
+            retry -r${loopCnt} -w${waitTim} 'jdfs.jar -s'${svIP}':'${db}':'${wkTable}':'${user}':'${psw}' -f'${sndData}
+            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep31} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                          retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_end' ;
+                          [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep32} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ;
+                          ERROR_EXIT ; }
+        fi
+
+        if [ ${procID} == "_" ]; then
+            # ストアド処理なしの場合
+            echo ${title} "OK" ${svIP} ${msgStep40} ${svKn} ${dataType} ${logfile}                                 >> ${lv3d}/MST/ERROR_LOG/${sday} 
+        else
+            # wkデータto目的テーブルへのストアド
+            retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_update'
+            [ $? -eq 0 ] && { echo ${title} "OK" ${svIP} ${msgStep41} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday} ; } \
+                         || { echo ${title} "NG" ${svIP} ${errStep41} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                            retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_end' ;
+                            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep50} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ;
+                            ERROR_EXIT ; }
+        fi
+
+        # 終了フラグ挿入
+        retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${svIP}':'${db}':'${user}':'${psw}' -q'${tmp}'-sql_end'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep50} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ; 
+                          ERROR_EXIT ; }
+
+    ### Postgres処理系送信
+    elif [ ${svKn} == "PG" ]; then
+        # 起動フラグ挿入
+        retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_start'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep10} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                          ERROR_EXIT ; }  
+
+        # wkテーブルクリア
+        retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_truncate'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep21} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                          retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_end' ;
+                          [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep22} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ;
+                          ERROR_EXIT ; }
+
+        # wkテーブルにデータ挿入
+        retry -r${loopCnt} -w${waitTim} 'jdfs_pg.jar -P -s'${svIP}':'${pgSVID}':'${db}'.'${wkTable}':'${user}':'${psw}' -f'${sndData}
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep31} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                          retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_end' ;
+                          [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep32} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ;
+                          ERROR_EXIT ; }
+
+        if [ ${procID} == "_" ]; then
+            # ストアド処理なしの場合
+            echo ${title} "OK" ${svIP} ${msgStep40} ${svKn} ${dataType} ${logfile}                                 >> ${lv3d}/MST/ERROR_LOG/${sday}
+        else
+            # wkデータto目的テーブルへのストアド
+            retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_update'
+            [ $? -eq 0 ] && { echo ${title} "OK" ${svIP} ${msgStep41} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday} ; } \
+                         || { echo ${title} "NG" ${svIP} ${errStep41} ${svKn} ${dataType} ${logfile}               >> ${lv3d}/MST/ERROR_LOG/${sday} ; 
+                            retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_end' ;
+                            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep50} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; } ; 
+                            ERROR_EXIT ; }
+        fi
+
+        # 終了フラグ挿入
+        retry -r${loopCnt} -w${waitTim} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_end'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep50} ${svKn} ${dataType} ${logfile}                   >> ${lv3d}/MST/ERROR_LOG/${sday} ; 
+                          ERROR_EXIT ; }
+
+    ### 未定義タイプ
+    else
+        #### DB/PG以外のは異常状況です、異常終了
+        echo ${title} "NG" ${svIP} "未定義処理タイプ" ${svKn} ${dataType} ${logfile}                               >> ${lv3d}/MST/ERROR_LOG/${sday}
+        ERROR_EXIT 
+    fi
+
+else
+    # 差分データ無し終了
+    echo ${title} "OK" ${svIP} ${msgStep60} ${svKn} ${dataType} ${logfile}                                         >> ${lv3d}/MST/ERROR_LOG/${sday}
+fi
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

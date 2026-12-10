@@ -1,0 +1,243 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_SCP_IN.SYSTEM >>> 集計サーバーから送信
+# Usage : ETLCOMMON_DISTRI_SCP_IN.SYSTEM
+#
+# Written by Zhang.Yunfeng /Date:20220118 集計Serverｸﾗｳﾄﾞ化
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+ts=$(date +%Y%m%d%H%M%S)
+sday=$(date +%Y%m%d)
+logday=$(date  +"%Y%m%d" -d  "-7 days" )
+confd=/home/config
+frmsv=SDHSUMSMT04
+jobgroup=SYUKEI4
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+  para="ALL" 
+elif [ $# -eq 1 ] ; then
+  para=$1
+else
+  exit 1
+fi
+
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${frmsv}/ETLCOMMON
+rcvd=/RCV/GCS/${frmsv}/ETLCOMMON
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${ts}
+    exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${ts}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+if [ ${para} == "ALL" ]; then
+    awk '$1!~/^#/' /${jobgroup}/TBL/ETLCOMMON_DISTRILIST                            |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    cln                                                                             |
+    awk '$12==1'                                                                    |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    awk '$1!~/^#/' /${jobgroup}/TBL/ETLCOMMON_DISTRILIST                            |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    sed 's/\t/ /g'                                                                  |
+    cln                                                                             |
+    #grep ${para}                                                                   |
+    awk '$12==1 && $1=="'${para}'"'                                                 |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+[ -s ${tmp}-objList ] || ERROR_TOUCH
+
+mkdir -p /RCV/STOCK/GCS/${sday}
+
+### 送信処理開始
+cat ${tmp}-objList                                                              |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド]
+while read sndData sndFile motoPath sakiType sakiSV sakiPath sakiTB usr psw proc_clear proc_update; do
+
+    # タイプにより転送
+    if [ ${sakiType} == "JB" ]; then
+        svctl -ctrl C -job ${sakiSV} -print host 2>/dev/null                    |
+        while read subSV; do
+          # 送信先ディレクトリ確認
+          ssh -n ${usr}@${subSV} mkdir -p ${sakiPath}
+          [ $? -eq 0 ] || ERROR_TOUCH
+          
+          #\ファイル処理
+          transFile=$(echo "${sndFile}" | sed 's/\${sday}/'${sday}'/g' | sed 's/\${smin:8:2}/'${ts:8:2}'/g')
+
+          # ファイル転送
+          rclone move -v gs:${gcsd}/${sakiSV} ${rcvd}/${sakiSV}/ --include "${sndData}*"
+          [ $? -eq 0 ] || ERROR_TOUCH
+          
+          #ファイルの圧縮
+          if [ -e ${rcvd}/${sakiSV}/${sndData} ] ; then
+             gzip -c ${rcvd}/${sakiSV}/${sndData} > ${tmp}-transFile.gz
+             [ $? -eq 0 ] || ERROR_TOUCH
+
+          # 圧縮されている場合
+          elif [ -e ${rcvd}/${sakiSV}/${sndData}.gz ] ; then
+             cp ${rcvd}/${sakiSV}/${sndData}.gz ${tmp}-transFile.gz
+          # エラー
+          else
+             ERROR_TOUCH
+          fi
+
+          scp ${tmp}-transFile.gz ${usr}@${subSV}:${sakiPath}/${transFile}.gz
+          [ $? -eq 0 ] || ERROR_TOUCH
+
+          if [ ${sakiPath} == "/RCV/DATA" ] ; then
+              ssh -n ${usr}@${subSV} touch /RCV/SEMAPHORE/${transFile}.gz
+          else
+              ssh -n ${usr}@${subSV} touch ${sakiPath}/${transFile}.gz.END
+          fi
+
+          mv ${rcvd}/${sakiSV}/${sndData}* /RCV/STOCK/GCS/${sday}
+          #転送後、ファイルはSTOCKへ移動
+          [ $? -eq 0 ] || ERROR_EXIT
+        : ; done
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    elif [ ${sakiType} == "DB" ]; then
+        rclone move -v gs:${gcsd}/SQL_PROC/${proc_clear} ${rcvd}/SQL_PROC/
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        rclone move -v gs:${gcsd}/${sndData} ${rcvd}/
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DB側一時ファイルをクリア
+        java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakiPath}:${usr}:${psw} -q${rcvd}/SQL_PROC/${proc_clear} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DBに一時データ作成
+        java -jar /home/SMART_TRIAL/jdfs.jar -s${sakiSV}:${sakiPath}:${sakiTB}:${usr}:${psw} -f${rcvd}/${sndData} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        if [ ${proc_update} != "_" ] ; then
+          rclone move -v gs:${gcsd}/SQL_PROC/${proc_update} ${rcvd}/SQL_PROC/
+          [ $? -eq 0 ] || ERROR_TOUCH
+          # DBのストアド実行してデータ挿入
+          java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakiPath}:${usr}:${psw} -q${rcvd}/SQL_PROC/${proc_update} &> /dev/null
+          [ $? -eq 0 ] || ERROR_TOUCH
+
+          mv ${rcvd}/SQL_PROC/${proc_update} /RCV/STOCK/GCS/${sday}
+          #転送後、ファイルはSTOCKへ移動
+          [ $? -eq 0 ] || ERROR_EXIT
+        fi
+
+        mv ${rcvd}/SQL_PROC/${proc_clear} /RCV/STOCK/GCS/${sday}
+        #転送後、ファイルはSTOCKへ移動
+        [ $? -eq 0 ] || ERROR_EXIT
+
+        mv ${rcvd}/${sndData} /RCV/STOCK/GCS/${sday}
+        #転送後、ファイルはSTOCKへ移動
+        [ $? -eq 0 ] || ERROR_EXIT
+
+    elif [ ${sakiType} == "BCP" ]; then
+        # DB側一時ファイルをクリア
+        if [ ${proc_clear} != "_" ]; then
+          rclone move -v gs:${gcsd}/SQL_PROC/${proc_clear} ${rcvd}/SQL_PROC/
+          [ $? -eq 0 ] || ERROR_TOUCH
+
+          java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakiPath}:${usr}:${psw} -q${rcvd}/SQL_PROC/${proc_clear} &> /dev/null
+          [ $? -eq 0 ] || ERROR_TOUCH
+
+          mv ${rcvd}/SQL_PROC/${proc_clear} /RCV/STOCK/GCS/${sday}
+          #転送後、ファイルはSTOCKへ移動
+          [ $? -eq 0 ] || ERROR_EXIT
+        fi
+        transFile=$(echo "${sndData}" | sed 's/\${sday}/'${sday}'/g' | sed 's/\${smin:8:2}/'${ts:8:2}'/g')
+
+        rclone move -v gs:${gcsd}/${transFile} ${rcvd}/
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DBに一時データ作成
+        dbset -C ${sakiSV} -d ${sakiPath} -t ${sakiTB} ${rcvd}/${transFile}
+        #java -jar /home/SMART_TRIAL/jdfs.jar -s${sakiSV}:${sakiPath}:${sakiTB}:${usr}:${psw} -f${motoPath}/${transFile} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DBのストアド実行してデータ挿入
+        if [ ${proc_update} != "_" ]; then
+          rclone move -v gs:${gcsd}/SQL_PROC/${proc_update} ${rcvd}/SQL_PROC/
+          [ $? -eq 0 ] || ERROR_TOUCH
+
+          java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakiPath}:${usr}:${psw} -q${rcvd}/SQL_PROC/${proc_update} &> /dev/null
+          [ $? -eq 0 ] || ERROR_TOUCH
+
+          mv ${rcvd}/SQL_PROC/${proc_update} /RCV/STOCK/GCS/${sday}
+          #転送後、ファイルはSTOCKへ移動
+          [ $? -eq 0 ] || ERROR_EXIT
+        fi
+
+        mv ${rcvd}/${transFile} /RCV/STOCK/GCS/${sday}
+        #転送後、ファイルはSTOCKへ移動
+        [ $? -eq 0 ] || ERROR_EXIT
+
+     elif [ ${sakiType} == "PR" ]; then
+        rclone move -v gs:${gcsd}/SQL_PROC/${proc_update} ${rcvd}/SQL_PROC/
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DBのストアド実行してデータ挿入
+        java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakiPath}:${usr}:${psw} -q${rcvd}/SQL_PROC/${proc_update} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+        
+        mv ${rcvd}/SQL_PROC/${proc_update} /RCV/STOCK/GCS/${sday}
+        #転送後、ファイルはSTOCKへ移動
+        [ $? -eq 0 ] || ERROR_EXIT
+    else
+        continue;
+    fi
+
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${ts}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

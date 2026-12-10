@@ -1,0 +1,13 @@
+select
+	code ,
+	order_date,
+	org_id,
+	vendor_id,
+	line_no,
+	dispose_date,
+	bill_kindid,
+	item_id,
+	itgrp_id
+from
+	pricealter_pre.wk_orderdetail
+where order_date  >='2026-07-12' and  order_date  <'2026-07-14'

@@ -1,0 +1,20 @@
+DELETE FROM SCHEMA.purchasegroupbranches AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_purchasegroupbranches  wdi
+                      WHERE bpi.purchasegroupcd = wdi.purchasegroupcd
+                      and bpi.branchcd = wdi.branchcd
+);
+
+INSERT INTO SCHEMA.purchasegroupbranches
+SELECT
+         purchasegroupcd
+         , branchcd
+         , author
+         , maintainer
+         , registered
+         , modified
+FROM
+    rcv_coresaver.wrk_purchasegroupbranches
+WHERE 
+    delflag = 0 ;

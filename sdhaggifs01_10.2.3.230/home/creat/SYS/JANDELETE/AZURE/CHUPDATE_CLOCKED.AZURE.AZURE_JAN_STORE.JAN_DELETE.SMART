@@ -1,0 +1,80 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.AZURE.AZURE_JAN_STORE.JAN_DELETE.SMART >>> jan店舗の作成と(5:パスワード5000)分割
+#
+# Usage : CHUPDATE_CLOCKED.AZURE.AZURE_JAN_STORE.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2026-03-10
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 1 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+jobgrp=JANDELETE
+sday=$(date +%Y%m%d)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+storeCd=$1
+ftpd=/${jobgrp}/FTP
+outd=/${jobgrp}/OUTDATA
+
+zcat ${outd}/todo.gz                                                           |
+# 1.jan
+awk '{print $1,"'${storeCd}'"}'                                                |
+# 1.jan 2.店舗
+fmtdecimal -c1                                                                 |
+fmtdecimal -c2                                                                 >${tmp}-jan_store
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT                            
+
+##分割(5000)
+if [ -s ${tmp}-jan_store ] ; then
+    cat $tmp-jan_store                                                         |
+    # 1.jan 2.店舗
+    insseq                                                                     |
+    # 1.行番号 2.jan 3.店舗    
+    awk '{print $1/5000,$1,$2,$3}'                                             |
+    # 1.計算結果 2.行番号 3.jan 4.店舗
+    awk '{x=$1; if(x>int(x)){print $4,int(x)+1,$3} else {print $4,int(x),$3}}' |
+    # 1.店舗 2.区分 3.jan  
+    ssort -k1,2                                                                |
+    fsplit ${ftpd}/mid_ftp/jan_data.%1.%2
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

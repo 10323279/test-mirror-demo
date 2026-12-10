@@ -1,0 +1,9 @@
+#/////////////////////////////////////////////////////////////////////////////////////////
+#
+# FTPSEND.DAYSM.KIHONYAKAN 用送信ファイルリスト
+# 1:送信データ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード
+# 6:送信先ディレクトリ 7:コメント
+#
+#/////////////////////////////////////////////////////////////////////////////////////////
+MOVEDPRODUCTS        MOVEDPRODUCTS_${setday}_${settime}_0202       10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/KAISOMASTER/ 商品情報
+MOVEDSTRUCTLEVELS    MOVEDSTRUCTLEVELS_${setday}_${settime}_0202   10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/KAISOMASTER/ 階層情報

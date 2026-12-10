@@ -1,0 +1,1 @@
+SELECT name FROM sys.tables WITH (NOLOCK) WHERE schema_id = SCHEMA_ID('dbo') and name = '{TABLE_NAME}'

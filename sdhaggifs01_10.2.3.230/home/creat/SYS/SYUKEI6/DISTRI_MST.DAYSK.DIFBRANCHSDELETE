@@ -1,0 +1,69 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_DIFMTITEM:店舗関連ＲＣＶファイル削除
+#
+# Usage :DISTRI_MST.DAYSK.WK_DIFMTITEM <YYYYMMDD>
+#
+# Written by lv.xuanxuan / Date :2022-02-21
+# Comment : 集計６クラウド化対応
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#実行前RCVディレクトリクリア
+#1.クラウドの処理起動
+shl=DISTRI_MST.DAYSK.DIFBRANCHSDELETE
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+##店舗関連マスタ
+#MST_DIFBRANCHES 店舗マスタ
+#MST_DIFORGANIZATION 組織マスタ
+#SKS_MAST_DIFCOMPANIES 会社マスタ
+#MST_DIFFOOTHOLDS 店舗階層マスタ
+#MST_PROD_DIFGROUPS 調達グループマスタ
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

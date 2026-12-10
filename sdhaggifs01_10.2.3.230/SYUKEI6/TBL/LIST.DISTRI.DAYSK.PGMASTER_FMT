@@ -1,0 +1,39 @@
+###/////////////////////////////////////////////////////////////////////////////////////////
+# 転送用配信リスト
+# 1.wkテーブル 2.PGへ日時と時間データ加工 3.NotNULL特殊加工 4.配信データ反映SQL
+###/////////////////////////////////////////////////////////////////////////////////////////
+wrk_DifProducts           i==NF-2||i==NF-1         PGSQL_DIFPRODUCTS
+wrk_Products              i==64||i==NF-2||i==NF-1  PGSQL_PRODUCTS
+wrk_BranchPurchase           i==8||i==9||i==24||i==25||i==NF-2||i==NF-1  PGSQL_BRANCHPURCHASE
+wrk_BranchPurchaseSpecial    i==8||i==9||i==24||i==25||i==NF-2||i==NF-1  PGSQL_BRANCHPURCHASESPECIAL_VALID
+wrk_DisBranchPurchaseFuture  i==8||i==9||i==24||i==25||i==NF-2||i==NF-1  PGSQL_DISBRANCHPURCHASEFUTURE
+wrk_DisBranchPurchaseSpecial i==8||i==9||i==24||i==25||i==NF-2||i==NF-1  PGSQL_DISBRANCHPURCHASESPECIAL_VALID
+wrk_Branches                 i==NF-2||i==NF-1  PGSQL_BRANCHES
+wrk_Bundles                  i==NF-2||i==NF-1  PGSQL_BUNDLES
+wrk_Departments              i==NF-2||i==NF-1  PGSQL_DEPARTMENTS
+wrk_Divisions                i==NF-2||i==NF-1  PGSQL_DIVISIONS
+wrk_Lines                    i==NF-2||i==NF-1  PGSQL_LINES
+wrk_Organizations            i==NF-2||i==NF-1  PGSQL_ORGANIZATIONS
+wrk_BranchSalesSpecial       i==7||i==8||i==NF-2||i==NF-1  PGSQL_BRANCHSALESSPECIAL
+wrk_Items                    i==NF-2||i==NF-1  PGSQL_ITEMS
+wrk_SubDepartments           i==NF-2||i==NF-1  PGSQL_SUBDEPARTMENTS
+wrk_SubSegments              i==NF-2||i==NF-1  PGSQL_SUBSEGMENTS
+wrk_Suppliers                i==NF-2||i==NF-1  PGSQL_SUPPLIERS
+wrk_Varieties                i==NF-2||i==NF-1  PGSQL_VARIETIES
+wrk_Sizes                    i==NF-2||i==NF-1  PGSQL_SIZES
+wrk_Colors                   i==NF-2||i==NF-1  PGSQL_COLORS
+wrk_SeasonTypes              i==NF-2||i==NF-1  PGSQL_SEASONTYPES
+wrk_pacer_pricealter_dirinfo  i==19||i==20||i==46||i==44||i==42  PGSQL_PRICEALTER_DIRINFO
+wrk_Areas                    i==NF-2||i==NF-1  PGSQL_AREAS
+wrk_PurchaseGroups                    i==NF-2||i==NF-1  PGSQL_PURCHASEGROUPS
+wrk_PurchaseGroupBranches                    i==NF-2||i==NF-1  PGSQL_PURCHASEGROUPBRANCHES
+wrk_sn_instruction                    i==8||i==9||i==12||i==13||i==15||i==NF-3||i==NF-2  PGSQL_SN_INSTRUCTION
+wrk_sn_instructioncutproinfo                    i==13||i==NF-2||i==NF-1  PGSQL_SN_INSTRUCTIONCUTPROINFO
+wrk_sn_instructioncutproshelf                    i==12||i==15||i==16  PGSQL_SN_INSTRUCTIONCUTPROSHELF
+wrk_sn_instructiondetail                    i==NF-2||i==NF-1  PGSQL_SN_INSTRUCTIONDETAIL
+wrk_sn_instructionnewproinfo                    i==9||i==10||i==11||i==NF-2||i==NF-1  PGSQL_SN_INSTRUCTIONNEWPROINFO
+wrk_sn_instructionnewproshelf                    i==12||i==15||i==16  PGSQL_SN_INSTRUCTIONNEWPROSHELF
+wrk_mst_inclusive_tax_target                 i==NF-1  PGSQL_MST_INCLUSIVE_TAX_TARGET
+wrk_mst_shelf                  i==7||i==12  PGSQL_MST_SHELF
+wrk_mst_shelfname                i==15||i==16||i==18||i==20||i==28  PGSQL_MST_SHELFNAME
+wrk_BranchFormat    i==NF-2||i==NF-1    PGSQL_BRANCHFORMAT

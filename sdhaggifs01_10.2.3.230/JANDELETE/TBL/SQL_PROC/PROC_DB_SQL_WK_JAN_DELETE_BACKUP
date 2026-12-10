@@ -1,0 +1,17 @@
+IF EXISTS (SELECT t.name AS TableName, s.name AS SchemaName
+FROM sys.tables t
+JOIN sys.schemas s ON t.schema_id = s.schema_id
+WHERE t.name = 'wk_jan_delete' 
+  AND s.name = '{DB_BK_SCHEMA}')
+BEGIN
+    drop table {DB_BK_SCHEMA}.wk_jan_delete;
+    CREATE TABLE {DB_BK_SCHEMA}.wk_jan_delete (
+        jan varchar(20) not null
+);
+END
+ELSE
+BEGIN
+    CREATE TABLE {DB_BK_SCHEMA}.wk_jan_delete (
+        jan varchar(20) not null
+);
+END;

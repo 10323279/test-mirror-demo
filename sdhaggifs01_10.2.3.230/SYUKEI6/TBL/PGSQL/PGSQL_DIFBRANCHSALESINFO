@@ -1,0 +1,64 @@
+CREATE TABLE if not exists SCHEMA.branchsalesinfo_XXXX
+(
+        branchcd integer NOT NULL,
+        productcd character varying(13) NOT NULL,
+        possalesprice numeric NULL,
+        standardprice numeric NOT NULL,
+        salesstartdate date NOT NULL,
+        SalesEndDate date NOT NULL,
+        MdCD integer NOT NULL,
+        StartSeasonType smallint NOT NULL,
+        ConditionType integer NOT NULL,
+        SaleGroupCD integer NOT NULL,
+        CommonStandardPrice numeric NULL,
+        CommonSalesStartDate date NULL,
+        CommonSalesEndDate date NULL,
+        CommonMdCD integer NULL,
+        CommonStartSeasonType smallint NULL,
+        CommonSaleGroupCD integer NULL,
+        author character varying(64) NOT NULL,
+        maintainer character varying(64) NOT NULL,
+        registered timestamp(6) without time zone NOT NULL,
+        modified timestamp(6) without time zone  NOT NULL,
+        CONSTRAINT pk_branchsalesinfo_XXXX PRIMARY KEY (branchcd, productcd)
+)
+WITH (
+        OIDS=FALSE
+);
+
+DELETE FROM SCHEMA.branchsalesinfo_XXXX AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_difbranchsalesinfo  wdi
+                      WHERE bpi.ProductCD = wdi.ProductCD 
+                      AND bpi.BranchCD = wdi.BranchCD 
+                      AND wdi.BranchCD = XXXX_INT
+);
+
+INSERT INTO SCHEMA.branchsalesinfo_XXXX
+SELECT 
+      wdi.BranchCD
+      ,wdi.ProductCD
+      ,wdi.POSSalesPrice
+      ,wdi.StandardPrice
+      ,wdi.SalesStartDate
+      ,wdi.SalesEndDate
+      ,wdi.MdCD
+      ,wdi.StartSeasonType
+      ,wdi.ConditionType
+      ,wdi.SaleGroupCD
+      ,wdi.CommonStandardPrice
+      ,wdi.CommonSalesStartDate
+      ,wdi.CommonSalesEndDate
+      ,wdi.CommonMdCD
+      ,wdi.CommonStartSeasonType
+      ,wdi.CommonSaleGroupCD
+      ,wdi.author
+      ,wdi.maintainer
+      ,wdi.registered
+      ,wdi.modified
+FROM
+    rcv_coresaver.wrk_Difbranchsalesinfo AS wdi
+WHERE 
+    wdi.BranchCD = XXXX_INT ;
+

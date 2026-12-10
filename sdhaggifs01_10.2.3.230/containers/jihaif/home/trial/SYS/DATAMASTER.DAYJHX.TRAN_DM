@@ -1,0 +1,117 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYJHX.TRAN_DM >>> DMへデータ送信
+# Usage : DATAMASTER.DAYJHX.TRAN_DM <(転送管理リストファイル名)> <HHMM> <_ 或file> <_ 或series> (YYYYMMDD)
+# filelist:転送管理リストファイル名 (LIST.DISTRI.DAYJHX.TRAN_DM)
+# exectime:時間点 (0010)
+# file:転送単個ファイル名 (CAOCONFIG)
+# series:シリーズ名 (DM)
+# Written by XieXiaoDan /Date : 20180810
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1_$2_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1_$2_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 5 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series=$4
+    sday=$5
+elif [ $# -eq 4 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series=$4
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 3 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series="_"
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 2 ] ; then
+    tblst=$1
+    exectime=$2
+    file="_"
+    series="_"
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  unlock -f /tmp/lock/$(basename $0)_${exectime}_${series}_${sday}_${jobgroup}.${SMART_HOSTNAME}.LOCK
+  exit 1
+}
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+# 起動ロックファイルを生成する
+echo "$(date +%Y%m%d%H%M%S@%N)"
+mkdir -p /tmp/lock/
+lock -f /tmp/lock/$(basename $0)_${exectime}_${series}_${sday}_${jobgroup}.${SMART_HOSTNAME}.LOCK -t 1
+lock_status=$?
+if [ ${lock_status} -eq 0 ];then
+   echo "lock is sucess"
+elif [ ${lock_status} -eq 2 ];then
+   echo "locking!quit!"
+   exit 0
+else
+   ERROR_TOUCH
+fi
+
+cat <<FIN >>${tmp}-process
+1 1 ${sysd}/DISTRI.DAYJHX.TRAN_DM ${tblst} ${exectime} ${file} ${series} ${sday}
+FIN
+#並列処理
+ac_process --file=${tmp}-process		|
+
+#1.実行状態(0:正常 1:異常) 2.シェル名 3.日付
+awk '$1=="1"'                               > ${tmp}-subhan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#処理が成功かどうかの判断
+[ -s ${tmp}-subhan ] && ERROR_TOUCH
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+# 終了
+unlock -f /tmp/lock/$(basename $0)_${exectime}_${series}_${sday}_${jobgroup}.${SMART_HOSTNAME}.LOCK
+rm -rf ${tmp}-* &>/dev/null
+exit 0

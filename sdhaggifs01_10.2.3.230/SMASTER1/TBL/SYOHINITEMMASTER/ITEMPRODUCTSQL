@@ -1,0 +1,1 @@
+SELECT ProductCD,ProductItemCD,ManufacturerCD,CostPrice,SalesPrice,SaleStartDate,EndOfSalesDate,OrderUnit,OrderUnitQty,InnerPalletQty,FirstBuyerCD,DisplayUnit,PackProductCD,CaseProductCD,Explain,Sequence,UpdateFlag,author,maintainer,registered,modified FROM tmpTrnMstProductBizTalk

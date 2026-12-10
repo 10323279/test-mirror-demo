@@ -1,0 +1,87 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+#
+# retry : バッチやコマンド実行失敗場合、回数実行できる。
+# Usage: retry -t <一番多く実行回数> -w <回数間の時間> <SCRIPT_PATH>
+#        retry --times <一番多く実行回数> --waits <回数間の時間> <SCRIPT_PATH>
+#
+# Author : Ma.Guicheng 15 Otc 2013
+
+import sys
+import getopt
+import re
+import os
+import subprocess
+import time
+
+def usage():
+    print 'Usage:'
+    print '     retry -r <一番多く実行回数> -w <回数間の時間> <PATH_SCRIPT parament>'
+    print '     retry --retry <一番多く実行回数> --waits <回数間の時間> <PATH_SCRIPT parament>'
+    print '     -r --retryの実行回数は範囲は[0~99]です。'
+    print '     -w --waitの実行間待つ時間の範囲は[0~9999]です。'
+
+def main():
+    #parament retry 実行回数
+    r = 2
+    #parament wait 待つ時間
+    w = 60
+    try:
+        # オプションのチェック
+        opts, args = getopt.getopt(sys.argv[1:], 'r:w:h:', ['retry=', 'wait=', 'help'])
+        if len(sys.argv) == 1:
+            usage()
+            sys.exit(0)
+        if len(opts) > 0:
+            for opt, val in opts:
+                if opt in ('-r', '--retry'):
+                    if re.compile("^[1-9]([0-9]{0,1})$").search(val) == None:
+                        sys.stderr.write('-r --retryの実行回数は範囲[1~99]です。\n')
+                        sys.exit(1)
+                    else:
+                        r = int(val)
+                elif opt in ('-w', '--wait'):
+                    if re.compile("^[0-9]{0,4}$").search(val) == None:
+                        sys.stderr.write('-w --waitの実行間待つ時間の範囲は[0~9999]です。\n')
+                        sys.exit(1)
+                    else:
+			w = int(val)
+                elif opt in ('-h', '--help'):
+                    usage()
+                    sys.exit(0)
+        if args:
+            bash = args[0].split(" ")
+            if os.path.exists(bash[0]) or os.path.exists('/bin/'+bash[0]) or os.path.exists('/home/SMART/'+bash[0]) or os.path.exists('/home/SMART_TRAIL/'+bash[0]) or os.path.exists('/sbin/'+bash[0]):
+                print args[0]
+                result = None
+                for i in range(1, r + 1):
+                    sys.stdout.write('第 %s 回実行\n' % i)
+                    # bashの実行完了の状態codeを取る。
+                    result = subprocess.call([args[0]], shell = True)
+                    if result == 0:
+                        break
+                    else:
+                        if i == r:
+                            sys.exit(1)
+                        else:
+                            #指定待つ時間
+                            time.sleep(w)
+            else:
+                sys.stderr.write('retry: %s: そのようなファイルやディレクトリはありません\n' % bash[0])
+                sys.exit(1)
+        else:
+            usage()
+            sys.exit(1)
+    except getopt.GetoptError:
+        usage()
+        sys.exit(1)
+    except KeyboardInterrupt, e:
+        sys.stderr.write('\n')
+        sys.exit(1)
+    except OSError, e:
+        sys.stderr.write("Execution faild:%s \n" % e)
+        sys.exit(1)
+    sys.exit(0)
+
+if __name__ == "__main__":
+    main()

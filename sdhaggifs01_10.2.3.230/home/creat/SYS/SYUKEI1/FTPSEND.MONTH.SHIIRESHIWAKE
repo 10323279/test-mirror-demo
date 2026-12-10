@@ -1,0 +1,107 @@
+#!/bin/bash -xv
+#
+# FTPSEND.MONTH.SHIIRESHIWAKE  >> FTPへデータ転送
+#  
+# Usage : FTPSEND.MONTH.SHIIRESHIWAKE YYYYMMDD
+#
+# Written by xuejiao /Date: 20200513  
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+   sday=$1 
+else
+   exit 1                     
+fi
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG                            # ログディレクトリ
+jobgrp=SYUKEI1
+semd=${HOME}/SEMAPHORE                      # セマフォディレクトリ
+lv3d=/${jobgrp}/LV3/ACC/SHIIRESHIWAKE
+mstd=/${lv3d}/MST
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+rcv=/RCV/GCS/SYUKEI1/FTPSEND/ACC/SHIIRESHIWAKE/BIZIF
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# FTP送信処理
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード
+# 7:送信先ディレクトリ 8:コメント
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${rcv}
+
+rclone move -v gs:${gcsd}/FTPSEND/ACC/SHIIRESHIWAKE/BIZIF ${rcv}/
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+# 受信用コマンドファイル作成
+sed '/^#/d' ${mstd}/LIST.DISTRI_LIST.MONTHACC.SHIIRESHIWAKE             |
+#1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード
+#7:送信先ディレクトリ 8:コメント
+kuniq -k4,7                                                        >${tmp}-list
+#1:送信先IP 2:FTPユーザ 3:FTPパスワード 4:送信先ディレクトリ
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+rhost=$(selcol -c1 ${tmp}-list)
+ftpuser=$(selcol -c2 ${tmp}-list)
+ftppw=$(selcol -c3 ${tmp}-list)
+ftpdir=$(selcol -c4 ${tmp}-list)
+
+ls ${rcv}                                                               |
+tov                                                                     |
+while read file;do
+
+cat << FIN > $tmp-command
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${rcv}
+bin
+put ${file}
+quit
+FIN
+
+      # ファイルの送信起動
+      ftp -i -n -v ${rhost} < $tmp-command > ${tmp}-ftpret 2>&1
+      [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { echo ${file} NG >> $tmp-errorfile ; }
+      # FTP実施結果から "226 Transfer complete" の行数を取得する
+      ftp_kekka=$(cat ${tmp}-ftpret | grep '^226 Transfer complete' | rowc )
+      [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { echo ${file} NG >> $tmp-errorfile ; }
+      # 成功チェック
+      [ ${ftp_kekka} -ne 1 ] && { echo ${file} NG >> $tmp-errorfile ; }
+: ; done
+
+rm ${rcv}/*
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+[ ! -s $tmp-errorfile ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -Rf ${tmp-}* &> /dev/null
+echo "$(basename $0) exit 0"
+exit 0

@@ -1,0 +1,15 @@
+SELECT		
+    cast(OPERATION_LEVEL1_CD as varchar) AS OPERATION_LEVEL1_CD,	
+    cast(OPERATION_LEVEL2_CD as varchar) AS OPERATION_LEVEL2_CD,	
+    cast(OPERATION_LEVEL3_CD as varchar) AS OPERATION_LEVEL3_CD,	
+    cast(OPERATION_LEVEL4_CD as varchar) AS OPERATION_LEVEL4_CD,	
+    CASE WHEN LEN(RTRIM(LTRIM(ISNULL(OPERATION_LEVEL4_NM,''))))=0 THEN '_'                            	
+         ELSE                    
+             REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(OPERATION_LEVEL4_NM, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS OPERATION_LEVEL4_NM,
+    cast(SLS_OPERATION_TYP as varchar) AS SLS_OPERATION_TYP,	
+    cast('system' as varchar) AS 登録担当者,	
+    cast('system' as varchar) AS 更新担当者,	
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','')  AS 登録日時,	
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,UPDATE_DT,120),' ',''),'-',''),':','')  AS UPDATE_DT	
+FROM 
+    TRIAL_DWH.dbo.M_OPERATION_LEVEL4 WITH(NOLOCK)

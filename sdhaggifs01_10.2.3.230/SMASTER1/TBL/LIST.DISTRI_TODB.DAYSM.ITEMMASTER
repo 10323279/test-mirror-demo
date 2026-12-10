@@ -1,0 +1,13 @@
+#//////////////////////////////////////////////////////////////////////////////////////
+#
+# DISTRI_TODB.DAYSM.ITEMMASTER DBへ差分データ配送
+# 1:マスタ名 2:キー数 3:subキー 4:substart 5:sortキー 6:ディレクトリ 
+# 7:IP 8:データベース名 9:ユーザー 10パスワード 11:テーブル名
+#
+# 3と4列はJANが20桁から13桁に切り替わる
+# 7-11DBを操作する用情報
+#
+#//////////////////////////////////////////////////////////////////////////////////////
+ITEMS 1 1 8 18 /SMASTER1/LV3/SYOHINITEMMASTER/ITEMS/SABUN 192.168.1.146 MasterDB itemsmartlink linksmartitem TrnMstProductItem
+ITEMPRODUCT 1 1 8 20 /SMASTER1/LV3/SYOHINITEMMASTER/ITEMPRODUCT/SABUN 192.168.1.146 MasterDB itemsmartlink linksmartitem TrnMstProductBizTalk
+ITEMPRODUCTBRANCH 2 3 8 2 /SMASTER1/LV3/SYOHINITEMMASTER/ITEMPRODUCTBRANCH/SABUN 192.168.1.146 MasterDB itemsmartlink linksmartitem TrnItemProductAggregate

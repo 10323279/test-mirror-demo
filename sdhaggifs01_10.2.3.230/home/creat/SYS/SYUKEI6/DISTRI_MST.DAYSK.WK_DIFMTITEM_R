@@ -1,0 +1,127 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_DIFMTITEM:集計から商品マスタデータ転送
+#
+# Usage :DISTRI_MST.DAYSK.WK_DIFMTITEM <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Yin.Xuemei  Date :20160613
+
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="SYODAN"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="SYODAN"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="SYODAN"'|selcol -c4)
+db=WK_SINMD
+tbl_in=wrk_trans_MtItem
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+file=MST_PROD_PRODUCTS
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz         |
+# 1.有効開始日 2.有効終了日 3.商品ID 4.商品コード 5.商品名称 6.商品名称カナ
+# 7.商品略称 8.規格名称 9.規格名称カナ 10.POS商品名 11.POS商品名カナ 12.仕入商品フラグ
+# 13.販売商品フラグ 14.原材料商品フラグ 15.加工品フラグ 16.衣料品フラグ 17.医薬品フラグ 18.酒フラグ
+# 19.ダミー商品フラグ 20.商談コード 21.削除フラグ 22.メーカーコード 23.製造メーカーコード 24.税区分
+# 25.税率コード 26.ケースバラ区分 27.シーズン区分 28.ブランドコード 29.管理温度帯区分 30.アレルギー項目
+# 31.PBフラグ 32.参考仕入先コード 33.参考売価 34.参考原価(1000倍) 35.メーカー希望価格 36.メーカー発売日
+# 37.年度 38.賞味期間 39.賞味期間単位コード 40.販売期間 41.販売期間単位コード 42.内容量
+# 43.内容量単位コード 44.ユニットプライス単位数 45.商品サイズ(高さ) 46.商品サイズ(幅) 47.商品サイズ(奥行) 48.重量(g)
+# 49.パレット入数 50.生産者 51.ITFコード 52.バンドルフラグ 53.POP名称1 54.POP名称2
+# 55.POPコピー1 56.POPコピー2 57.プライスカード商品名1 58.プライスカード商品名2 59.商品説明 60.衣料品品番ID
+# 61.カラーコード 62.サイズコード 63.衣料品品番コード 64.衣料品品番名称 65.衣料品品番名称カナ 66.衣料品品番略称
+# 67.メーカー品番 68.衣料品集約品番コード 69.酒税法分類コード 70.酒類正味容量 71.医薬品区分 72.リスク分類区分
+# 73.医療機器区分1 74.医療機器区分2 75.毒薬・劇薬区分 76.毒物・劇物区分 77.動物用医薬品フラグ 78.農薬フラグ
+# 79.医療費控除フラグ 80.部門コード 81.ミニ部門コード 82.品種コード 83.品目コード 84.サブ>セグメントコード
+# 85.ボール入数 86.ケース入数 87.商品メーカー品番  88.販売証明書 89.ブランド名称  90.登録日 91.登録時分秒 92.登録者コード
+# 93.登録機能コード 94.登録操作コード 95.更新日 96.更新時分秒 97.更新者コード 98.更新機能コード 99.更新操作コード 100.荷主コード
+# 101.ボール入数 102.ケース入数
+awk '{print $1=="_"?"@":$1,$2=="_"?"@":$2,$3=="_"?"@":$3,$4=="_"?"@":$4,$5=="_"?"@":$5,$6=="_"?"@":$6,$7=="_"?"@":$7,$8=="_"?"@":$8,$9=="_"?"@":$9,$10=="_"?"@":$10,$11=="_"?"@":$11,$12=="_"?"@":$12,$13=="_"?"@":$13,$14=="_"?"@":$14,$15=="_"?"@":$15,$16=="_"?"@":$16,$17=="_"?"@":$17,$18=="_"?"@":$18,$19=="_"?"@":$19,$20=="_"?"@":$20,$21=="_"?"@":$21,$90,length($91)<5?"00:"substr($91,1,2)":"substr($91,3,2):length($91)<6?"0"substr($91,1,1)":"substr($91,2,2)":"substr($91,4,2):substr($91,1,2)":"substr($91,3,2)":"substr($91,5,2),$92,$93,$94,$95,length($96)<5?"00:"substr($96,1,2)":"substr($96,3,2):length($96)<6?"0"substr($96,1,1)":"substr($96,2,2)":"substr($96,4,2):substr($96,1,2)":"substr($96,3,2)":"substr($96,5,2),$97,$98,$99}'  |
+sed 's/_/\\_/g'                       |
+sed 's/@/_/g'                         |
+# 1.有効開始日 2.有効終了日 3.商品ID 4.商品コード 5.商品名称 6.商品名称カナ
+# 7.商品略称 8.規格名称 9.規格名称カナ 10.POS商品名 11.POS商品名カナ
+# 12.仕入商品フラグ 13.販売商品フラグ 14.原材料商品フラグ 15.加工品フラグ
+# 16.衣料品フラグ 17.医薬品フラグ 18.酒フラグ 19.ダミー商品フラグ 20.商談ID
+#  21.削除フラグ  22.登録日 23.登録時分秒 24.登録者コード 25.登録機能コード 26.登録操作コード
+# 27.更新日 28.更新時分秒 29.更新者コード 30.更新機能コード 31.更新操作コード
+#### 送信データ重複対応 lv.xuanxuan 2019-04-17
+ssort -k3@27,28                       |
+lstrow -k3                            >${tmp}-data
+#kuniq -k1,31                          >${tmp}-data
+# 1.有効開始日 2.有効終了日 3.商品ID 4.商品コード 5.商品名称 6.商品名称カナ
+# 7.商品略称 8.規格名称 9.規格名称カナ 10.POS商品名 11.POS商品名カナ
+# 12.仕入商品フラグ 13.販売商品フラグ 14.原材料商品フラグ 15.加工品フラグ
+# 16.衣料品フラグ 17.医薬品フラグ 18.酒フラグ 19.ダミー商品フラグ 20.商談ID
+#  21.削除フラグ  22.登録日 23.登録時分秒 24.登録者コード 25.登録機能コード 26.登録操作コード
+# 27.更新日 28.更新時分秒 29.更新者コード 30.更新機能コード 31.更新操作コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+echo " truncate table WK_SINMD.dbo.${tbl_in}" >$tmp-sql-truncate
+echo " exec WK_SINMD.dbo.PROC_NEWMDSendTableControl ${tbl_in},0,0" >$tmp-sql-start
+echo " exec WK_SINMD.dbo.PROC_NEWMDSendTableControl ${tbl_in},0,1" >$tmp-sql-end
+
+#起動フラグ挿入
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-start
+[ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+
+#データ挿入
+if [ -s ${tmp}-data ] ;then
+  jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-truncate
+  [ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+  dbset -C SYODAN -d ${db} -t ${tbl_in} ${tmp}-data
+  [ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+  if [ $? -eq 0 ] ;then
+    jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-end
+    [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+  fi
+
+else
+  jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-end
+  [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+fi
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

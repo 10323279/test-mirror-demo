@@ -1,0 +1,90 @@
+#!/bin/sh -xv
+#
+# PJ    : JNPIC22030101 改修：EAI(JBPIC0100201)廃止 → SMART化
+# DISTRI_DAYMS.BAIHENMST:SMARTから、売変PGへ棚割マスタ同期
+#
+# Usage :DISTRI_DAYMS.BAIHENMST [target]
+#
+# Author :JiangLan  Date :20260711
+
+HOME=/home/creat
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sday=$(date +%Y%m%d)                                 # 処理日
+tbld=/BAIHEN/TBL                                     # 共通テーブルディレクトリ
+lv3d=/BAIHEN/LV3
+para=$1
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 処理部
+#//////////////////////////////////////////////////////////////////////////////////////////
+#1.ターゲットファイル名 2.ファイル名 3:サーバー 4:DB 5:スキーマ 6:WKテーブル 7:ユーザー 8:PWD　9:更新Function
+cat ${tbld}/LIST.DISTRI_DAYMS.BAIHENMST                                   |
+awk '($1!~/^#/ && $1=="'${para}'"){print $1,$2,$3,$4,$5,$6,$7,$8,$9}'     |
+sed 's/\t/ /g'                                                            |
+cln                                                                       |
+while read target file sv db ski tbl_in user pwd proc_update;do
+  # 投入データ取得（空白区切り→| に変換、_ は空値化して psql \copy 用の CSV を作成）
+  zcat ${lv3d}/${file}/${sday}.gz                                         |
+  sed 's/'NULL'/_/g'                                                      |
+  awk 'BEGIN{OFS="|"}{for(i=1;i<=NF;i++)if($i=="_")$i="";$1=$1;print}'    >${tmp}-data
+  [ $? -eq 0 ] || ERROR_EXIT "データ取得が失敗しました"
+
+  # WKテーブルクリアSQL文
+  echo 'truncate table '${ski}'.'${tbl_in}';'                             >$tmp-sqltruncate
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # WKテーブルクリア
+  jrun_pg.jar -P -s${sv}:${db}:${user}:${pwd} -q$tmp-sqltruncate   &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗しました"
+
+  ##データ挿入
+  PGPASSWORD=${pwd} psql -h ${sv} -d ${db} -U ${user} -w \
+    -c "\copy ${ski}.${tbl_in} from '${tmp}-data' with CSV DELIMITER '|' NULL ''"   &> /dev/null
+  [ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+  
+  if [ ${proc_update} != "_" ];then
+    jrun_pg.jar -P -s${sv}:${db}:${user}:${pwd} -q${tbld}/SQL_PROC/${proc_update}  &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT "データの更新が失敗しました"
+  fi
+:;done
+
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 終了処理
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

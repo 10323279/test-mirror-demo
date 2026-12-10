@@ -1,0 +1,49 @@
+DELETE FROM SCHEMA.DisBranchPurchaseSpecial ;
+INSERT INTO SCHEMA.DisBranchPurchaseSpecial
+SELECT
+        ProductCD
+        ,BranchCD
+        ,ProcessID
+        ,ProcessLine
+        ,ConditionType
+        ,MdCD
+        ,SupplierCD
+        ,OrderStartDate
+        ,OrderEndDate
+        ,MinOrderQty
+        ,MaxOrderQty
+        ,OrderUnit
+        ,OrderUnitQty
+        ,CostPrice
+        ,SalesPrice
+        ,IsStopOrder
+        ,IsSupplierStopOrder
+        ,IsHeadOrderOnly
+        ,StoreHouseCD
+        ,ShippingType
+        ,SortSlipNo
+        ,IsRebated
+        ,RebateValue
+        ,RebateStartDate
+        ,RebateEndDate
+        ,RebateType
+        ,RebateLimitQty
+        ,ReturnType
+        ,StandingOrderType
+        ,IsUsedFlg
+        ,LimitBargainStatus
+        ,LimitQty
+        ,SourceType
+        ,FreeColumn1
+        ,FreeColumn2
+        ,FreeColumn3
+        ,FreeColumn4
+        ,FreeColumn5
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_DisBranchPurchaseSpecial
+WHERE 
+    delflag = 0 ;

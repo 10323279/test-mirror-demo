@@ -1,0 +1,134 @@
+#!/bin/bash -xv
+#
+# POMPAMAKE_DAILYTENANT_FAX.DAYURE.URE >>日々テナントFAX
+# LV4データを処理する
+#
+# Uage : POMPAMAKE_DAILYTENANT_FAX.DAYURE.URE YYYYMMDD
+#
+# Written By qin.qingwei Date: 2016/12/1３
+#
+HOME=/home/trial
+logd=${HOME}/AP/LOG
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0).$(date +%Y%m%d%H%M%S)  # テンポラリ
+semd=${HOME}/AP/SEMAPHORE     # セマフォディレクトリ
+tbld=/SYUKEI1/TBL       # 共通テーブルディレクトリ
+lv3d=/SYUKEI1/LV3       # Level3ディレクトリ
+pompa=${HOME}/APDATA/URE/POMPA    # POMPAディレクトリ
+exceld=${HOME}/AP/SHELL/EXCEL_FORMAT
+
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#######################################################################
+# 処理開始
+#######################################################################
+mkdir -p ${exceld}/DAILY_TENANT
+
+rm -rf ${exceld}/DAILY_TENANT/*
+[ $? -eq 0 ] || ERROR_EXIT
+
+sudo -u creat rclone move -v gs:${gcsd}/FTPSEND/URE/DAILY_TENANT ${exceld}/DAILY_TENANT/
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ -e ${exceld}/DAILY_TENANT/日々テナント_${sday}.zip ] ; then
+  cat ${exceld}/DAILY_TENANT/TEN_INFO >${tmp}-ten_info
+############################################################################################
+# CCL送信
+############################################################################################
+  #ファイルアップIP
+  fileUpIP=10.100.2.118
+  #fileUpIP=10.2.4.113
+  #CCL送信IP
+  cclIP=172.18.1.8
+  #cclIP=10.2.4.51
+  #カテゴリid
+  blockID=0
+  #作業指示:3
+  topicid=3
+  #トピック作者コード 10097147(経理　売上確認@担当)
+  topicCreaterCD=10097147
+  #PJ
+  pj="テナント売上調査依頼"
+  #送信タイトル
+  subject=$(echo テナント売上調査依頼${sday})
+  [ $? -eq 0 ] || ERROR_EXIT
+  #トピック正文
+cat << EOF > ${tmp}-mail_info
+お疲れ様です、経理部です。&lt;br/&gt;売上の調査をお願いしたく、ご連絡致しました。&lt;br/&gt;&lt;br/&gt;下記商品の売上はトライアル部門に計上しているのですが、&lt;br/&gt;仕入がなく、売上のみ上がっている状態になっていますので、&lt;br/&gt;テナント商品になる可能性が高いと思いますが。&lt;br/&gt;テナント商品であれば本社で売上修正作業を行いますので、&lt;br/&gt;支払に影響させないため、事実をご確認お願いします。&lt;br/&gt;&lt;br/&gt;コミュニケーションライブにて返事をお願いします。
+EOF
+  mail=$(cat ${tmp}-mail_info )
+  [ $? -eq 0 ] || ERROR_EXIT
+  #添附ファイルID
+  filenamed=$(echo 日々テナント_"${sday}".zip)
+  #宛先  
+  #CCL送信店舗list
+  tenlist=$(kuniq -k1 ${tmp}-ten_info|fmtfloat -c1 |toh|tr ' ' '-' )
+  [ $? -eq 0 ] || ERROR_EXIT
+  [ $? -eq 0 ] || ERROR_EXIT
+  receivers=$(echo Z0_0_0_"${tenlist}"_45,Z0_0_0_"${tenlist}"_47,E10015120,E10084271,E2200358,E10097643,D10023@10681@11766@14324)
+  [ $? -eq 0 ] || ERROR_EXIT
+  #完了期間
+  endday=$(sdate ${sday}d/+3|awk '{print substr($1,1,4)"/"substr($1,5,2)"/"substr($1,7,2)}')
+  [ $? -eq 0 ] || ERROR_EXIT
+  #重要度
+  importanceID=1
+  #PCに送信
+  isPush=0
+  #受信者だけ見える
+  isOnlyReceivers=0
+  #API使うシステム名(英語)
+  apiID=DSS
+  #API使うシステムKey
+  apikey=52eee55a81ca635bf6475e3653386f8df3c29193932b877c36d7a8bd2b1ada7178cdfa2f97efe52e4bb3b5b9df4fbfab233bd40c2c08f0ba515c311c128ee193
+  #添附ファイルID
+  id=$(curl  http://${fileUpIP}/TcloudFilesTest/UpLoadFile.aspx -F userupfile=@${exceld}/DAILY_TENANT/${filenamed} -F filename=${filenamed} -F max_file_size=100000 -F EmpCD=${topicCreaterCD} -F pj=${pj} -F loc1=L1 -F loc2=M1 -F loc3=Q1)
+  #id=$(curl http://${fileUpIP}/TcloudFiles/UpLoadFile.aspx -F userupfile=@${exceld}/DAILY_TENANT/${filenamed} -F filename=${filenamed} -F max_file_size=100000 -F EmpCD=${topicCreaterCD} -F pj=${pj} -F loc1=L1 -F loc2=M1 -F loc3=Q1)
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  curl http://"${cclIP}"/Apps/TcclApi/tcclApi -H "Content-Type: application/xml; charset=utf-8" -d '<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema"> <soap:Body> <AddOtherSystemTopicInfoReturntopicid xmlns="http://webservice.trechina.com/"> <arg0 xmlns="">'${blockID}'</arg0> <arg1 xmlns="">'${topicid}'</arg1> <arg2 xmlns="">'${topicCreaterCD}'</arg2>      <arg3 xmlns="">'${subject}'</arg3>      <arg4 xmlns="">'${mail}'</arg4>      <arg5 xmlns="">'${id}'</arg5>      <arg6 xmlns="">'${receivers}'</arg6> <arg7 xmlns="">'${endday}'</arg7> <arg8 xmlns="">'${importanceID}'</arg8> <arg9 xmlns="">'${isPush}'</arg9> <arg10 xmlns="">'${isOnlyReceivers}'</arg10> <arg11 xmlns="">0</arg11> <arg12 xmlns=""></arg12> <arg13 xmlns="">'${apiID}'</arg13> <arg14 xmlns="">'${apikey}'</arg14> </AddOtherSystemTopicInfoReturntopicid>  </soap:Body></soap:Envelope>'
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  rm -rf ${exceld}/DAILY_TENANT/*
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

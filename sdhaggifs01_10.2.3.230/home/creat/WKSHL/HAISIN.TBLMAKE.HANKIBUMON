@@ -1,0 +1,152 @@
+#!/bin/bash -xv
+#
+# PJ    : 半期部門変更集計6配信TBL作成
+# SHELL : HAISIN.TBLMAKE.HANKIBUMON >>> 半期部門変更集計6配信TBL作成
+# Usage : HAISIN.TBLMAKE.HANKIBUMON <224商品マスタ配信設置時間> <224部門階層マスタ配信設置時間> <224以外の商品マスタと部門階層マスタ設置時間>
+#
+# Create by : lv.xuanxuan / Date : 2019-07-29
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 3 ] ; then
+  time1330=$1
+  time1900=$2
+  time0030=$3
+else
+  time1330=1330
+  time1900=1900
+  time0030=0030
+fi
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+tbld=/SYUKEI6/TBL
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_CONFIG_DAILY          |
+insseq                                                     |
+cln                                                        |
+selcol -c1,2                                               |
+# 1.行NO 2.配信時間
+while read rowno sendtime ; do
+    cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_CONFIG_DAILY | head -n${rowno} | tail -n1 > ${tmp}-rowinfo
+#    if [ $(echo ${sendtime} | awk '$1~/#/' | rowc) -eq 0 ] && [ ${sendtime} -gt "0900" ]; then
+    if [ $(echo ${sendtime} | awk '$1~/#/' | rowc) -eq 0 ] ; then
+       if [ $(cat ${tmp}-rowinfo | grep " wrk_Products " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1330}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_DifProducts " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1330}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_Divisions " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_Lines " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_Departments " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_SubDepartments " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_Varieties " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_Items " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_Organizations " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       elif [ $(cat ${tmp}-rowinfo | grep " wrk_SubSegments " | rowc) -eq 1 ] ; then
+           cat ${tmp}-rowinfo |
+           if [ $(cat ${tmp}-rowinfo | grep " 192.168.1.224 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           elif [ $(cat ${tmp}-rowinfo | grep " 192.168.1.146 " | rowc) -eq 1 ] ; then
+              sed 's/'${sendtime}'/'${time1900}'/g'
+           else
+              sed 's/'${sendtime}'/'${time0030}'/g'
+           fi
+       else
+           cat ${tmp}-rowinfo
+       fi
+    else
+        cat ${tmp}-rowinfo
+    fi
+:;done                                                                        >${tbld}/LIST.DISTRI.DAYSK.MASTER_CONFIG_DAILY.hankibumon
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

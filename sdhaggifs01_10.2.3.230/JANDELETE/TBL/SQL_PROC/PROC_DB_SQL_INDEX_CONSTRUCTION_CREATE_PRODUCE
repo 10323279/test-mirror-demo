@@ -1,0 +1,47 @@
+CREATE PROCEDURE dbo.JANDELETE_RebuildFragmentedIndexes
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @frag FLOAT;
+    DECLARE @index_name SYSNAME;
+    DECLARE @table_name SYSNAME;
+    DECLARE @schema_name SYSNAME;
+    DECLARE @sql NVARCHAR(MAX);
+    DECLARE @full_table_name NVARCHAR(500);
+    DECLARE @dbid INT;
+    SET @dbid = DB_ID('{DB_NAME}');
+    DECLARE index_cursor CURSOR LOCAL FAST_FORWARD FOR
+    SELECT 
+        i.name AS IndexName,
+        t.name AS TableName,
+        s.name AS SchemaName,
+        ips.avg_fragmentation_in_percent
+    FROM sys.dm_db_index_physical_stats(@dbid, NULL, NULL, NULL, 'LIMITED') ips
+    JOIN sys.indexes i ON ips.object_id = i.object_id AND ips.index_id = i.index_id
+    JOIN sys.tables t ON i.object_id = t.object_id
+    JOIN sys.schemas s ON t.schema_id = s.schema_id
+    WHERE
+        i.name IS NOT NULL 
+        AND ips.avg_fragmentation_in_percent > 30
+        {SQL_DB_TABLES}; 
+    OPEN index_cursor; 
+    FETCH NEXT FROM index_cursor INTO @index_name, @table_name, @schema_name, @frag;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @full_table_name = QUOTENAME(@schema_name) + '.' + QUOTENAME(@table_name);
+        SET @sql = N'ALTER INDEX ' + QUOTENAME(@index_name) + 
+                   N' ON ' + @full_table_name + 
+                   N' REBUILD WITH (ONLINE = OFF, SORT_IN_TEMPDB = ON, MAXDOP = 1);';
+        BEGIN TRY
+            EXEC sp_executesql @sql;
+        END TRY
+        BEGIN CATCH
+            PRINT N'-> [失敗] インデックス: ' + @index_name + N' テーブル: ' + @full_table_name;
+            PRINT N'   エラー情報: ' + ERROR_MESSAGE();
+        END CATCH
+        FETCH NEXT FROM index_cursor INTO @index_name, @table_name, @schema_name, @frag;
+    END
+    CLOSE index_cursor;
+    DEALLOCATE index_cursor;
+END
+

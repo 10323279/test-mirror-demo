@@ -1,0 +1,28 @@
+DELETE FROM SCHEMA.sn_instruction_detail AS bpi                                
+WHERE EXISTS(                           
+             SELECT *
+             FROM rcv_coresaver.wrk_sn_instruction  wdi
+             WHERE bpi.instruction_id = wdi.instructionid  
+             AND bpi.branch_cd = wdi.branchcd     
+);      
+                                
+INSERT INTO SCHEMA.sn_instruction_detail                               
+  SELECT  instructionid
+		, branchcd
+		, shelfno
+		, shelfname
+		, patterncd
+		, shelfsequencecd
+		, specialcd
+		, specialname
+		, redisplay
+		, categorycd
+		, shelfvarietycd
+		, propertycd
+		, author
+		, maintainer
+		, registered
+		, modified
+FROM rcv_coresaver.wrk_sn_instructiondetail                  
+WHERE                           
+    delflag = 0 ;

@@ -1,0 +1,25 @@
+SELECT	
+    right(replicate('0',10)+cast(ProcessID as varchar),10) AS ProcessID
+    ,right(replicate('0',6)+cast(ProcessLine as varchar),6) AS ProcessLine
+    ,right(replicate('0',2)+cast(PriceAlterType as varchar),2) AS PriceAlterType
+    ,ISNULL(right(replicate('0',2)+cast(PriceAlterReason as varchar),2),'_') AS PriceAlterReason
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ReasonMemo1, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ReasonMemo1
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ReasonMemo2, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ReasonMemo2
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ReasonMemo3, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ReasonMemo3
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified
+FROM
+    TRNPRODIMPORTPRICEALTER WITH(NOLOCK)
+WHERE
+    EXISTS(
+        SELECT 
+            * 
+        FROM
+            Transfer_ProdImportRegInfo  
+        WHERE 
+            Transfer_ProdImportRegInfo.ProcessID=trnProdImportPriceAlter.ProcessID 
+            AND Transfer_ProdImportRegInfo.ProcessLine=trnProdImportPriceAlter.ProcessLine 
+            AND Transfer_ProdImportRegInfo.Status=3
+    )

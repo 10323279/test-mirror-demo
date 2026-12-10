@@ -1,0 +1,221 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_TABLE_BACKUP_SPARALLEL.JAN_DELETE.JAN_DELETE >>> Hinemos削除対象データバックアップ
+#
+# Usage : CHUPDATE_CLOCKED.DB_TABLE_BACKUP_SPARALLEL.JAN_DELETE.JAN_DELETE
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#[ $# -eq 3 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE      # ジョブグループ
+sday=$(date +%Y%m%d)  # 対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+bk_schema=$1
+bk_table=$2
+bk_column=$3
+bk_server_id=$4
+bk_server_ip=$5
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+
+#SQLSERVER テーブルメンテナンス ⇒ SAMRTへ転送
+cat ${confd}/SQLSERVER.DB.CONNECT.CONFIG                                       |
+awk '($1!~/^#/){print $0}'                                                   >${tmp}-sqlserver
+## 1.サーバーIP 2.ポート番号 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+DBserver=$(cat ${tmp}-sqlserver|selcol -c1)
+DBport=$(cat ${tmp}-sqlserver|selcol -c2)
+# delete_product_database=$(cat ${tmp}-sqlserver|selcol -c3)
+DBusr=$(cat ${tmp}-sqlserver|selcol -c4)
+DBpsw=$(cat ${tmp}-sqlserver|selcol -c5)
+if [ ${DBport} == "_" ] || [ ${DBport} == "-" ]; then
+    DBport=1433
+fi
+
+#POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                         |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-postgre
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+PGserver=$(cat ${tmp}-postgre|selcol -c1)
+PGport=$(cat ${tmp}-postgre|selcol -c2)
+# delete_product_database=$(cat ${tmp}-postgre|selcol -c3)
+PGusr=$(cat ${tmp}-postgre|selcol -c4)
+PGpsw=$(cat ${tmp}-postgre|selcol -c5)
+if [ ${PGport} == "_" ] || [ ${PGport} == "-" ]; then
+    PGport=5432
+fi
+
+##postgre 元DB
+common_database=commondb
+##postgreとsqlserverのバックアップDB
+delete_product_database=delete_product
+
+##例：2月～7月　delete_product_backup_202501;8月～来年1月　delete_product_backup_202502
+yearVar=$(date +%Y)
+monthVar=$(date +%m)
+nowMonth=$(echo ${monthVar}|fmtdecimal -c1)
+backup_schema=delete_product_backup_${yearVar}1st
+if [ ${nowMonth} -ge 8 ] || [ ${nowMonth} -lt 2 ] ; then
+  if [ ${nowMonth} -eq 1 ] ; then
+    newYearVar=$((${yearVar}-1))
+    backup_schema=delete_product_backup_${newYearVar}2nd
+  else
+    backup_schema=delete_product_backup_${yearVar}2nd
+  fi
+else
+  backup_schema=delete_product_backup_${yearVar}1st
+fi
+
+# 1. 匹配并提取数字
+# 正则解释：.*_ 匹配到最后一个下划线，([0-9]+) 捕获后面的数字
+if [[ ${bk_table} =~ _([0-9]+)$ ]]; then
+    num_str="${BASH_REMATCH[1]}"
+
+    # 将提取的字符串转换为十进制整数 (去除前导零以便计算)
+    # 10# 强制按十进制解析，防止 0008 被误认为八进制
+    num_val=$((10#${num_str}))
+
+    # 2. 计算范围
+    # 逻辑：(数值 - 1) / 100 得到组索引 (0, 1, 2...)
+    # 组 0: 1-100, 组 1: 101-200
+    group_index=$(( (${num_val} - 1) / 100 ))
+
+    start_num=$(( ${group_index} * 100 + 1 ))
+    end_num=$(( (${group_index} + 1) * 100 ))
+
+    # 3. 格式化输出 (保持 4 位数字，不足补零)
+    # %04d 表示格式化为 4 位整数，自动补零
+    bkname=$(printf "%04d_%04d" ${start_num} ${end_num})
+    prefix="${bk_table%_*}"
+
+    bk_tablename="${prefix}_${bkname}"
+else
+    bk_tablename=${bk_table}
+fi
+
+if [ ${bk_server_ip} == ${PGserver} ]; then
+  ##POSTGRE
+  ##先削除、次バックアップ
+  ##データの削除
+  cat ${tbld}/SQL_PROC/PROC_PG_SQL_BACKUP_TABLE_CLEAR_BY_JAN                     |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                    |
+  sed 's/{DB_SCHEMA}/'${bk_schema}'/g'                                           |
+  sed 's/{DB_TABLENAME}/'${bk_tablename}'/g'                                     |
+  sed 's/{DB_TABLE}/'${bk_table}'/g'                                             |
+  sed 's/{DB_COLUMN}/'${bk_column}'/g'                                           >${tmp}-proc_pg_backup_table_delete
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_backup_table_delete &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  ##データのバックアップ
+  cat ${tbld}/SQL_PROC/PROC_PG_SQL_BACKUP_TABLE                                  |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                    |
+  sed 's/{DB_SCHEMA}/'${bk_schema}'/g'                                           |
+  sed 's/{DB_TABLENAME}/'${bk_tablename}'/g'                                     |
+  sed 's/{DB_TABLE}/'${bk_table}'/g'                                             |
+  sed 's/{DB_COLUMN}/'${bk_column}'/g'                                           >${tmp}-proc_pg_backup_table
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_backup_table &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  ##商品階層の処理
+  if [ ${bk_schema} == "masterdb" ] && [ ${bk_table} == "products" ]; then
+    cat ${tbld}/SQL_PROC/PROC_PG_SQL_BACKUP_MASTERDB_PRODUCTS_CLASS              |
+    sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                  >${tmp}-proc_pg_backup_products_class
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_backup_products_class &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+
+  #成功後ファイル名をリストに追加する
+  echo ${PGserver} ${bk_schema} ${bk_table} ${ts} >> ${tbld}/DISTRI_LIST/PG.BACKUP.${PGserver}.${sday}".LIST"
+  [ $? -eq 0 ] || ERROR_EXIT
+
+elif [ ${bk_server_ip} == ${DBserver} ]; then
+  ##SQLSERVER
+  bk_DB=${bk_schema}
+  ##先削除、次バックアップ
+  ##データの削除
+  cat ${tbld}/SQL_PROC/PROC_DB_SQL_BACKUP_TABLE_CLEAR_BY_JAN                     |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                    |
+  sed 's/{DB_SV}/'${bk_DB}'/g'                                                   |
+  sed 's/{DB_TABLENAME}/'${bk_tablename}'/g'                                     |
+  sed 's/{DB_TABLE}/'${bk_table}'/g'                                             |
+  sed 's/{DB_COLUMN}/'${bk_column}'/g'                                           >${tmp}-proc_db_backup_table_delete
+  #jd2s -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q -         >${tmp}-proc_db_backup_table_delete
+  java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_backup_table_delete &> /dev/null
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  ##データのバックアップ
+  cat ${tbld}/SQL_PROC/PROC_DB_SQL_BACKUP_TABLE                                  |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                    |
+  sed 's/{DB_SV}/'${bk_DB}'/g'                                                   |
+  sed 's/{DB_TABLENAME}/'${bk_tablename}'/g'                                     |
+  sed 's/{DB_TABLE}/'${bk_table}'/g'                                             |
+  sed 's/{DB_COLUMN}/'${bk_column}'/g'                                           >${tmp}-proc_db_backup_table
+  #jd2s -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q -         >${tmp}-proc_db_backup_table
+
+  java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_backup_table &> /dev/null
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  ##商品階層の処理
+  if [ ${bk_schema} == "MasterDB" ] && [ ${bk_table} == "Products" ]; then
+    cat ${tbld}/SQL_PROC/PROC_DB_SQL_BACKUP_MASTERDB_PRODUCTS_CLASS              |
+    sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                  >${tmp}-proc_db_backup_products_class
+    #jd2s -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q -       >${tmp}-proc_db_backup_products_class
+    java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_backup_products_class &> /dev/null
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+
+  #成功後ファイル名をリストに追加する
+  echo "${DBserver} ${bk_DB} dbo ${bk_table} ${ts}" >> ${tbld}/DISTRI_LIST/DB.BACKUP.${DBserver}.${sday}".LIST"
+  [ $? -eq 0 ] || ERROR_EXIT
+
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0
+

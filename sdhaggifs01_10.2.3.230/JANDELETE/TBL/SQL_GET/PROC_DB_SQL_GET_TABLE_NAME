@@ -1,0 +1,8 @@
+SELECT name 
+FROM (
+    SELECT name FROM sys.tables WITH (NOLOCK) WHERE schema_id = SCHEMA_ID('dbo')
+) T
+WHERE T.name LIKE '{DB_TABLE}'
+  AND PATINDEX('%[^0-9]%', SUBSTRING(T.name, CHARINDEX('_', T.name) + 1, LEN(T.name))) = 0
+  AND LEN(T.name) > CHARINDEX('_', T.name)
+ORDER BY T.name;

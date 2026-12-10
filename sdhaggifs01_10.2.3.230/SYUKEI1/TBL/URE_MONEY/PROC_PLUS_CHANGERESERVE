@@ -1,0 +1,5 @@
+SELECT CompanyCode,
+BranchCode,convert(char(10),BusinessDay,112) AS BusinessDay,ChgReservePatternCode,KindCode,KindKbn,DivisionCode,PosNum,FixedCost
+FROM MoneyManageSecondPlus.dbo.T_D_ChangeReserve
+WHERE 
+BusinessDay = dateadd(d,-1,convert(char(10),getdate(),120))

@@ -1,0 +1,24 @@
+nohup: 入力を無視します
+#!/bin/bash -xv
+#
+# DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART >>> 商品マスタ
+#
+# Usage : DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+++ basename ./DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART
+++ date +%Y%m%d
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART.20260311_105021_28767
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+++ basename ./DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART
+++ date +%Y%m%d
+++ date +%H%M%S
+CHUPDATE_CLOCKED.GETDATA_PRODREAL_LIST.SMART exit 0
+DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART exit 0

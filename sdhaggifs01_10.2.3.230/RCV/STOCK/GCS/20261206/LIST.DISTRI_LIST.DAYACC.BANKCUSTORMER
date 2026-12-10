@@ -1,0 +1,23 @@
+#/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#
+# LIST.DISTRI_LIST.DAYACC.BANKCUSTORMER  送信ファイルリスト
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード 7:送信先ディレクトリ 8:コメント
+# 9:送信元SV種類(1:FTP 2:Linux)
+#////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+${setday}_bank.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_bank.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/bank/ 銀行マスタ 1
+${setday}_bank.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_bank.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 銀行マスタ 2
+${setday}_${companycode}_${flg}_customer.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_customer.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/customer/ 取引先 1
+${setday}_${companycode}_${flg}_customer.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_customer.csv 10.2.3.238 acc_tmd __REDACTED__ /ACC/customer/ 取引先 1
+${setday}_${companycode}_${flg}_customer.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_customer.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 取引先 2
+${setday}_${companycode}_${flg}_cstmr_ctrl_dept.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_ctrl_dept.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/customer/ 取引先管理組織 1
+${setday}_${companycode}_${flg}_cstmr_ctrl_dept.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_ctrl_dept.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 取引先管理組織 2
+${setday}_${companycode}_${flg}_cstmr_bank_account.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_bank_account.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/customer/ 取引先口座 1
+${setday}_${companycode}_${flg}_cstmr_bank_account.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_bank_account.csv 10.2.3.238 acc_tmd __REDACTED__ /ACC/account/ 取引先口座 1
+${setday}_${companycode}_${flg}_cstmr_bank_account.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_bank_account.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 取引先口座 2
+${setday}_${companycode}_${flg}_cstmr_site.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_site.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/customer/ 取引先サイト 1
+${setday}_${companycode}_${flg}_cstmr_site.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_site.csv 10.2.3.238 acc_tmd __REDACTED__ /ACC/site/ 取引先サイト 1
+${setday}_${companycode}_${flg}_cstmr_site.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_${flg}_cstmr_site.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 取引先サイト 2
+${setday}_${companycode}_corporation.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_corporation.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/corp/ 法人マスタ 1
+${setday}_${companycode}_corporation.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_corporation.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 法人マスタ 2
+${setday}_${companycode}_attach-corporation.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_attach-corporation.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ /ACC/corpgrp/ 法人グループ所属 1
+${setday}_${companycode}_attach-corporati:qon.csv /SYUKEI2/LV3/ACC/BIZIF ${setday}_${companycode}_attach-corporation.csv 10.2.6.26 bouser __REDACTED__ /home/imart/storage-files/public/storage/default/MD/ 法人グループ所属 2

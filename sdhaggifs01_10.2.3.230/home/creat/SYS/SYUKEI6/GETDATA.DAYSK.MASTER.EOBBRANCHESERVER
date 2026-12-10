@@ -1,0 +1,97 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# 処理名: GETDATA.DAYSK.MASTER.EOBBRANCHESERVER >>> EOBマスタデータ取得する
+# Usage : GETDATA.DAYSK.MASTER.EOBBRANCHESERVER
+#
+# Author: You.Yuanbao / Date : 2017-12-11
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+sday=${smin:0:8}
+smind=${smin:8:4}
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+
+### データ取得sql文
+cat << FIN > ${tmp}-sql
+SELECT      
+    B.[IP] AS IP 
+        ,RIGHT(REPLICATE('0',4)+CAST(StoreCD AS VARCHAR),4) AS StoreCD 
+    ,CAST(A.ServerFlg AS VARCHAR) AS ServerFlg
+    ,CASE WHEN ISNULL(CAST(Creator AS VARCHAR),'_')='_' THEN '_'      
+          ELSE  RIGHT(REPLICATE('0',10)+CAST(Creator AS VARCHAR),10) END AS Creator     
+    ,CASE WHEN ISNULL(CAST(CreateDate AS VARCHAR),'_')='_' THEN '19000101000000'      
+          ELSE  REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,CreateDate,120),' ',''),'-',''),':','') END AS CreateDate     
+    ,CASE WHEN ISNULL(CAST(AmendDate AS VARCHAR),'_')='_' THEN '19000101000000'      
+          ELSE  REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,AmendDate,120),' ',''),'-',''),':','') END AS AmendDate    
+FROM     
+    dbOrder.dbo.MST_EOBBrancheServer A WITH(NOLOCK)  
+INNER JOIN  [dbOrder].[dbo].[mstOrderSVInfSetting] B WITH(NOLOCK)
+ON A.ServerFlg=B.ServerFlg
+FIN
+
+### データ取得
+database=dbOrder
+svIp=$(awk '$1=="ORDER-MSV"' /home/DB/SQLSVR_CONN | head -n1 | selcol -c2)
+user=$(awk '$1=="ORDER-MSV"' /home/DB/SQLSVR_CONN | head -n1 | selcol -c3)
+password=$(awk '$1=="ORDER-MSV"' /home/DB/SQLSVR_CONN | head -n1 | selcol -c4)
+dbconn=${svIp}":"${database}":"${user}":"${password}
+
+cat ${tmp}-sql                                             |
+jd2s.jar -s${dbconn} -q-                                   |
+gzip -cf                                                   > ${rdatd}/MST_EOBBRANCHESERVER.${smin}.gz
+if [ $(errchk ${PIPESTATUS[@]}) -ne 0 ]; then
+    ERROR_EXIT
+else
+    touchg ${rsemd}/MST_EOBBRANCHESERVER.${smin}.gz
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録                                   
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+  
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

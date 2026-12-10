@@ -1,0 +1,9 @@
+SELECT reasoncd,
+        replace(reasonname,' ','　') , 
+        replace(reasonread,' ','　') , 
+        author,
+        to_char(registered, 'yyyymmddHH24MISS') as registered, 
+        registered,
+        maintainer, 
+        to_char(modified, 'yyyymmddHH24MISS') as modified
+FROM fixedassets.tb_fixedassets_reasons

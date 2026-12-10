@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+# SENDDATA.DAYPCRDATA.PACER データ転送
+# SENDDATA.DAYPCRDATA.PACER YYYYMMDD
+#
+#
+# Written by Lin.Xue 20181227
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/PACER/TBL                         # 共通テーブルディレクトリ
+lv3d=/PACER/LV3
+comd=/COMMON/TBL
+shelld=${HOME}/SYS
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+perday=$(sdate ${sday}/-1)
+smonth=$(sdate -m ${perday})
+syear=${perday:0:4}  
+ mkdir -p ${lv3d}/SEND/DISCOUNTLABELLOG/${sday}
+#########################################################
+#DISCOUNTLABELLOG_REASON 
+#業務データ転送
+#1回/日　日別転送
+#########################################################
+zcat ${lv3d}/DISCOUNTLABLE/DISCOUNTLABELLOG_REASON/${smonth}.gz                       |
+#1:ID 2:店舗CD 3:従業員CD 4:JAN 5:割引フラグ 6:値下げ前価格 7:値下げ後価格 8:ポップ 9:ラベル数 
+#10:ラベル印刷日 11:登録者 12:登録日 13:更新者 14:更新日 15:値下げ理由 16:賞味期限 17:時間フラグ
+selcol -c1,17 -c10                                                                |
+ssort -k1                                                                         |
+substr -c18.1.8                                                                   |
+selrow -e '$18=="'${perday}'"'                                                    |
+selcol -c1,14                                                                     |    
+tee ${tmp}-discountdata                                                           |                                           
+gzip -cf                                                                          >${lv3d}/SEND/DISCOUNTLABELLOG/${sday}/DISCOUNTLABELLOG_REASON_${sday}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#########################################################
+#DISCOUNTLABELLOG_REASON 
+#業務データ転送
+#1回/日　日別転送
+#########################################################
+zcat ${lv3d}/DISCOUNTLABLE/DISCOUNTLABELLOG_REASON/${smonth}.gz                       |
+#1:ID 2:店舗CD 3:従業員CD 4:JAN 5:割引フラグ 6:値下げ前価格 7:値下げ後価格 8:ポップ 9:ラベル数 
+#10:ラベル印刷日 11:登録者 12:登録日 13:更新者 14:更新日 15:値下げ理由 16:賞味期限 17:時間フラグ
+awk '{print $1,$2,$3,substr($4,1,13),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17}'|
+selcol -c1,17 -c10                                                                |
+ssort -k1                                                                         |
+substr -c18.1.8                                                                   |
+selrow -e '$18=="'${perday}'"'                                                    |
+round -tA -c4.0                                                                   |
+selcol -c2 -c4 -c18 -c9                                                           |  
+ssort -k1,3                                                                       |
+groupby  -k1,3 -c4.SUM                                                            |
+#1:ラベル印刷日 2:店舗CD 3:JAN 4:ラベル数合計 
+awk '{print $0,strftime("%Y%m%d%H%M%S")}'                                         >${tmp}-proddata 
+#1:ラベル印刷日 2:店舗CD 3:JAN 4:ラベル数合計 5:更新日
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+cat ${lv3d}/DISCOUNTLABLE/MST_EOBBRANCHESERVER                                    | 
+kuniq -k2                                                                         >${tmp}-flglist
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+cat ${tmp}-flglist                										          |
+	while read sseverflg;  do
+
+			cat ${lv3d}/DISCOUNTLABLE/MST_EOBBRANCHESERVER  					  |
+			selrow -e '$2=="'${sseverflg}'"'  		 			                  |	   
+			selcol -c1                                                            >${tmp}-branchlist
+			#1:店舗CD 
+		[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+		ejoin -k1 ${tmp}-branchlist ${tmp}-proddata                     |
+		selcol -c3 -c1,2 -c4,5                                          |
+		tee ${tmp}-branchdata                                            |
+		gzip -cf                                                        >${lv3d}/SEND/DISCOUNTLABELLOG/${sday}/DISCOUNTLABELLOG_${sseverflg}_${sday}.gz			 
+	[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+	:;done 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+	
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

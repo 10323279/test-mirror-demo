@@ -1,0 +1,34 @@
+
+#------------------------------------------------------------------------------#
+# SKS_MAST_FRS_PRORANKPRICE_生鮮ランク売価マスタ抽出				
+# 設定者：sunyanun 設定日：2017/09/28						
+#------------------------------------------------------------------------------#
+SKS_MAST_FRS_PRORANKPRICE:CMDNAME=生鮮ランク売価マスタ				
+SKS_MAST_FRS_PRORANKPRICE:FILEDIR=MAST						
+SKS_MAST_FRS_PRORANKPRICE:FILENAME=MST_FRS_PRORANKPRICE				
+SKS_MAST_FRS_PRORANKPRICE:COMPRESS=2						
+#------------------------------------------------------------------------------#
+# SKS_MAST_FRS_PRORANKPRICEFUTURE_生鮮未来ランク売価マスタ抽出			
+# 設定者：sunyanun 設定日：2017/09/28						
+#------------------------------------------------------------------------------#
+SKS_MAST_FRS_PRORANKPRICEFUTURE:CMDNAME=生鮮未来ランク売価マスタ		
+SKS_MAST_FRS_PRORANKPRICEFUTURE:FILEDIR=MAST					
+SKS_MAST_FRS_PRORANKPRICEFUTURE:FILENAME=MST_FRS_FUTUREPRORANKPRICE		
+SKS_MAST_FRS_PRORANKPRICEFUTURE:COMPRESS=2					
+#------------------------------------------------------------------------------#
+# SKS_MAST_FRS_STORECATRANK_生鮮ランク強度マスタ抽出				
+# 設定者：sunyanun 設定日：2017/09/28						
+#------------------------------------------------------------------------------#
+SKS_MAST_FRS_STORECATRANK:CMDNAME=生鮮ランク強度マスタ				
+SKS_MAST_FRS_STORECATRANK:FILEDIR=MAST						
+SKS_MAST_FRS_STORECATRANK:FILENAME=MST_FRS_STORECATRANK				
+SKS_MAST_FRS_STORECATRANK:COMPRESS=2						
+#------------------------------------------------------------------------------#
+# SKS_MAST_FRS_STORECATRANKFUTURE_生鮮未来ランク強度マスタ抽出			
+# 設定者：sunyanun 設定日：2017/09/28						
+#------------------------------------------------------------------------------#
+SKS_MAST_FRS_STORECATRANKFUTURE:CMDNAME=生鮮未来ランク強度マスタ		
+SKS_MAST_FRS_STORECATRANKFUTURE:FILEDIR=MAST					
+SKS_MAST_FRS_STORECATRANKFUTURE:FILENAME=MST_FRS_FUTURESTORECATRANK		
+SKS_MAST_FRS_STORECATRANKFUTURE:COMPRESS=2					
+

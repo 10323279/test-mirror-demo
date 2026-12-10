@@ -1,0 +1,11 @@
+SELECT
+	RIGHT(REPLICATE('0',10)+CAST(EmployeeCD AS varchar(10)),10) AS [社員番号],
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(EmployeePass, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(EmployeePass, CHAR(13),''),CHAR(10),''),'	',''),'　','') END AS [社員パス],
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(EmployeeName, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(EmployeeName, CHAR(13),''),CHAR(10),''),'	',''),'　','') END AS [社員名],
+	RIGHT(REPLICATE('0',2)+CAST(EmployeeLevel AS varchar(2)),2) AS [管理レベル],
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(LangID, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(LangID, CHAR(13),''),CHAR(10),''),'	',''),'　','') END  AS [言語],
+	RIGHT(REPLICATE('0',10)+CAST(Author AS varchar(10)),10) AS [作成者],
+	REPLACE(REPLACE(REPLACE(CONVERT(varchar, CreateTime, 120 ),'-',''),' ',''),':','') AS [作成日時],
+	CASE WHEN ISNULL(Modifier,'')='' THEN '_' ELSE RIGHT(REPLICATE('0',10)+CAST(Modifier AS varchar(10)),10) END AS [修正者],
+	CASE WHEN ISNULL(ModifiedTime,'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(CONVERT(varchar, ModifiedTime, 120 ),'-',''),' ',''),':','') END AS [修正日時]
+FROM TB_MstEmployee with(nolock)

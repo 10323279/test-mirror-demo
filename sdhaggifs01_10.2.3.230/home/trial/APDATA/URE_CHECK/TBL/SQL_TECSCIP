@@ -1,0 +1,8 @@
+SELECT 
+ StoreCD
+ ,SCIP
+ ,SCDB
+ ,SCUser
+ ,SCPwd
+FROM
+ SalesDB.dbo.IKOU_mst_IPAddress

@@ -1,0 +1,3 @@
+T_SHELF MST_Shelf gs://snd-trc-dwh-prd/PlanoCycle/MstShelf /RCV/DATA/PLANOCYCLE/MstShelf
+MST_SHELFNAME MST_ShelfName gs://snd-trc-dwh-prd/PlanoCycle/MstShelf /RCV/DATA/PLANOCYCLE/MstShelf
+TB_MST_BRANCHSHELFPATTERN TB_Mst_BranchShelfPattern gs://snd-trc-dwh-prd/PlanoCycle/MstShelf /RCV/DATA/PLANOCYCLE/MstShelf

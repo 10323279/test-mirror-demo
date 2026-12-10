@@ -1,0 +1,138 @@
+#!/bin/bash -xv
+#
+#HUPDATE_MEISAI.DAYSK.TANAOROSI >>> 棚卸明細データ 作成
+#
+# Usage : CHUPDATE_MEISAI.DAYSK.TANAOROSI YYYYMMDD
+#
+# Written by lUO.feifu /Date: 20190705
+# Altered by: Jiang.Lan Date :20220124 集計Serverｸﾗｳﾄﾞ化
+
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+#[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tbl_in=TW_InventoryCountDetails
+tbl_sch=TW_InventorySCH
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+datd=/home/trial/guoxin
+tbld=/SYUKEI2/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI2/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI2/LV3                         # Level3ディレクトリ
+#smin=$1
+sday=${smin:0:8}
+hhmm=${smin:8:2}"00"
+yday=$(sdate ${sday}/-1)
+invDayRange=$(date +"%Y%m%d" -d'-4 day')
+gcsd=$(selcol -c1 ${tbld}/GCS_PATH)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部：発注明細
+#/////////////////////////////////////////////////////////////////////////
+
+# データ元ディレクトリ ${lv2d}/TANAOROSI/TANAOROSI
+# データディレクトリ   ${lv3d}/TANAOROSI/TANAOROSI_MEISAI
+
+mkdir -p ${lv3d}/TANAOROSI/TANAOROSIRIARU_MEISAI
+
+finaltanarosi=$(echo ${lv2d}/TANAOROSI/TANAOROSI_YOTEI/*|tov|tr '\/' ' '|selcol -c9999|sort -nk1|tail -n1)
+#finaltanarosi=20190720
+#invDayRange=20190720
+zcat ${lv2d}/TANAOROSI/TANAOROSI_YOTEI/${finaltanarosi}/*.gz| #20190505 だれか　０１００から００００に変更した
+selcol -c5 -c1   -c4               |
+fmtfixed -w4 -c1               |
+awk -v val1=$invDayRange '$2>=val1' |
+awk '{print($1,$2,($3~/^[-]?([0-9])+[.]?([0-9])+$/)?"_":$3)}'|
+#hejoin -k1 <(cat ${datd}/SET_STORECD)|
+selrow -e '$3!="_"'  |
+sort -r -k1 -k2                |
+fstrow -k1,3                     >${tmp}-fintanadate
+#1.店舗コード 2.棚卸日 3.棚卸ID
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+　
+# zcat ${lv2d}/TANAOROSI/TANAOROSI_YOTEI/${finaltanarosi}/0000.gz| #20190505 だれか　０１００から００００に変更した
+# selcol -c5 -c1 -c4                      |
+# fmtfixed -w4 -c1                        |
+# sort -r -k1 -k2                         |
+# hejoin -k1,2 <(cat ${tmp}-fintanadate)   |
+# awk '{print($1,$2,($3~/^[-]?([0-9])+[.]?([0-9])+$/)?"_":$3)}'|
+# selrow -e '$3!="_"'                   >${tmp}-lastana
+# #1.店舗コード 2.棚卸日 3.4.棚卸ID
+# [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+echo ${lv3d}/TANAOROSI/TANAOROSIRIARU_MEISAI/*|
+tov                                           |
+awk '{print $1,substr($1,length($1)-10,8)}'   |
+#hejoin -k2 <(cat ${tmp}-fintanadate|kuniq -k2)     |
+ssort -k2           |
+tail -1            |
+selcol -c1                                    |
+xargs zcat                                    |
+awk '{print $17,$1,$2,$3,$4,$5,substr($6,8,13),$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17"1"substr($2,2,3),($23=="_")?99001:$23}'              |
+hejoin -k1,3  <(cat ${tmp}-fintanadate|selcol -c3 -c2 -c1 |kuniq -k1,3)        >${tmp}-ten
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#smart-cloud rclone
+rclone copy -v ${tmp}-fintanadate gs:${gcsd}/DBSEND/TANAOROSHI/
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v ${tmp}-ten gs:${gcsd}/DBSEND/TANAOROSHI/
+[ $? -eq 0 ] || ERROR_EXIT
+
+#dbget -C "TANAOROSHI" -d InventoryDB -S "truncate  table dbo.TW_InventoryCountDetails select 0"
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#dbget -C "TANAOROSHI" -d InventoryDB -S "truncate  table dbo.TW_InventorySCH select 0"
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#dbset -C "TANAOROSHI" -d InventoryDB -t ${tbl_in} ${tmp}-ten
+#[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+#dbset -C "TANAOROSHI" -d InventoryDB -t ${tbl_sch} ${tmp}-fintanadate
+#[ $? -eq 0 ] || ERROR_EXIT "SCHテーブルへデータ挿入は失敗した"
+
+#dbget -C "TANAOROSHI" -d InventoryDB -S "exec InventoryDB.dbo.PROC_InventoryCountDetails_MDStoINV"
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#dbget -C "TANAOROSHI" -d InventoryDB -S "exec InventoryDB.dbo.PROC_InventorySCH_MDStoINV select 0"
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0
+
+
+

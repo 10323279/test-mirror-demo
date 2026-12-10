@@ -1,0 +1,2 @@
+SELECT standardflag, standardname, limitweek
+FROM shelflifecheck.mst_limitnextbestbefore

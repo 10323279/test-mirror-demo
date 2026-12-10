@@ -1,0 +1,73 @@
+#!/bin/bash -xv
+#
+# CAL_DATE_PERIOD >>> S_SYS_093_日付の期間の日付計算
+# Usage : CAL_DATE_PERIOD <path> <flg>
+# CAL_DATE_PERIOD /home/creat/WKSHL/test "+"
+# CAL_DATE_PERIOD /home/creat/WKSHL/test "-"
+# Written by GongYanShuai /Date : 2013-02-20
+
+# 入力データ ssort -k1,2 済み
+# 計算開始日、計算期間,店舗、JAN,そのた　
+
+# 出力データ ssort -k1,3 済み
+# 計算開始日、計算期間、展開後日付,店舗、JAN、そのた
+
+# 使い方
+# /home/creat/SYS/CAL_DATE_PERIOD　ファイルパス　 "+"  将来の日付を展開
+# /home/creat/SYS/CAL_DATE_PERIOD 　ファイルパス　"-" 過去の日付を展開
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+
+# 入力データファイルが空ファイルなら
+# 直接　exit
+[ $( rowc $1) -eq "0" ] && exit 0
+
+#/////////////////////////////////////////////////////////////////////////
+# 開始処理
+#/////////////////////////////////////////////////////////////////////////
+
+:>${tmp}-date-cal-result
+# 1　計算開始日、計算期間を取得する
+# ２　展開後の日付を計算する
+cat $1                   					|
+selcol -c1 -c2          					|
+# 計算開始日、計算期間
+ssort -k1,2             					|
+uniq                    					|
+# 唯一のデータを取得する
+insseq                  					|
+# ID 計算開始日、計算期間
+while read id cal_date cal_period ;do
+        sdate   -e ${cal_date}/$2$((cal_period-1))              |
+        awk '{print "'${cal_date}'","'${cal_period}'",$0;}'     |
+        # 計算開始日、計算期間,展開後日付
+        tov -k1,2                                                 >>${tmp}-date-cal-result
+:;done
+# ３　OUTPUTファイルを作る
+touchi "@ @ @" ${tmp}-date-cal-result
+
+cat $1                                          		|
+ssort -k1,2                             			|
+alljoin -k1,2  ${tmp}-date-cal-result -        			|
+# 計算開始日、計算期間、展開後日付,店舗、JAN、そのた
+ssort -k1,3                       
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了
+rm -fr ${tmp}-date-cal-result
+exit 0

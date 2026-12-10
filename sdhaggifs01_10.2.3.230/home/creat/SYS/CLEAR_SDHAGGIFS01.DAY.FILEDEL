@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+# CLEAR_SDHAGGIFS01.DAY.FILEDEL 
+#
+# Usage : サーバーデータ保管期間設定
+#
+# CREATE By : JiangLan /Date : 2022/06/09
+
+HOME=/home/creat
+# 走行ログの記録
+echo  "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG         # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+# データタイプを定義する
+# 1.データパス 2.データ保存日数 3.注釈
+cat << FIN > ${tmp}-File
+/home/creat/LOG/ 7 処理ログ削除
+/home/creat/SEMAPHORE/ 15 セマフォ削除
+/tmp/ 7 一時ファイル削除
+/RCV/GCS/SYUKEI2/ 1 SYUKEI2GCSからファイル削除
+/RCV/GCS/SYUKEI4/ 1 SYUKEI4GCSからファイル削除
+/RCV/GCS/SYUKEI5/ 1 SYUKEI5GCSからファイル削除
+/RCV/GCS/SYUKEI4/MNTGZ/ 1 SYUKEI4GCSからファイル削除
+/RCV/GCS/SDHSUMSMT04/POC/HIBETU_TANPIN_MEISAI_ZAIKO/ 1 SYUKEI4GCSからファイル削除
+/RCV/GCS/SDHSUMSMT05/POC/ALLSIRE_MEISAI/ 1 SYUKEI5GCSからファイル削除
+/RCV/GCS/SDHSUMSMT05/POC/ALLSIRE_DAYLIST/ 1 SYUKEI5GCSからファイル削除
+/RCV/GCS/SDHSUMSMT03/POC/SND_OVER/ 1 SYUKEI3GCSからファイル削除
+/RCV/GCS/SDHSUMSMT02/POC/TANAOROSI/TANAOROSI_MEISAI/ 1 SYUKEI2GCSからファイル削除
+/RCV/GCS/otb1/SUM_TCM_TANPIN_JIKEN_HANBAIARARI 60 二ヶ月のデータ保留
+/RCV/STOCK/BAIHEN 7 7dyasのデータ保留
+/home/trial/public_html/MISYUKIN/LOG 7 7dyasのデータ保留
+FIN
+
+#まとめ
+cat ${tmp}-File                                         |
+# データタイプ
+cln                                                     |
+selcol -c1,2                                            |
+# 1.データパス 2.データ保存日数
+while read fileName Range; do
+        sudo find ${fileName} -mtime +${Range} -type f -exec rm {} \;
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# データタイプを定義する
+# 1.データパス 2.データ保存日数 3.注釈
+cat << FIN > ${tmp}-Folder
+/RCV/STOCK/GCS 1 2日以前のデータを削除
+/SYUKEI3/LV3/REAL_DAY_D 1 2日以前のデータを削除
+/SYUKEI3/LV3/REAL_DAY_H 1 2日以前のデータを削除
+/SND/STOCK/SYUKEI3/DAILY_DAY_D 1 2日以前のデータを削除
+/SND/STOCK/SYUKEI3/DAILY_DAY_H 1 2日以前のデータを削除
+/SND/STOCK/SYUKEI3/HANBAI_DAY_FLG_0200 1 2日以前のデータを削除
+/SND/STOCK/SYUKEI3/HANBAI_MEISAI_0200 1 2日以前のデータを削除
+/SND/STOCK/SYUKEI3/HANBAI_MEISAI_MODIFY 1 2日以前のデータを削除
+/SND/SCP/TANAWARI/TOPRODUCTMANAGEMENT/MSTSHELF 7 7日以前のデータを削除
+/RCV/GCS/SDHSUMSMT03/POC/DAILY_DAY_D 1 2日以前のデータを削除
+/SND/SCP/TANAWARI/TOPRODUCTMANAGEMENT/MSTSHELFNI 7 7日以前のデータを削除
+/SND/SCP/TANAWARI/TOPRODUCTMANAGEMENT/MSTSHELFPATTERNDETAIL 7 7日以前のデータを削除
+/RCV/STOCK/PACER/CUSTOMER 10 10日以前のデータを削除
+/RCV/STOCK/PACER/DBCYBER 7 7日以前のデータを削除
+/RCV/STOCK/PACER/DISCOUNTLABLE 10 10日以前のデータを削除
+/RCV/STOCK/PACER/FIXEDASSETS 10 10日以前のデータを削除
+/RCV/STOCK/PACER/FREONCHECK 10 10日以前のデータを削除
+/RCV/STOCK/PACER/LABELDB 10 10日以前のデータを削除
+/RCV/STOCK/PACER/LOSTFINDER 10 10日以前のデータを削除
+/RCV/STOCK/PACER/ORDERDB 10 10日以前のデータを削除
+/RCV/STOCK/PACER/PRINTDB 10 10日以前のデータを削除
+/RCV/STOCK/PACER/RESCUEDB 10 10日以前のデータを削除
+/RCV/STOCK/PACER/RETURNDB 10 10日以前のデータを削除
+/RCV/STOCK/PACER/SHELFLIFECHECK 7 7日以前のデータを削除
+/home/trial/public_html/EDISYSTEM/DOWNLOAD/ASNFILE 30 30日以前のデータを削除
+/home/trial/public_html/EDISYSTEM/DOWNLOAD/MDREADERROR 30 30日以前のデータを削除
+/home/trial/public_html/EDISYSTEM/DOWNLOAD/ASNERROR 30 30日以前のデータを削除
+FIN
+
+#まとめ
+cat ${tmp}-Folder                                          |
+# データタイプ
+cln                                                        |
+selcol -c1,2                                               |
+# 1.データパス 2.データ保存日数
+while read fileName Range; do
+    sudo find ${fileName} -mindepth 1 -maxdepth 1 -mtime +${Range} -type d -exec rm -r {} \;
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

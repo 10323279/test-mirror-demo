@@ -1,0 +1,100 @@
+#!/bin/sh -xv
+#
+# DISTRI_STAFFCOST.DAYGPC.ZoneGPCCheckTimeCnt :人件費用で集計サーバーから賞味期限データ転送
+#
+# Usage :DISTRI_STAFFCOST.DAYGPC.ZoneGPCCheckTimeCnt <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :10058798  Date :20190125
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tbl_in=WK_PL_ZoneGPCCheckTimeCnt
+
+sqld=/home/DB
+# server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="STAFFCOST" {print $2}')
+# user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="STAFFCOST" {print $3}')
+# pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="STAFFCOST" {print $4}')
+server=10.2.4.235
+user=SYS_PL
+pawd=SYSPL
+db=StaffCostsPL
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/PACER/LV3
+nowtime=$(date +%Y%m%d%H%M%S)
+
+# 引き数の確認
+if [ $# -eq 2 ] ; then
+  smon=$1
+  sday=$2
+else
+  sday=$(date +%Y%m%d)
+  smon=$(sdate $(sdate -m ${sday})m/-1)
+fi
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+if [ -s ${lv3d}/SHELFLIFECHECK/SHELF_OPERATESTIME/${smon}.gz ];then
+    zcat ${lv3d}/SHELFLIFECHECK/SHELF_OPERATESTIME/${smon}.gz                  |
+    #1:店 2:棚番 3:ゾーンCD 4:チェック予定週 5:作業者 6:作業開始時間 7:作業終了時間
+    #8:作業フラグ 9:作成者 10:作成日 11:更新者 12:更新日
+    selrow -e '$8==2||$8==3'                                                   |
+    awk '{bmon=int(substr($6,1,8));emon=int(substr($7,1,8));                   \
+          bhour=int(substr($6,9,2));bmin=int(substr($6,11,2));                 \
+          bsec=int(substr($6,13,2));ehour=int(substr($7,9,2));                 \
+          emin=int(substr($7,11,2));esec=int(substr($7,13,2));                 \
+          if(bsec>esec){emin=emin-1;sec=esec+60-bsec}else{sec=esec-bsec};      \
+          if(bmin>emin){ehour=ehour-1;min=emin+60-bmin}else{min=emin-bmin};    \
+          if(bmon!=emon&&ehour<=0){hour=ehour+24-bhour}else{hour=ehour-bhour}; \
+          print "'${smon}'",$1,$3,sprintf("%.9f",min/60+hour)}'                 |
+    #1:年月 2:店舗CD 3:ゾーンCD 4:滞在時間
+    ssort -k1,3                                                                 |
+    sumup -k1,3 -c4                                                             |
+    scalc '$[1:4],'${nowtime}','${nowtime}                           >${tmp}-data
+          #1:年月 2:店舗CD 3:ゾーンCD 4:滞在時間　5：作成時刻 6:更新時刻
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+[ -e ${tmp}-data ] || ERROR_EXIT "対象データがない"
+
+echo "TRUNCATE TABLE WK_PL_ZoneGPCCheckTimeCnt "               >${tmp}-sqlscript
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#一時テーブルデータ消す
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+dbset -C MDLINK_HACHU -d ${db} -t ${tbl_in} ${tmp}-data
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+#/////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+#rm -rf $tmp-*
+exit 0

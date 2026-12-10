@@ -1,0 +1,498 @@
+#!/bin/bash -xv
+#
+#//DBGET_MSSQL.DAYJHXM.IFNEW >>SQLServerサーバから、SMARTまで、データ取得
+#//DBGET_MSSQL.DAYJHXM.IFNEW (転送管理リストファイル名) (時間点) <表示レベル> <対象日>
+#
+#///home/DB/SQLSVR_CONN
+#//全体流れ再チェック、改修、全体データ取得対応のため
+#//1.DBから、SEMの完了判断を取得する、SEM待ち終了時間の判断を追加する
+#//2.ファイル別のセマフォー作成、シェル別のセマフォー作成
+#//3.副サーバへ転送データの追加、(失敗時、正サーバの転送を影響しないように)
+#//4.取得データの列数が違う時、999の列数に変更して、メール送信を対応します。
+#//5.注意：－－－－テスト、検証、本番中、ソースが違います、導入前の修正を忘れない
+#//6.店別、非店別の処理の纏め　　　
+#//  SEMとENDの判断            共通
+#//  データ取得と列判断        店別と非店別の区別
+#//7.店別データの復旧、データ取得
+#//8.tgzの店別ファイルの転送、対応済み
+#//9.短い時間中、多回実行可能、同時実行できない(SMARTBuilderのSCPデータ転送の対応)
+#//10.抽出データのソートの管理
+#/-----------------------------------------------------
+#/作成課題：390010_自動発注新基盤構築_集計SV分
+#/作成時間：20181119
+#/作成者　：10004415邵建成
+#/作成内容：自動発注新基盤構築
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 4 ];then
+filename=$1
+exectime=$2
+label=$3
+sday=$4
+elif [ $# -eq 3 ];then
+filename=$1
+exectime=$2
+label=$3
+sday=$(date +%Y%m%d)
+elif [ $# -eq 2 ];then
+filename=$1
+exectime=$2
+label="_"
+sday=$(date +%Y%m%d)
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+errorfiled=${lv3d}/ERRORFILE/${sday}
+#SMART_SVFLG>"KAIHATU":開発機 "KENSYO":検証機 "HONBAN":本番機
+svflg=${SMART_SVFLG}
+#msflg>M正、S副、B分散
+msflg=$(svctl -host ${SMART_HOSTNAME} -print msflg)
+#"開発機""検証機""本番機"の分類名
+if [ ${svflg} == "KAIHATU" ];then
+   Machine_name="開発機"
+elif [ ${svflg} == "KENSYO" ];then
+   Machine_name="検証機"
+elif [ ${svflg} == "HONBAN" ];then
+   Machine_name="本番機"
+else
+   Machine_name="不明機"
+fi
+#正、副サーバー対応、副サーバーを転送しないように修正する
+#副サーバ
+fukusv_tmp=$(svctl -job ${jobgroup} -msflg S  -print host)
+fukusv=${fukusv_tmp:-_}
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${msflg}@ERROR@${sday}
+   exit 1
+}
+ERROR_TENFILE_TOUCH(){
+   tenfile=$1
+   touch ${semd}/$(basename $0)_${tenfile}_${jobgroup}@${SMART_HOSTNAME}_${msflg}@ERROR@${sday}
+   continue
+}
+ERROR_TENFILE_ECHO(){
+   tenfile=$1
+   echo "${tenfile}""のERRORINFO:副サーバへ転送、失敗"
+}
+#ERROR_MAIL "sime" $tmp-email.list ${jobcon} ${label} ${filena} ${sime} ${tmp}-error0 ${label}_${servername}_${tencd}
+ERROR_MAIL(){
+   errid=$1
+   address_pass=$2
+   jobcon=$3
+   label_tmp=$4
+   filena=$5
+   sime=$6
+   errinfo_pass=$7
+   label_new=$8
+
+   cat <<FIN >${tmp}-mail-head
+   お疲れ様です。
+   　　　　自動発注SMARTシステムからの情報です。
+   急いでご確認してよろしくお願いします。
+   ●実行異常
+FIN
+   if [ ${errid} == "sime" ];then
+      cat <<FIN >${tmp}-mail-info
+      ${SMART_HOSTNAME} ${jobcon} ${label_new} ${filena} ${sime} 待ち時間切れ
+      $(date +%Y/%m/%d)_$(date +%H%M%S)
+      エラー内容:
+      待ち ${label_new} のSIMEファイルの${sime}、待ち時間切れ
+FIN
+   elif [ ${errid} == "proc" ];then
+      cat <<FIN >${tmp}-mail-info
+      ${SMART_HOSTNAME} ${jobcon} ${label_new} ${filena} ストアド実行リカバリー四回失敗
+      $(date +%Y/%m/%d)_$(date +%H%M%S)
+      エラー内容:
+FIN
+   elif [ ${errid} == "dbget" ];then
+      cat <<FIN >${tmp}-mail-info
+      ${SMART_HOSTNAME} ${jobcon} ${label_new} ${filena} DBから、データ取得失敗
+      $(date +%Y/%m/%d)_$(date +%H%M%S)
+      エラー内容:
+FIN
+   elif [ ${errid} == "colcheck" ];then
+      cat <<FIN >${tmp}-mail-info
+      ${SMART_HOSTNAME} ${jobcon} ${label_new} ${filena} 列数チェック失敗
+      $(date +%Y/%m/%d)_$(date +%H%M%S)
+      エラー内容:
+      列数チェック、一致しない
+FIN
+   elif [ ${errid} == "tgzmail" ];then
+      cat <<FIN >${tmp}-mail-info
+      ${SMART_HOSTNAME} ${jobcon} ${label_new} ${filena} 全店圧縮のtgz作成失敗
+      $(date +%Y/%m/%d)_$(date +%H%M%S)
+      エラー内容:
+      失敗店舗のリスト
+FIN
+   else
+      cat <<FIN >${tmp}-mail-info
+      ${SMART_HOSTNAME} ${jobcon} ${label_new} ${filena} 未知エラー
+      $(date +%Y/%m/%d)_$(date +%H%M%S)
+      エラー内容:
+FIN
+   fi
+   
+   if [ "${mailflg}" == "on" ];then
+      cat ${tmp}-mail-head ${tmp}-mail-info ${errinfo_pass} >${tmp}-mail-all
+      cat ${tmp}-mail-all >${errorfiled}/${label_new}_$(date +%H%M%S)
+      awk '{print $1}' ${address_pass} |
+      while read to_add;do
+         smail -v ${mail_ip} -f ${from_add} -t ${to_add} -s "【$Machine_name】【DB・SMART間データ転送障害】" ${tmp}-mail-all
+      :;done
+      rm -rf ${tmp}-mail-*
+   else
+      echo "通知メール配信フラグが閉めています"
+   fi
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${msflg}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//正、副サーバー対応、副サーバーを転送しないように修正する
+if [ ${msflg} == "M" ];then
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+/home/DB/SQLSVR_CONN                DBサーバー管理ファイル
+${tbld}/JIHA.MAIL_FROM.${svflg}     通知メール配信用
+${tbld}/JIHA.MAIL_TO.${svflg}       通知メール配信リスト
+${tbld}/${filename}                 DBGETのリスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ディレクトリの整備
+mkdir -p ${errorfiled}
+
+#//通知メール配信用
+#//:メールサーバのIPアドレス
+mail_ip=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $1}'|head -n1)
+#//:送信元アドレス
+from_add=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $2}'|head -n1)
+#//:メール送信機能フラグ
+mailflg=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $3}'|head -n1)
+
+#//通知メール配信リストを取得
+awk '$1!~/^#/&&$2=="1"{print $1}' ${tbld}/JIHA.MAIL_TO.${svflg}         > $tmp-email.list
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送管理ファイルから転送リストを取得
+cat ${tbld}/${filename}						|
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+cln								|
+if [ ${label} != "_" ];then
+   awk '$1!~/^#/&&$1=="'${label}'"&&$8=="'${exectime}'"&&$13==1{print;}'
+else
+   awk '$1!~/^#/&&$8=="'${exectime}'"&&$13==1{print;}'
+fi								|
+sed 's/${sday}/'${sday}'/g'				        	>${tmp}-tensolist-tmp
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送リスト、分類と再構築
+#//:DBから直接抽出  店舗区分(0:普通ファイル 1:サーバ別 2:サーバ店別)
+cat ${tmp}-tensolist-tmp               |
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分(0:普通ファイル 1:サーバ別 2:サーバ店別) 
+#6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+awk '$5==0'                            |
+insstr -c17 -i_                        >${tmp}-tensolist-onefile
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス 18.拠点コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:サーバ別抽出,再構築 店舗区分(0:普通ファイル 1:サーバ別 2:サーバ店別)
+cat ${tmp}-tensolist-tmp               |
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+awk '$5==1'                            >${tmp}-tensolist-sv-tmp
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ -s ${tmp}-tensolist-sv-tmp ];then
+   swait  -f ${rcvsemd}/MST_EOBBRANCHESERVER.${sday}.gz -T 2359|| ERROR_TOUCH
+
+   cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+   ${rcvd}/MST_EOBBRANCHESERVER.${sday}.gz
+FIN
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//ordersvリスト取得
+   zcat ${rcvd}/MST_EOBBRANCHESERVER.${sday}.gz          |
+   #1.拠点コード 2.Servername 3.serverflg
+   kuniq -k2                                                                >${tmp}-svlist
+   #1.Servername
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   
+   #//データ元の値を真実なordersv名へ変更する、orderサーバ展開する
+   cat ${tmp}-tensolist-sv-tmp            |
+   #1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+   #11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+   crossjoin - ${tmp}-svlist              |
+   #1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+   #11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス 18.Servername
+   selcol -c1 -c18 -c3,17                 |
+   insstr -c17 -i_                        >${tmp}-tensolist-sv
+   #1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+   #11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス 18.拠点コード
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   :>${tmp}-tensolist-sv
+fi
+
+#//:サーバ別店別抽出,再構築 店舗区分(0:普通ファイル 1:サーバ別 2:サーバ店別)
+cat ${tmp}-tensolist-tmp               |
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+awk '$5==2'                            >${tmp}-tensolist-ten-tmp
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ -s ${tmp}-tensolist-ten-tmp ];then
+   swait  -f ${rcvsemd}/CAOSYSTEMCONFIGSET.${sday}.gz -T 2359|| ERROR_TOUCH
+   swait  -f ${rcvsemd}/MST_EOBBRANCHESERVER.${sday}.gz -T 2359|| ERROR_TOUCH
+
+   cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+   ${rcvd}/CAOSYSTEMCONFIGSET.${sday}.gz
+   ${rcvd}/MST_EOBBRANCHESERVER.${sday}.gz
+FIN
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//ordersvリスト取得,自動発注処理店舗リストの制限
+   zcat ${rcvd}/MST_EOBBRANCHESERVER.${sday}.gz            |
+   #1.拠点コード 2.Servername 3.serverflg
+   kuniq -k1,2                                             >${tmp}-eobbrancheserver
+   #1.拠点コード 2.Servername
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//自動発注処理店舗リストの取得
+   zcat ${rcvd}/CAOSYSTEMCONFIGSET.${sday}.gz            |
+   #1.拠点コード 2.システムCD 3.処理開始日
+   awk '$2==33&&$3<="'${sday}'"'                         |
+   kuniq -k1                                             |
+   #1.拠点コード
+   rjoin_default -i@ -k1 -M2 -pR ${tmp}-eobbrancheserver >${tmp}-sv-ten-list
+   #1.拠点コード 2.Servername(存在しない店舗@)
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   cat ${tmp}-tensolist-ten-tmp            |
+   #1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+   #11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス
+   crossjoin - ${tmp}-sv-ten-list         |
+   #1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+   #11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス 18.拠点コード 19.Servername
+   selcol -c1 -c19 -c3,18                 >${tmp}-tensolist-ten
+   #1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+   #11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス 18.拠点コード
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   :>${tmp}-tensolist-ten
+fi
+
+#//再構築リストの纏め
+#//DBサーバー管理ファイルからIPを取得 
+#//転送リストより、循環開始
+cat ${tmp}-tensolist-onefile ${tmp}-tensolist-sv ${tmp}-tensolist-ten   |
+#grep -e0049|
+#grep -e0049 -e0406|
+#1.表示ラベル 2.データ元 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.DB 8.時間点 9.DBのSIMEのデータ元 10.待ちDBのSIMEファイル
+#11.実行DBストアド 12.合併FLG 13.有効FLG 14.待ちDBのSIME終了時間 15.tgz区分 16.ソート順 17.データ保存パス 18.拠点コード
+while read label datasv file_tmp filena tenflg dataretu DB jikan semsv sime sotoado gappaiflg enableflg simeenddate tgzflg sortjun datadir tencd;do
+#//循環 START
+   #//店舗区分(0:普通ファイル 1:サーバ別 2:サーバ店別)より、ファイル名の具体化
+   servername_str=""   
+   tencd_str=""   
+   if [ ${tenflg} -eq 1 ];then
+      servername_str="_${datasv}"   
+      filetrue=$(echo ${file_tmp}|sed 's/${SERVERNAME}/'${datasv}'/g')
+   elif [ ${tenflg} -eq 2 ];then
+      servername_str="_${datasv}"   
+      tencd_str="_${tencd}"
+      filetrue=$(echo ${file_tmp}|sed 's/${SERVERNAME}/'${datasv}'/g'|sed 's/${tencd}/'${tencd}'/g')
+   else
+      servername_str=""
+      tencd_str=""
+      filetrue=${file_tmp}
+   fi
+
+   touch ${semd}/$(basename $0)_${label}${servername_str}${tencd_str}_${jobgroup}@${SMART_HOSTNAME}_${msflg}@START@${sday}
+   waittime=${simeenddate}
+ 
+   #//ラベル別のSQL文ファイルのチェック
+   [ -e ${tbld}/DBGET/${label} ]      || ERROR_TENFILE_TOUCH "${label}"${servername_str}${tencd_str}
+   #//ディレクトリの整備
+   mkdir -p ${datadir}
+   mkdir -p ${rcvsemd}
+   execflg=0		#SEM とEND　取得判断用
+ 
+   #//待ちDBのSIMEファイルの取得が必要かどうか
+   if [ "${sime}" != "_" ];then
+      mkdir -p ${rcvsemd}/${sday}
+      if [ ! -e ${rcvsemd}/${sday}/${sime} ];then
+         set +xv
+	 nowtime=$(echo $(date +%H%M)|fmtfloat -c1)
+	 while true;do
+            #//DBから待ちDBのSIMEの実行状態取得
+	    echo "select * from CAOSMT.dbo.CAOSemFileLog where SemFileName='""${sime}""' and Sday=""${sday}" >${tmp}-sql_sem
+            dbget -C ${semsv} -d CAOSMT -S ${tmp}-sql_sem >${tmp}-dbdata_sem 2>${tmp}-error-sime
+	   
+	    if [ -s ${tmp}-dbdata_sem ];then touch ${rcvsemd}/${sday}/${sime};else echo "DB実行未完了";fi
+            if [ -e ${rcvsemd}/${sday}/${sime} ];then
+               break
+            else
+	       if [ $nowtime -ge $waittime ]; then
+	          # 時間切れ
+	          touch ${semd}/$(basename $0)_${label}${servername_str}${tencd_str}_${jobgroup}@${SMART_HOSTNAME}_${msflg}@ERROR@${sday}
+	          execflg=1
+                  ERROR_MAIL "sime" $tmp-email.list ${jobcon} ${label} ${filena} ${sime} ${tmp}-error-sime ${label}${servername_str}${tencd_str}
+	          break
+	       else
+	 	  echo ${SMART_HOSTNAME} ${jobcon} ${label} ${filena} ${sime} " 待ち中"
+               fi
+    	    fi
+	    sleep 10s
+	    nowtime=$(echo $(date +%H%M)|fmtfloat -c1)
+	 :;done
+         [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}"${servername_str}${tencd_str}
+         set -xv
+      else
+         echo "待ち ${label} のSIMEファイル${sime}もう存在しています"
+      fi
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}"${servername_str}${tencd_str}
+   else
+      echo "待ち ${label} のSIMEファイルの取得が必要しない"
+   fi
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}"${servername_str}${tencd_str}
+
+   if [ ${execflg} -eq 1 ];then continue;fi
+
+   #//実行DBストアドが必要かどうか----機能停止
+
+   #//旧ファイル削除
+   rm -f ${rcvsemd}/${filetrue} 2>/dev/null
+   rm -f ${datadir}/${filetrue} 2>/dev/null
+   if [ ${fukusv} == "_" ];then
+      echo "副検証サーバがなしので、旧ファイルの削除がいらない"
+   else
+      ssh creat@${fukusv} "mkdir -p ${datadir}" </dev/null 2>/dev/null
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_ECHO "${label}""${servername_str}""${tencd_str}"
+      ssh creat@${fukusv} "mkdir -p ${rcvsemd}" </dev/null 2>/dev/null
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_ECHO "${label}""${servername_str}""${tencd_str}"
+      ssh creat@${fukusv} "rm -f ${rcvsemd}/${filetrue}" </dev/null 2>/dev/null
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_ECHO "${label}""${servername_str}""${tencd_str}"
+      ssh creat@${fukusv} "rm -f ${datadir}/${filetrue}" </dev/null 2>/dev/null
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_ECHO "${label}""${servername_str}""${tencd_str}"
+   fi
+
+   execdbflg=0
+   cat ${tbld}/DBGET/${label} |sed 's/${tencd}/'${tencd}'/g' >${tmp}-sql
+
+   if [ ${datasv} != "@" ];then
+      retry -r4 -w60 'dbget -C '${datasv}' -d '${DB} ${tmp}-sql >${tmp}-dbdata 2>${tmp}-error-dbget
+      if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+         echo ${label}"のDBデータ取得成功、次のステップは列数チェック"
+      else
+         #//通知メール配信
+         touch ${semd}/$(basename $0)_${label}${servername_str}${tencd_str}_${jobgroup}@${SMART_HOSTNAME}_${msflg}@ERROR@${sday}
+         execdbflg=1
+         ERROR_MAIL "dbget" $tmp-email.list ${jobcon} ${label} ${filena} ${sime} ${tmp}-error-dbget ${label}${servername_str}${tencd_str}
+         [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}""${servername_str}""${tencd_str}"
+      fi
+   else
+      :>${tmp}-dbdata
+   fi
+
+   if [ ${execdbflg} -eq 1 ];then continue;fi
+   #//データ取得後、列チェック、データ取得しないと、次のファイルの取得へ
+   #//列数チェック
+   countreturows=$(cat ${tmp}-dbdata|cln|colc|rowc)
+   if [ ${countreturows} -eq 1 ];then
+     countretu=$(cat ${tmp}-dbdata|cln|colc)
+   else
+     countretu=999                 #データの列数が違う時、列数が999になる
+   fi
+   retucount=${countretu:-0}
+
+   if [ ${retucount} -eq ${dataretu} -o ${retucount} -eq 0 ];then
+      cat ${tmp}-dbdata          |
+      cln                  |
+      ssort ${sortjun}         |
+      #//ソートの考え
+      gzip  -f                >${tmp}-${filetrue}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}""${servername_str}""${tencd_str}"
+      #//正サーバへ転送
+      cp ${tmp}-${filetrue} ${datadir}/${filetrue}
+      :>${rcvsemd}/${filetrue}
+
+      #//副サーバへ転送
+      if [ ${fukusv} != "_" ];then
+         scp ${tmp}-${filetrue} creat@${fukusv}:${datadir}/${filetrue} 2>/dev/null
+         [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_ECHO "${label}""${servername_str}""${tencd_str}"
+         ssh creat@${fukusv} ":>${rcvsemd}/${filetrue}" </dev/null 2>/dev/null
+         [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_ECHO "${label}""${servername_str}""${tencd_str}"
+      else
+         echo "副検証サーバがなしので、送信しません"
+      fi
+         echo "# ssh scpのエラーを消すために"
+   else
+      echo "転送管理テーブル中、列数："${dataretu} >${tmp}-error-colcheck
+      echo "DBから、抽出データ列数　："        >>${tmp}-error-colcheck
+      cat ${tmp}-dbdata|cln|colc|ssort -k1|uniq   >>${tmp}-error-colcheck
+      execdbflg=1
+      touch ${semd}/$(basename $0)_${label}${servername_str}${tencd_str}_${jobgroup}@${SMART_HOSTNAME}_${msflg}@ERROR@${sday}
+      ERROR_MAIL "colcheck" $tmp-email.list ${jobcon} ${label} ${filena} ${sime} ${tmp}-error-colcheck ${label}${servername_str}${tencd_str}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}""${servername_str}""${tencd_str}"
+   fi
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TENFILE_TOUCH "${label}""${servername_str}""${tencd_str}"
+
+   if [ ${execdbflg} -eq 1 ];then continue;fi
+   touch ${semd}/$(basename $0)_${label}${servername_str}${tencd_str}_${jobgroup}@${SMART_HOSTNAME}_${msflg}@END@${sday}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#//循環 END
+else
+   echo "副サーバーにシェル実行しません、正サーバーから、データ受信"
+fi
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${msflg}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

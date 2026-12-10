@@ -1,0 +1,95 @@
+#!/bin/bash -xv
+#
+#//MD_ENTERPRISES_FILED.TENKAN >> フィールド転換
+#//Usage : MD_ENTERPRISES_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/作成課題：50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20210111
+#/作成者　：10142397kongsifan
+#/作成内容：フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.PROMOTION.API
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:>${tmp}-dataurl
+:>${tmp}-data
+
+#データ処理
+cat ${tbld}/JIHA.PROMOTION.API                           |
+# 1.ディレクトリ名 2.URL(AI) 3.URL(自発) 4.列数 5.備考
+awk '$1!~/^#/&&$1=="MD_ENTERPRISES"{print $2,$4}'                |
+# 1.URL 2..列数
+head -n1                                                 |
+while read dataurl colnumber; do
+    curl --connect-timeout 60 ${dataurl}                 >${tmp}-dataurl
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+    column=$(cat ${tmp}-dataurl|cln|colc|head -n1)
+    column_cnt=$(cat ${tmp}-dataurl|cln|colc|rowc)
+    
+    if [ ${column} -eq 2 -a ${column_cnt} -eq 1  ];then
+         fmtfloat -c1 ${tmp}-dataurl                    >${tmp}-data
+         #1.会社CD 2.会社名
+         [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH            
+    else
+         ERROR_TOUCH
+    fi
+:;done
+ [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-data
+#1.#1.会社CD 2.会社名
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

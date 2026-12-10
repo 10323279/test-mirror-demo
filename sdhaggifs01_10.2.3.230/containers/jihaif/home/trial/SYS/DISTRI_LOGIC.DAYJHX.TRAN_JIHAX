@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+#//DISTRI_LOGIC.DAYJHX.TRAN_JIHAX >>> データ転送(集計SVから、業務サーバへ転送)_JIHAX
+#//Usage : DISTRI_LOGIC.DAYJHX.TRAN_JIHAX <file> <tbl_list> <jobgroup> <svname> <msflg> <sday> <hhmm> <fukyu_data> 
+#
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190203
+#/作成者　：10004415Shaojiancheng
+#/作成内容：データ転送(集計SVから、業務サーバへ転送)_JIHAX
+#/-----------------------------------------------------
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1_$3_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1_$3_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/-----------------------------------------------------
+# 初期設定
+#/-----------------------------------------------------
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 8 ] && exit 1
+file=$1
+tblst=$2
+jobgroup_to=$3
+svname_to=$4
+msflg_to=$5
+sday=$6
+exectime=$7
+fukyu_data=$8
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+yday=$(sdate ${sday}/-1)
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${exectime}_${file}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+# エラー時の終了処理定義
+ERROR_TOUCH_NG(){
+  touch ${semd}/$(basename $0)_${exectime}_${file}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  echo $1 $2 $3 $4 $5 $6 $7 $8 $9 ${10} ${11} ${12} ${13} ${14} ${15} ${16} ${17} >>${fukyu_data}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${exectime}_${file}_${jobgroup_to}_${svname_to}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${exectime}_${file}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//送信
+cat ${tblst}                                      |
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.サーバ名 8.正副(M:正S:副) 9.配信データ先
+#10.時間点 11.待ちファイル 12.SEMファイル 13.同期の種類(0ファイル1:フォルダ) 14.ファイル最新日期 15.待ち時間点
+#16.同期方式(0:保留旧データ1:完全一致) 17.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+awk '$2=="'${file}'"{print $0}'                   |
+#sed 's/yday/'${yday}'/g;s/sday/'${sday}'/g;s@semd@'${semd}'@g;s/jobgroup/'${jobgroup}'/g;s/SMART_HOSTNAME/'${SMART_HOSTNAME}'/g' |
+#//:多件転送リスト時、最後の一行を参照して、転送します
+tail -n1                                          |
+while read series file filename lv3dir snddir job_to host_to ms_to dir_to timeseries endfile semfile filefolderflg lastday endtime rsyncflg transtatu; do
+    #//待ちファイルを待ちます 
+    swait -f ${endfile} -T ${endtime} -D ${sday} || ERROR_TOUCH_NG $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "NG"
+    #//配信データ先のフォルダを作成
+    #//フォルダの取得、ファイル時、最右のファイル名を削除して、左のフォルダを保留する
+    if [ ${filefolderflg} -eq 0 ];then
+       dir_to_folder=${dir_to%/*}
+    else
+       dir_to_folder=${dir_to}
+    fi
+    ssh -q creat@${host_to} "mkdir -p ${dir_to_folder}" < /dev/null
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH_NG $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "NG"
+
+    #//同期
+    #//:(0:保留旧データ-配信データ先の階層が最後一階層ではなく     1:完全一致-配信データ先の階層が最後一階層で
+    if [ ${rsyncflg} -eq 1 ] ; then
+       #//完全一致 同期
+       rsync -e ssh -avz --progress --delete-after ${lv3dir} creat@${host_to}:${dir_to} < /dev/null >> ${logd}/LOG.$(basename $0).rsync.$(date +%Y%m%d) 2>&1
+       #//同期成功後、SEM作成
+       [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && ssh -q creat@${host_to} "touch ${semfile}" < /dev/null || ERROR_TOUCH_NG $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "NG"
+       #//SEM作成成功後、転送状態を記録する
+       if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then 
+          echo $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "OK" >>${fukyu_data}
+       else
+          ERROR_TOUCH_NG $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "NG"
+       fi
+    else
+       #//保留旧データ 同期
+       rsync -e ssh -avz --progress ${lv3dir} creat@${host_to}:${dir_to} < /dev/null >> ${logd}/LOG.$(basename $0).rsync.$(date +%Y%m%d) 2>&1
+       #//同期成功後、SEM作成
+       [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && ssh -q creat@${host_to} "touch ${semfile}" < /dev/null || ERROR_TOUCH_NG $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "NG"
+       #//SEM作成成功後、転送状態を記録する
+       if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+          echo $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "OK" >>${fukyu_data}
+       else
+          ERROR_TOUCH_NG $series $file $filename $lv3dir $snddir $job_to $host_to $ms_to $dir_to $timeseries $endfile $semfile $filefolderflg $lastday $endtime $rsyncflg "NG"
+       fi
+    fi
+:; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${exectime}_${file}_${jobgroup_to}_${svname_to}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${exectime}_${file}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

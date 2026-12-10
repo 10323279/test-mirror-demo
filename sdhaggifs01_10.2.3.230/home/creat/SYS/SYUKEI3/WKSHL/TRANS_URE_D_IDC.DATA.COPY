@@ -1,0 +1,62 @@
+#!/bin/bash -xv
+#
+# TRANS_URE_D_IDC.DATA.COPY
+# 
+# Written by Sha.Sha /Date : 20220223
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+iptsv=10.100.2.202
+#iptsv=10.100.2.138
+
+# 変数定義
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/BOHANGO
+rcvd=/RCV/GCS/SDHSUMSMT03/BOHANGO
+tbld=/SYUKEI3/TBL
+yday=$(sdate $(date +%Y%m%d)d/-1)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    exit 1
+}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+# GCSからデータ取得
+rclone copy -v gs:${gcsd}/ ${rcvd}/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone delete -v gs:${gcsd}/
+
+# フォルダ作成
+ssh bohango@${iptsv} mkdir -p /mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}
+#ssh creat@${iptsv} mkdir -p /mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+[ -s ${tbld}/CTL_DISTRILIST_TAKAWA ] || ERROR_EXIT
+
+awk '$1!~/^#/' ${tbld}/CTL_DISTRILIST_TAKAWA  |
+# echo "0066 0392 0430 0473 0499 0528 0541" | tov |
+# 対象店舗CD(４桁)
+while read branch; do
+    if [ -e ${rcvd}/${branch}.gz ];then
+    	#scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0066.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+        scp ${rcvd}/${branch}.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    fi
+:;done
+
+# 送信後データ削除
+rm -f ${rcvd}/*
+exit 0

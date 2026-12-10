@@ -1,0 +1,19 @@
+#!/bin/bash
+# USER起動する際実行するスクリプトの設定が可能です
+#
+# 使い方:
+#
+# echo '/opt/tomcat7.0/startup.sh' >> INIT.USER
+export LANG=ja_JP.UTF-8
+
+#環境変数からJOBの設定(INIT.CRONは環境変数追加する）
+#ユーザはほかの方式で設定された場合、そっち優先される
+/usr/bin/env                        |
+grep  '^SMART_JOB[0-9][0-9]*='      |
+sed 's/^SMART_JOB[0-9][0-9]*=//g'   > /var/tmp/envjob
+#環境変数に存在する場合優先に設定される
+[ -s /var/tmp/envjob ] && crontab /var/tmp/envjob
+crontab /configs/jihaif_job
+sudo cp /configs/jihaif_db /home/DB/SQLSVR_CONN
+mkdir -p /home/trial/.config/rclone/
+cp /configs/rclone.conf /home/trial/.config/rclone/rclone.conf

@@ -1,0 +1,142 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_BACKUP_BY_LINKED.SMART >>>業務サーバーのマスタデータ削除する前に業務テーブルのバックアップ
+#
+# Usage : CHUPDATE_CLOCKED.DB_BACKUP_BY_LINKED.SMART
+#
+# Written by : chen.baoliang / Date : 2026-01-22
+
+HOME=/home/trial
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 2 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=/home/creat/SYS/JANDELETE
+jobgrp=JANDELETE      # ジョブグループ
+#shld=/home/trial/AP/SYUTTEN/SMART
+#jobgrp=SYUTTEN      # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#1.行番号 2.時間帯
+rowNum=$1
+HHmm=$2
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+mkdir -p ${tbld}/DISTRI_LIST
+
+zcat ${outd}/backup_info_sql_${HHmm}.gz                                        |
+#1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+#10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+#14.リンクサーバーの名称 15.バックアップスキーマ
+awk '{if($1=="'${rowNum}'"){print $0}}'                                        >${tmp}-backup_info_sql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+sakiName=$(cat ${tmp}-backup_info_sql|selcol -c4)
+sakiSV=$(cat ${tmp}-backup_info_sql|selcol -c5)
+sakidb=$(cat ${tmp}-backup_info_sql|selcol -c6)
+sakiSchema=$(cat ${tmp}-backup_info_sql|selcol -c7)
+sakiusr=$(cat ${tmp}-backup_info_sql|selcol -c8)
+sakipsw=$(cat ${tmp}-backup_info_sql|selcol -c9)
+port=$(cat ${tmp}-backup_info_sql|selcol -c10)
+sakiTable=$(cat ${tmp}-backup_info_sql|selcol -c11)
+sakiCol=$(cat ${tmp}-backup_info_sql|selcol -c12)
+linkSV=$(cat ${tmp}-backup_info_sql|selcol -c14)
+backupSchema=$(cat ${tmp}-backup_info_sql|selcol -c15)
+
+zcat ${outd}/todo.gz|fmtdecimal -c1                                            >${tmp}-jan
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+janStr=$(paste -sd ',' "${tmp}-jan" | sed "s/[^,]*/'&'/g")
+[ $? -eq 0 ] || ERROR_EXIT
+
+##SQLserver
+cat ${confd}/SQLSERVER.DB.CONNECT.CONFIG                                       |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-sqlserver
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+SVserver=$(cat ${tmp}-sqlserver|selcol -c1)
+SVport=$(cat ${tmp}-sqlserver|selcol -c2)
+SVdatabase=$(cat ${tmp}-sqlserver|selcol -c3)
+SVusr=$(cat ${tmp}-sqlserver|selcol -c4)
+SVpsw=$(cat ${tmp}-sqlserver|selcol -c5)
+
+#　変量の振替
+cat ${tbld}/SQL_PROC/PROC_DB_BACKUP_SQL_BY_LINKED                              |
+sed 's/{DB_DATABASE}/'${SVdatabase}'/g'                                        |
+sed 's/{DB_SCHEMA}/'${backupSchema}'/g'                                        |
+sed 's/{BACKUP_SV_NAME}/'${sakiName}'/g'                                       |
+sed 's/{BACKUP_SV}/'${linkSV}'/g'                                              |
+sed 's/{BACKUP_DATABASE}/'${sakidb}'/g'                                        |
+sed 's/{BACKUP_SCHEMA}/'${sakiSchema}'/g'                                      |
+sed 's/{BACKUP_TABLE}/'${sakiTable}'/g'                                        |
+sed 's/{BACKUP_COLUMN}/'${sakiCol}'/g'                                         |
+sed 's/{JAN_STR}/'${janStr}'/g'                                                >${tmp}-proc_db_backup
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# DBのストアド実行してデータバックアップ
+java -jar /home/SMART_TRIAL/jrun.jar -s${SVserver}:${SVdatabase}:${SVusr}:${SVpsw} -q${tmp}-proc_db_backup &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT
+
+#　変量の振替
+cat ${tbld}/SQL_PROC/PROC_DB_UPDATE_SQL_JAN_DELETE                             |
+sed 's/{DB_DATABASE}/'${sakidb}'/g'                                            |
+sed 's/{DB_SCHEMA}/'${sakiSchema}'/g'                                          |
+sed 's/{DB_TABLE}/'${sakiTable}'/g'                                            |
+sed 's/{DB_COLUMN}/'${sakiCol}'/g'                                             |
+sed 's/{JAN_STR}/'${janStr}'/g'                                                >${tmp}-proc_update
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# DBのストアド実行してデータ削除
+java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${sakiusr}:${sakipsw} -q${tmp}-proc_update &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT
+
+#成功後ファイル名をリストに追加する
+echo ${sakiSV} ${sakidb} ${sakiSchema} ${sakiTable} ${ts} >> ${tbld}/DISTRI_LIST/"DB".BACKUP_AND_DELETE.${sday}.${HHmm}."LIST"
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0
+
+

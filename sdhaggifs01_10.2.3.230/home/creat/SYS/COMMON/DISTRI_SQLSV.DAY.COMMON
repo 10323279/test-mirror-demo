@@ -1,0 +1,128 @@
+#!/bin/sh -xv
+# DISTRI_SQLSV.DAY.COMMON:GCSからＤＢサーバにデータを転送する
+# Usage :DISTRI_SQLSV.DAY.COMMON
+# distri_id:転送ID 
+#
+# Author :Zhang.Yunfeng Date:20211230 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/uin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+distri_id=$1
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sqld=/home/DB
+sday=$(sdate today)
+frmsv=$(awk '$1=='${distri_id}' {print $2}' ${sqld}/GCS_TODB)
+jobgroup=$(awk '$1=='${distri_id}' {print $3}' ${sqld}/GCS_TODB)
+tosv=$(awk '$1=='${distri_id}' {print $4}' ${sqld}/GCS_TODB)
+db=$(awk '$1=='${distri_id}' {print $5}' ${sqld}/GCS_TODB)
+tbl_in=$(awk '$1=='${distri_id}' {print $6}' ${sqld}/GCS_TODB)
+tbl_inflg=$(awk '$1=='${distri_id}' {print $7}' ${sqld}/GCS_TODB)
+shlkey=$(awk '$1=='${distri_id}' {print $8}' ${sqld}/GCS_TODB)
+server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="'${tosv}'" {print $2}')
+user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="'${tosv}'" {print $3}')
+pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="'${tosv}'" {print $4}')
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${frmsv}/DBSEND/${tosv}
+rcvd=/RCV/GCS/${jobgroup}
+
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#smart-cloud rclone
+rclone copy -v gs:${gcsd}/ ${rcvd} 
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+sqlscript=$(ls -t ${rcvd}/*${shlkey}*-sqlscript|head -1)
+datafile=$(ls -t ${rcvd}/*${shlkey}*-data|head -1)
+[ -z ${datafile} ] && ERROR_EXIT "対象データがありません"
+endfile=$(ls -t ${rcvd}/*${shlkey}*-end|head -1)
+intable=$(ls -t ${rcvd}/*${shlkey}*-tbl_in|head -1)
+
+#変動テーブル名
+if [ ! -z ${intable} ]; then
+  tbl_in=$(selcol -c1 ${intable}|head -1)
+fi
+
+if [ -z ${sqlscript} ]; then
+  echo "truncate table dbo."${tbl_in} >$tmp-sqlscript
+  #1.削除のクエリ
+else
+  cat ${sqlscript}                    >$tmp-sqlscript
+  #1.削除のクエリ
+fi
+
+#一時テーブルデータ消す
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+dbset -C ${tosv} -d ${db} -t ${tbl_in} ${datafile}
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+# 終了FLGテーブル更新
+if [ ! -z ${endfile} ];then
+  dbset -C ${tosv} -d ${db} -t ${tbl_inflg} ${endfile}
+  #成功Flg投入
+fi
+
+#転送後、ファイル処理
+FUN_DEL(){
+  if [ ! -z ${1} ]; then
+    filename=$(echo ${1}|sed 's\/\ \g'|selcol -cNF)
+    
+    mv ${rcvd}/${filename} /RCV/STOCK/GCS/${sday}
+    #転送後、ファイルはSTOCKへ移動
+    [ $? -eq 0 ] || ERROR_EXIT
+ 
+    rclone delete -v gs:${gcsd}/${filename}
+    #gcsからファイル削除
+    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+}
+
+mkdir -p /RCV/STOCK/GCS/${sday}
+#削除のクエリ削除
+FUN_DEL ${sqlscript}
+#データファイル削除
+FUN_DEL ${datafile}
+#終了FLGファイル削除
+FUN_DEL ${endfile}
+#変動テーブルファイル削除
+FUN_DEL ${intable}
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

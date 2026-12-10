@@ -1,0 +1,180 @@
+#!/bin/bash -xv
+#
+# ORDERDATA.FTPSEND_FTP_ORDER >>> 送信処理
+# Usage : ORDERDATA.FTPSEND_FTP_ORDER
+# 
+# Written by shasha /Date : 20180503
+# Altered by: Jiang.Lan Date :20220128 集計Serverｸﾗｳﾄﾞ化
+# Altered by: Sha.Sha Date :20220928 から発注送信対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+#[ $# -gt 1 ] && exit 1
+
+sendfile_name=$1
+#updatetime=$2
+sday=$2
+
+# 変数の定義
+tmp=/tmp/$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#sday=$(date +%Y%m%d)                                 # 処理日付
+#sday=20151122
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+tbld=/SYUKEI2/TBL                 # 共通テーブルディレクトリ
+#msFlg=$(svctl   -host ${HOSTNAME} -job SYUKEI2 -print msflg)
+endfile=$(echo ${sendfile_name} | sed 's/.CSV/''/g')
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT02
+rcvd=/RCV/GCS/SYUKEI2
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信リスト作成
+#/////////////////////////////////////////////////////////////////////////
+#touch ${tbld}/LIST.FTPSEND.UTIWAKESYO
+
+###-------------------------------------------------------------###
+###------------------- 送信リストの作成 ------------------------###
+###-------------------------------------------------------------###
+rclone copy -v gs:${gcsd}/FTPSEND/${sendfile_name}/LIST.FTPSEND.SKS_TO_ODR ${rcvd}/${sendfile_name}/
+#GCSから送信TBL取得
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v gs:${gcsd}/FTPSEND/${sendfile_name}/ ${rcvd}/ --include "${sendfile_name}*"
+#GCSから送信対象取得
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ
+cat ${rcvd}/${sendfile_name}/LIST.FTPSEND.SKS_TO_ODR                     |
+awk '$1!~/^#/'                                                           |
+#sed 's/${updatetime}/'${updatetime}'/g'                                  |
+sed 's/${sday}/'${sday}'/g'                                  |
+awk '$1=="'${sendfile_name}'"{print $2,$3,$4,$5,$6,$7}'                  > $tmp-list
+# エラー判断
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+###-------------------------------------------------------------###
+###------------------------ FTP送信処理 ------------------------###
+###-------------------------------------------------------------###
+# から発注送信対応　Sha.Sha 20220928 add
+mkdir -p /RCV/STOCK/GCS/${sday}
+if [ ! -f /RCV/STOCK/GCS/${sday}/OrderSendList ] ; then
+    touch /RCV/STOCK/GCS/${sday}/OrderSendList
+fi
+
+# メインマシン以外は処理しない
+#if [ ${msFlg} == "M" ] ; then
+    # 送信
+    #cat $tmp-list
+    cd  ${rcvd}                          
+    echo ${sendfile_name}*                |
+    tov                                   >$tmp-sendlist
+    # から発注送信対応　Sha.Sha 20220928 add
+    hejoin -k1 -v /RCV/STOCK/GCS/${sday}/OrderSendList $tmp-sendlist |
+    awk '$1!="'${sendfile_name}'"'        |
+    crossjoin $tmp-list -                 |
+    # 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ 7.送信ファイル名(実際名前)
+    selcol -c1 -c7 -c3,6                   |                                                              
+    # 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ
+    while read sndd file rhost ftpuser ftppw ftpdir ; do
+        # 送信ファイルの有無チェック
+        [ ! -e ${rcvd}/${file} ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+        #touch ${sndd}/${endfile}.END
+
+        # 受信用コマンドファイル作成
+cat << FIN > $tmp-command
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${rcvd}
+bin
+put ${file}
+quit
+FIN
+
+
+        # ファイルの送信起動
+        /usr/bin/ftp -i -n -v ${rhost} < $tmp-command > ${tmp}-ftpret 2>&1
+        [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        # FTP実施結果から "226 Transfer complete." の行数を取得する
+        ftp_kekka=$(cat ${tmp}-ftpret | grep '^226 Transfer complete' | rowc )
+        [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+        # 成功チェック
+        [ ${ftp_kekka} -ne 1 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        mkdir -p /RCV/STOCK/GCS/${sday}
+        mv ${rcvd}/${file} /RCV/STOCK/GCS/${sday}
+        [ $? -eq 0 ] || ERROR_EXIT
+
+        # から発注送信対応　Sha.Sha 20220928 add
+        echo ${file} >> /RCV/STOCK/GCS/${sday}/OrderSendList
+        [ $? -eq 0 ] || ERROR_EXIT
+
+        rclone delete -v gs:${gcsd}/FTPSEND/${sendfile_name}/ --include "${file}"
+        #GCSの削除ファイル
+        [ $? -eq 0 ] || ERROR_EXIT
+
+
+    done
+#fi
+
+mv ${rcvd}/${sendfile_name}/LIST.FTPSEND.SKS_TO_ODR /RCV/STOCK/GCS/${sday}
+#転送後、STOCKへ移動
+[ $? -eq 0 ] || ERROR_EXIT
+
+# から発注送信対応　Sha.Sha 20220928 add
+#if [ -f ${rcvd}/${sendfile_name}*.CSV ] ; then
+# mv ${rcvd}/${sendfile_name}*.CSV /RCV/STOCK/GCS/${sday}
+#fi
+#if [ -f ${rcvd}/${sendfile_name}*.END ] ; then
+# mv ${rcvd}/${sendfile_name}*.END /RCV/STOCK/GCS/${sday}
+#fi
+mv ${rcvd}/${sendfile_name}*.CSV /RCV/STOCK/GCS/${sday} 2>/dev/null
+
+mv ${rcvd}/${sendfile_name}*.END /RCV/STOCK/GCS/${sday} 2>/dev/null
+
+rclone delete -v gs:${gcsd}/FTPSEND/${sendfile_name}/LIST.FTPSEND.SKS_TO_ODR
+#GCSの削除ファイル
+[ $? -eq 0 ] || ERROR_EXIT
+rclone purge gs:${gcsd}/FTPSEND/${sendfile_name}/
+#GCSの削除ファイル
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm $tmp-*
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

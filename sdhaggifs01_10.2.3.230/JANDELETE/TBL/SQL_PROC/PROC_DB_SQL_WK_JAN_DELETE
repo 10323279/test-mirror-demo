@@ -1,0 +1,13 @@
+IF EXISTS (SELECT * FROM sys.tables WHERE name = 'wk_jan_delete')
+BEGIN
+    drop table {DB_SV}.dbo.wk_jan_delete;
+    CREATE TABLE {DB_SV}.dbo.wk_jan_delete (
+        jan varchar(20) not null
+);
+END
+ELSE
+BEGIN
+    CREATE TABLE {DB_SV}.dbo.wk_jan_delete (
+        jan varchar(20) not null
+);
+END;

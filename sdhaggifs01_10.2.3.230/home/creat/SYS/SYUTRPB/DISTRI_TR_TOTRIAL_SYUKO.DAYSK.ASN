@@ -1,0 +1,64 @@
+#!/bin/bash -xv
+#
+# DISTRI_TR_TOTRIAL_SYUKO.DAYSK.ASN >>> ASNデータダウンロード、数理へ転送
+#
+# Written by Zhang.Yan /Date: 20260331
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+
+# 変数の定義
+logd=/LOG
+semd=/SEMAPHORE
+BUCKET_ODS_SEIYU=seiyu-order-prod
+clconf=/home/creat/SYS/SYUTRPB/rclone.conf
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${SMART_HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#ファイルの判断
+if [ -n "$(rclone --config ${clconf} lsf seiyu-order:${BUCKET_ODS_SEIYU}/RCV/DATA/TR_ASN_TEXT/ --include 'TR_ORDER_ASN*.END' --files-only)" ]; then
+  rclone --config ${clconf} copy -v seiyu-order:${BUCKET_ODS_SEIYU}/RCV/DATA/TR_ASN_TEXT/ /RCV/GCS/SEIYU/ --include "TR_ORDER_ASN*"
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  # GCSデータのバックアップ
+  rclone --config ${clconf} moveto seiyu-order:${BUCKET_ODS_SEIYU}/RCV/DATA/TR_ASN_TEXT/ seiyu-order:${BUCKET_ODS_SEIYU}/RCV/STOCK/TR_ASN_TEXT/${sday}
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.END.${sday}
+
+# 終了
+exit 0

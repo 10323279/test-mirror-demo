@@ -1,0 +1,75 @@
+#!/bin/bash -xv
+#
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+# iptsv=10.100.2.202
+iptsv=10.100.2.138
+#iptsv=10.8.79.250
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND
+
+yday=$(sdate $(date +%Y%m%d)d/-1)
+#yday=20211001
+
+rclone copy -v gs:${gcsd}/DAILY_DAY_D/${yday}/0066.gz /SYUKEI3/LV3/DAILY_DAY_D/${yday}/
+rclone copy -v gs:${gcsd}/DAILY_DAY_D/${yday}/0392.gz /SYUKEI3/LV3/DAILY_DAY_D/${yday}/
+rclone copy -v gs:${gcsd}/DAILY_DAY_D/${yday}/0430.gz /SYUKEI3/LV3/DAILY_DAY_D/${yday}/
+rclone copy -v gs:${gcsd}/DAILY_DAY_D/${yday}/0473.gz /SYUKEI3/LV3/DAILY_DAY_D/${yday}/
+rclone copy -v gs:${gcsd}/DAILY_DAY_D/${yday}/0499.gz /SYUKEI3/LV3/DAILY_DAY_D/${yday}/
+rclone copy -v gs:${gcsd}/DAILY_DAY_D/${yday}/0528.gz /SYUKEI3/LV3/DAILY_DAY_D/${yday}/
+
+# ssh bohango@${iptsv} mkdir -p /mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}
+# if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0066.gz ];then
+#     scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0066.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+# fi
+# if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0392.gz ];then
+#     scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0392.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+# fi
+# if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0430.gz ];then
+#     scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0430.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+# fi
+# if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0473.gz ];then
+#     scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0473.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+# fi
+# if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0499.gz ];then
+#     scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0499.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+# fi
+# if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0528.gz ];then
+#     scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0528.gz bohango@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+# fi
+
+ssh creat@${iptsv} mkdir -p /mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}
+if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0066.gz ];then
+    scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0066.gz creat@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    rm -f /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0066.gz
+fi
+if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0392.gz ];then
+    scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0392.gz creat@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    rm -f /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0392.gz
+fi
+if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0430.gz ];then
+    scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0430.gz creat@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    rm -f /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0430.gz
+fi
+if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0473.gz ];then
+    scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0473.gz creat@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    rm -f /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0473.gz
+fi
+if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0499.gz ];then
+    scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0499.gz creat@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    rm -f /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0499.gz
+fi
+if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0528.gz ];then
+    scp /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0528.gz creat@${iptsv}:/mnt/data1/BOHANGO/LV2/URE/HANBAI_MEISAI/DAILY_DAY_D/${yday}/
+    rm -f /SYUKEI3/LV3/DAILY_DAY_D/${yday}/0528.gz
+fi
+
+rclone delete -v gs:${gcsd}/DAILY_DAY_D/${yday}/

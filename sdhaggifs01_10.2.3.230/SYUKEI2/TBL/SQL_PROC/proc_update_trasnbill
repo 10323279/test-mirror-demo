@@ -1,0 +1,39 @@
+DELETE FROM calbee.trasnbill trn
+USING calbee.wk_trasnbill AS wk
+WHERE
+  trn.dlvbill_no=wk.dlvbill_no
+AND
+  trn.dlv_date=wk.dlv_date
+AND
+  trn.branch_cd=wk.branch_cd
+AND
+  trn.vendor_cd=wk.vendor_cd
+AND
+  trn.line_no=wk.line_no
+AND
+  trn.dlvsched_date=wk.dlvsched_date
+AND
+  trn.department_cd=wk.department_cd
+AND
+  trn.bill_kindcd=wk.bill_kindcd;
+INSERT INTO calbee.trasnbill
+SELECT
+  dlvbill_no,
+  dlv_date,
+  branch_cd,
+  vendor_cd,
+  line_no,
+  dlvsched_date,
+  department_cd,
+  bill_kindcd,
+  jan,
+  dlv_qty,
+  cost,
+  price,
+  cost_am,
+  price_am,
+  ins_date,
+  ins_time,
+  current_date,
+  LOCALTIME
+FROM calbee.wk_trasnbill;

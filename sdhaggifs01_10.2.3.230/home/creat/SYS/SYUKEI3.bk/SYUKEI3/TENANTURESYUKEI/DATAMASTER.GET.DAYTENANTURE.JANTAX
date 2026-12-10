@@ -1,0 +1,100 @@
+#!/bin/bash -xv
+# DATAMASTER.DAYTENANTURE.JANTAX >>　ストコンからtenant商品別の税率を取得する
+# Usage :DATAMASTER.DAYTENANTURE.JANTAX [yyyymmdd] [${tmp}-jantax_data]
+# Written by  /Date: 20201012
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+semd=${HOME}/SEMAPHORE
+jbgrp=/SYUKEI3/LV3/TENANTURESYUKEI
+mstd=${jbgrp}/MST
+logd=${HOME}/LOG
+tbl=/SYUKEI3/TBL
+configfolder=DBTOSMART
+jantax_sqlname=SQL_JAN_TAX
+configfolder=DBTOSMART
+shld=/home/creat/SYS/SYUKEI3/TENANTURESYUKEI #シェールディレクトリ
+shl=DBGET.DAYTENANTURE.JANTAX                #シェール
+gcsd=//snd-trc-dwh-dev/SDHSUMSMT03/DBSEND/TENANTURESYUKEI
+gcsdrcv=//snd-trc-dwh-dev/SDHSUMSMT03/DBRCV/TENANTURESYUKEI
+rcvd=/RCV/GCS/SDHSUMSMT03/TENANTURESYUKEI
+send=/SND/GCS/SDHSUMSMT03/TENANTURESYUKEI
+#sday=$(date +%Y%m%d)
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit -1
+}
+#yday=$(sdate ${sday}/-1) # 昨日
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+rclone copy -v gs:${gcsd}/${configfolder}/CONFIG ${rcvd}/${configfolder}/
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+  ip=$(cat ${rcvd}/${configfolder}/CONFIG|cln|awk '{print $1}')
+  db=$(cat ${rcvd}/${configfolder}/CONFIG|cln|awk '{print $2}')
+  user=$(cat ${rcvd}/${configfolder}/CONFIG|cln|awk '{print $3}')
+  passwd=$(cat ${rcvd}/${configfolder}/CONFIG|cln|awk '{print $4}')
+  sqlname=$(cat ${rcvd}/${configfolder}/CONFIG|cln|awk '{print $6}')
+
+  rclone copy -v gs:${gcsd}/${configfolder}/${sqlname} ${rcvd}/${configfolder}/
+  [ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+  # config 1.ip 2.db 3.user 4.passwd 5.format 6.sqlname 7.sakifile 8.dataretu
+      cat ${rcvd}/${configfolder}/${sqlname}                                         > ${tmp}-sqlscript
+      #1.店CD 2.SVIP 3.SVユーザー 4.SVパスワード
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT     
+
+      jd2s.jar -s${ip}:${db}:${user}:${passwd} -q$tmp-sqlscript                        |
+      #1.店CD 2.SVIP 3.SVユーザー 4.SVパスワード
+      fmtfixed -w4 -c1                                                                 >${send}/SendControls
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rclone copy -v ${send}/SendControls gs:${gcsdrcv}/
+[ $? -eq 0 ] || ERROR_EXIT "cloud転送が失敗した"
+
+#転送後、ファイルはSTOCKへ移動
+mkdir -p /RCV/STOCK/GCS/${sday}/${configfolder}
+mkdir -p /SND/STOCK/GCS/${sday}
+mv ${rcvd}/${configfolder}/CONFIG /RCV/STOCK/GCS/${sday}/${configfolder}/
+[ $? -eq 0 ] || ERROR_EXIT
+mv ${rcvd}/${configfolder}/${sqlname} /RCV/STOCK/GCS/${sday}/${configfolder}/
+[ $? -eq 0 ] || ERROR_EXIT
+mv ${send}/SendControls /SND/STOCK/GCS/${sday}/
+[ $? -eq 0 ] || ERROR_EXIT
+ 
+#gcsからファイル削除
+rclone delete -v gs:${gcsd}/${configfolder}/CONFIG
+[ $? -eq 0 ] || ERROR_EXIT
+rclone delete -v gs:${gcsd}/${configfolder}/${sqlname}
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -Rf ${tmp}-* &> /dev/null
+exit 0
+

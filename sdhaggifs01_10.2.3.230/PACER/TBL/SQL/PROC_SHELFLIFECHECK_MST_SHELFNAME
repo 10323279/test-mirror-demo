@@ -1,0 +1,2 @@
+SELECT branchcd, shelfno, shelfname, zonecd, shelfclasscd, standardflag, dataflag
+  FROM shelflifecheck.mst_shelfname

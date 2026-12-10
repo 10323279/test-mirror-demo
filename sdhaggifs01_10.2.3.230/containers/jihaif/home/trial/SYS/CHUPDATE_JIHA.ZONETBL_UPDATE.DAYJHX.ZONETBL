@@ -1,0 +1,167 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_ZONETBL_UPDATE.DAYJHX.CONFIG >>> 手動設定ゾーン別TBL洗替処理
+#//Usage : CHUPDATE_ZONETBL_UPDATE.DAYJHX.CONFIG <YYYYMMDD>
+#
+#/作成課題：400003_部門変更自動化
+#/作成時間：20190815
+#/作成者　：10118685 Zhao Dongdong
+#/作成内容：ゾーン別TBL洗替処理
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 1 ] && exit 1
+sday=$1
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+y2day=$(sdate ${sday}/-2)
+nday=$(sdate ${sday}/+1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+#//MST_ZONE_CHANGEINFOR and MST_ZONE_DEPARTMENT  DBGET
+${sysd}/DBGET_PG.DAYJHX.IF LIST.DBGET_PG.DAYJHX.IF 1300 _ ${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.ZONE_LOGIC                                 ZONEロジック設定
+${tbld}/JIHA.BUMON_ZONE
+${tbld}/JIHA.ZONE_NAME
+${tbld}/JIHA.ZONEFLG
+${tbld}/JIHA.ZONE_BUNDLEFLG
+${tbld}/JIHA.ZONE_WEEKRATE
+${rcvdata}/MST_ZONE_CHANGEINFOR.${sday}.gz
+${rcvdata}/MST_ZONE_DEPARTMENT.${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ディレクトリの整備
+
+zcat ${rcvdata}/MST_ZONE_DEPARTMENT.${sday}.gz		|
+# 1.部門CD 2.部門 3.ZONE_CD 4.ZONE
+kuniq  -k1@3						>${tbld}/JIHA.BUMON_ZONE
+# 1.部門CD 2.ZONE_CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${rcvdata}/MST_ZONE_DEPARTMENT.${sday}.gz          |
+# 1.部門CD 2.部門 3.ゾーン_CD 4.ゾーン
+kuniq  -k3,4                                            >${tbld}/JIHA.ZONE_NAME
+# 1.ゾーン_CD 2.ゾーン
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${rcvdata}/MST_ZONE_CHANGEINFOR.${sday}.gz    	|
+awk '$4==1&&$5==0&&$1=="'${sday}'"'	         	|
+# 1.変更日 2.修正前ゾーン 3.修正後ゾーン 4.優先flg 5.状態 6.更新日時
+kuniq -k2,3						>${tmp}-zonechange
+# 1.修正前ゾーン 2.修正後ゾーン
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ -s ${tmp}-zonechange ];then
+
+cat ${tbld}/JIHA.ZONE_LOGIC 				|
+# 1.ゾーン  2.LOGIC_FLG
+ssort -k1						>${tmp}-zonelogic
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tbld}/JIHA.ZONEFLG				|
+# 1.ゾーン  2.日配通常FLG 3.イベント用日配通常FLG(57,58)
+ssort -k1                                               >${tmp}-zoneflg
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tbld}/JIHA.ZONE_BUNDLEFLG				|
+# 1.ゾーン  2.BUNDLE_FLG
+ssort -k1                                               >${tmp}-bundle
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tbld}/JIHA.ZONE_WEEKRATE				|
+# 1.ゾーン  2.週比率分類(1:部門 2:カテゴリ 3:サブカテゴリ 3:セグメント) 3.売れ数用週目(13:生鮮 5:通常)
+ssort -k1                                               >${tmp}-weekrate
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+rjoin_default -i_ -k1 -M2 ${tmp}-zonechange ${tmp}-zonelogic	|
+# 1.修正前ゾーン 2.修正後ゾーン 3.LOGIC_FLG
+awk '{if($2=="_"){newzone=$1}else{newzone=$2};
+      print newzone,$3}'						|
+cat ${tmp}-zonelogic -							|
+kuniq  -k1,2								>${tbld}/JIHA.ZONE_LOGIC
+# 1.ゾーン  2.LOGIC_FLG
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+rjoin_default -i_ -k1 -M2 ${tmp}-zonechange ${tmp}-zoneflg		|
+# 1.修正前ゾーン 2.修正後ゾーン 3.日配通常FLG 4.イベント用日配通常FLG(57,58)
+awk '{if($2=="_"){newzone=$1}else{newzone=$2};
+      print newzone,$3,$4}'                                                |
+cat ${tmp}-zoneflg -							|
+kuniq  -k1,3                                                            >${tbld}/JIHA.ZONEFLG
+# 1.ゾーン  2.ZONE_FLG
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+rjoin_default -i_ -k1 -M2 ${tmp}-zonechange ${tmp}-bundle		|
+# 1.修正前ゾーン 2.修正後ゾーン 3.bundle
+awk '{if($2=="_"){newzone=$1}else{newzone=$2};
+      print newzone,$3}'                                                |
+cat ${tmp}-bundle -							|
+kuniq  -k1,2								>${tbld}/JIHA.ZONE_BUNDLEFLG
+# 1.ゾーン  2.BUNDLE_FLG
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+rjoin_default -i_ -k1 -M2 ${tmp}-zonechange ${tmp}-weekrate		|
+# 1.修正前ゾーン 2.修正後ゾーン 3.週比率分類(1:部門 2:カテゴリ 3:サブカテゴリ 3:セグメント) 4.売れ数用週目(13:生鮮 5:通常)
+awk '{if($2=="_"){newzone=$1}else{newzone=$2};
+      print newzone,$3,$4}'                                                |
+cat ${tmp}-weekrate -							|
+kuniq  -k1,3								>${tbld}/JIHA.ZONE_WEEKRATE
+# 1.ゾーン 2.WEEKRATE
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+	echo "★★Zone is not changed. "
+fi
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

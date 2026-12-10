@@ -1,0 +1,25 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART >>>業務サーバー削除前に業務テーブルのバックアップ
+#
+# Usage : CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2026-01-22
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+++ basename /home/creat/SYS/JANDELETE/CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART
+++ date +%Y%m%d
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART.20261111_110719_3595
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+++ basename /home/creat/SYS/JANDELETE/CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART
+++ date +%Y%m%d
+++ date +%H%M%S
+
+real	0m3.352s
+user	0m6.315s
+sys	0m2.095s

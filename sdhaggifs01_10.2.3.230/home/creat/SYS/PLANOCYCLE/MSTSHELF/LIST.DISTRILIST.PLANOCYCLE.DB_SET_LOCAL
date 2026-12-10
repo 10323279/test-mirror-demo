@@ -1,0 +1,3 @@
+MST_Shelf MST_Shelf /RCV/DATA/PLANOCYCLE/MstShelf PG 192.168.1.146 WK_PLANOCYCLE wk_MST_Shelf biztalk biztalk MST_Shelf_clear MST_Shelf_update 1 5432
+MST_ShelfName MST_ShelfName /RCV/DATA/PLANOCYCLE/MstShelf PG 192.168.1.146 WK_PLANOCYCLE wk_MST_ShelfName biztalk biztalk MST_ShelfName_clear MST_ShelfName_update 1 5432
+TB_Mst_BranchShelfPattern TB_Mst_BranchShelfPattern /RCV/DATA/PLANOCYCLE/MstShelf PG 192.168.1.146 WK_PLANOCYCLE wk_TB_Mst_BranchShelfPattern biztalk biztalk TB_Mst_BranchShelfPattern_clear TB_Mst_BranchShelfPattern_update 1 5432

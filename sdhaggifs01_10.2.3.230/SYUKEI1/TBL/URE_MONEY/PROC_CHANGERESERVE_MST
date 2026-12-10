@@ -1,0 +1,5 @@
+SELECT CompanyCode,Branchcode,MAX(convert(varchar(12),BusinessDate,112)) AS BusinessDate
+FROM MoneyManage.dbo.T_D_ChangeReserve WITH (NOLOCK)
+WHERE BranchCode IN (SELECT BranchCode FROM MoneyManageSecondPlus.dbo.T_M_BranchSecond WHERE CompanyCode=1 AND PosType = 9)
+AND CompanyCode = 1
+GROUP BY CompanyCode,BranchCode

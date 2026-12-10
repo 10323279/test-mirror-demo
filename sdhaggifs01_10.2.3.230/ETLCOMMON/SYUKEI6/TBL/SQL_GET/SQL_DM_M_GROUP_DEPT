@@ -1,0 +1,10 @@
+SELECT		
+    RIGHT(replicate('0',4)+CAST(PROD_LEVEL4_CD AS VARCHAR),4) AS PROD_LEVEL4_CD,	
+    RIGHT(replicate('0',4)+CAST(OPERATION_LEVEL2_CD AS VARCHAR),4) AS OPERATION_LEVEL2_CD,	
+    cast('system' as varchar) AS 登録担当者,	
+    cast('system' as varchar) AS 更新担当者,	
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','')  AS 登録日時,	
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,UPDATE_DT,120),' ',''),'-',''),':','')  AS UPDATE_DT	
+FROM
+    TRIAL_DWH.dbo.M_GROUP_DEPT WITH(NOLOCK)
+

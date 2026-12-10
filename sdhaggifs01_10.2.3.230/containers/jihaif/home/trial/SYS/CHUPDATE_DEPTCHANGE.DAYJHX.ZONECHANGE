@@ -1,0 +1,149 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_DEPTCHANGE.DAYJHX.ZONECHANGE >>> 部門変更自動化TBL新旧関係の変更(ZONE)
+#//Usage : CHUPDATE_DEPTCHANGE.DAYJHX.ZONECHANGE <file> <YYYYMMDD>
+#
+#/作成課題：400008_部門変更自動化(機能追加)
+#/作成時間：20191031
+#/作成者　：10121841_xiexiaodan
+#/作成内容：部門変更自動化TBL新旧関係の変更(ZONE)
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 2 ] ; then
+    file=$1 
+    sday=$2
+elif [ $# -eq 1 ] ; then
+    file=$1
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 0 ] ; then
+    file="_"
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+mkdir -p /home/trial/APDATA/DEPTCHANGE_DOWNLOAD
+
+#//MST_ZONE_CHANGEINFOR and MST_ZONE_DEPARTMENT  DBGET
+${sysd}/DBGET_PG.DAYJHX.IF LIST.DBGET_PG.DAYJHX.IF 1300 _ ${sday} >${tmp}-dbget
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+swait -f ${rcvsemd}/MST_ZONE_CHANGEINFOR.${sday}.gz -T 2359 || ERROR_TOUCH
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.LIST_DEPTCHANGE 
+${rcvdata}/MST_ZONE_CHANGEINFOR.${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${rcvdata}/MST_ZONE_CHANGEINFOR.${sday}.gz              |
+# 1.変更日 2.修正前ゾーン 3.修正後ゾーン 4.優先flg 5.状態 6.更新日時
+awk '$4==1&&$5==0&&$1=="'${sday}'"'                          |
+kuniq -k2,3                                                  >${tmp}-zonechange
+# 1.修正前ゾーン 2.修正後ゾーン
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tbld}/JIHA.LIST_DEPTCHANGE                             |
+#1.file 2.path 3.変更列 4.DBGET;列 5.flg
+if [ ${file} != "_" ] ; then
+    awk  '$1!~/^#/&&$1=="'${file}'"&&$5!=0'                         
+else
+    awk  '$1!~/^#/&&$5!=0'                                          
+fi                                                           |
+while read filename path clie dbget flg ; do
+
+    if [ ${flg} -eq 1 ] ; then
+
+        dbgetfile=$(echo ${dbget}|sed 's/;/ /g'|selcol -c1)
+        lie=$(echo ${dbget}|sed 's/;/ /g'|selcol -cNF)
+
+        swait -f ${rcvsemd}/${dbgetfile}.${sday}.gz -T 2359 || ERROR_TOUCH
+
+        zcat ${rcvdata}/${dbgetfile}.${sday}.gz              |
+        kuniq -k${lie}                                       >${path}/${filename}
+
+        [ $? -eq 0 ] && echo "${path}/${filename} 変更完了" || echo "${path}/${filename} 変更失敗" 
+
+    elif [ ${flg} -eq 2 -a -s ${tmp}-zonechange ] ; then
+
+        :>${tmp}-filename
+        cat ${path}/${filename} >${tmp}-filename
+
+        yclie=$(echo $((${clie}-1))|awk '{if($1<=0){$1=1}else{$1=$1};print $0}')
+        nclie=$((${clie}+1))
+        count=$(cat ${tmp}-filename|colc)
+
+        cat ${tmp}-filename                                  |
+        ssort -k${clie}                                      |
+        rjoin_default -i@ -k${clie} -pR -M2 -c${clie} ${tmp}-zonechange - |
+        #... n.zone ... NF.修正後ゾーン       
+        if [ ${clie} -eq 1 ] ; then
+            selcol -cNF -c2,NF-1                             
+        elif [ ${clie} -eq ${count} ] ; then
+            selcol -c1,NF-2 -cNF
+        else
+           selcol -c1,${yclie} -cNF -c${nclie},NF-1  
+        fi                                                   |
+        cat ${tmp}-filename -                                |
+        kuniq -k1,${count}                                   >${path}/${filename}
+
+        [ $? -eq 0 ] && echo "${path}/${filename} 変更完了" || echo "${path}/${filename} 変更失敗"
+
+    else
+        echo "${path}/${filename} 変更しない"
+    fi >>/home/trial/APDATA/DEPTCHANGE_DOWNLOAD/${sday}.csv
+    cat /home/trial/APDATA/DEPTCHANGE_DOWNLOAD/${sday}.csv|tail -1
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

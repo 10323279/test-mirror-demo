@@ -1,0 +1,1 @@
+EXEC FRESHDB.dbo.Proc_Fresh_RunForJOB

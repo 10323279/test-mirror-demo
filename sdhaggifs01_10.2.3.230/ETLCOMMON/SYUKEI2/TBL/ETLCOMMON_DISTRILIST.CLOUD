@@ -1,0 +1,27 @@
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 転送用配信リスト
+# 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分:
+# JB：ジョブグループ IP:IPアドレス DB:SQL-DB PR:ストアドの実行 
+# BCP:SQL-DB 十万レベルデータ量＋SQL2008以上（/home/DB/SQLSVR_CONNに設定する必要IPはキーワードにする)
+# 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+# 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+# 11：目的表操作用SQL文[ストアド] 12：フラグ
+# ※ 10 & 11 指定のストアドは /JobGP/TBL/SQL_PROC/下に置くこと必要です。
+#//////////////////////////////////////////////////////////////////////////////////////////
+#BRANCH  BRANCH_${sday}_${smin:8:2}      /RCV/DATA IP 10.100.2.138  /RCV/DATA  _                     creat   _ _ _ 1
+#BRANCH   BRANCH1_${sday}_${smin:8:2}     /RCV/DATA JB UREFTP     /RCV/DATA  _           creat   _ _ _ 1
+#BRANCH  BRANCH     /RCV/DATA DB 10.2.3.11       WORK wk_Branch    sa   __REDACTED__  proc_clear_work_Branch  proc_update_work_Branch  1
+#BRANCH  BRANCH     /RCV/DATA PR 10.2.3.11       WORK _    sa   __REDACTED__  _  proc_update_work_Branch  1
+DATE DATE.${sday} /RCV/DATA JB MASTER /RCV/DATA _ creat _ _ _ 1
+INVENDETAIL12 INVENDETAIL.${sday}_${smin:8:2}00 /RCV/DATA JB SEISEN /RCV/DATA _ creat _ _ _ 1
+INVENDPT INVENDPT.${sday}_${smin:8:2}00 /RCV/DATA JB SEISEN /RCV/DATA _ creat _ _ _ 1
+INVENSCHU INVENSCHU.${sday}_${smin:8:2}00 /RCV/DATA JB SEISEN /RCV/DATA _ creat _ _ _ 1
+INVENTORY INVENTORY.${sday}_${smin:8:2}00 /RCV/DATA JB SEISEN /RCV/DATA _ creat _ _ _ 1
+INVENDETAIL34 INVENDETAIL.${sday}_${smin:8:2}00 /RCV/DATA JB SEISEN /RCV/DATA _ creat _ _ _ 1
+SPECIALBEGINGINGDATE SPECIALBEGINGINGDATE.${sday}_${smin:8:2}00 /RCV/DATA JB SEISEN /RCV/DATA _ creat _ _ _ 1
+#------07DWH(下記五つ)------
+#下記三つはデータ転送
+HIBETU_JIHA_JISEKI HIBETU_JIHA_JISEKI.${sday}.${sday} /RCV/DATA JB DM /RCV/DATA _ creat _ _ _ 1
+HIBETU_HACHU_URE_JISEKI HIBETU_HACHU_URE_JISEKI.${sday}.${sday} /RCV/DATA JB DM /RCV/DATA _ creat _ _ _ 1
+HIBETU_HACHU_HD_JISEKI HIBETU_HACHU_HD_JISEKI.${sday}.${sday} /RCV/DATA JB DM /RCV/DATA _ creat _ _ _ 1
+#------07DWH-end-------------

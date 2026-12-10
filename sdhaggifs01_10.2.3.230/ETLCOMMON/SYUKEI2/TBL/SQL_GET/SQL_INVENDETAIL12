@@ -1,0 +1,77 @@
+SELECT
+    CASE
+        WHEN LEN(RTRIM(LTRIM(ISNULL(REPLACE(Inventory.InventoryScheduleID, '　', ' '), '')))) = 0 THEN '_'
+        ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(Inventory.InventoryScheduleID, '　', ' '))), ' ', '_'), '　', '_'), CHAR(9), ''), CHAR(10), '')
+    END AS [棚卸スケジュールID],
+    RIGHT(REPLICATE('0', 4) + CAST(Inventory.CountNo AS VARCHAR), 4) AS [カウントNO],
+    CASE
+        WHEN LEN(Inventory.CountLine) >= 4 THEN LEFT(Inventory.CountLine, 4)
+        ELSE RIGHT(REPLICATE('0', 4) + CAST(Inventory.CountLine AS VARCHAR), 4)
+    END AS [カウントLINE],
+    RIGHT(REPLICATE('0', 4) + CAST(Inventory.CountType AS VARCHAR), 4) AS [カウントタイプ],
+    RIGHT(REPLICATE('0', 4) + CAST(ISNULL(CASE WHEN BB.DepartmentCD IS NULL THEN CASE WHEN Inventory.DepartmentCD = CC.old_dpt THEN CC.new_dpt ELSE Inventory.DepartmentCD END ELSE BB.DepartmentCD END, '0000') AS VARCHAR), 4) AS [部門CD],
+    RIGHT(REPLICATE('0', 4) + CAST(ISNULL(CASE WHEN BB.SubdeptCD IS NULL THEN CASE WHEN Inventory.DepartmentCD = CC.old_dpt THEN new_sdpt ELSE Inventory.SubdeptCD END ELSE BB.SubdeptCD END, '0000') AS VARCHAR), 4) AS [ミニ部門],
+    RIGHT(REPLICATE('0', 4) + CAST(ISNULL(CASE WHEN BB.VarietyCD IS NULL THEN CASE WHEN Inventory.DepartmentCD = CC.old_dpt THEN new_valr ELSE Inventory.VarietyCD END ELSE BB.VarietyCD END, '0000') AS VARCHAR), 4) AS [品種],
+    RIGHT(REPLICATE('0', 13) + CAST(Inventory.ProductCD AS VARCHAR), 13) AS [JAN],
+    CASE
+        WHEN LEN(RTRIM(LTRIM(ISNULL(REPLACE(Inventory.ProductName, '　', ' '), '')))) = 0 THEN '_'
+        ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(Inventory.ProductName, '　', ' '))), ' ', '_'), '　', '_'), CHAR(9), ''), CHAR(10), '')
+    END AS [商品名],
+    CASE
+        WHEN LEN(RTRIM(LTRIM(ISNULL(REPLACE(Inventory.SpecName, '　', ' '), '')))) = 0 THEN '_'
+        ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(Inventory.SpecName, '　', ' '))), ' ', '_'), '　', '_'), CHAR(9), ''), CHAR(10), '')
+    END AS [規格],
+    CASE ISNULL(Inventory.CostPrice, '-999999999')
+        WHEN '-999999999' THEN '0'
+        ELSE CONVERT(varchar, Inventory.CostPrice, 2)
+    END AS [棚卸原価],
+    CASE ISNULL(Inventory.RetailPrice, '-999999999')
+        WHEN '-999999999' THEN '0'
+        ELSE CONVERT(varchar, Inventory.RetailPrice, 2)
+    END AS [棚卸売価],
+    CountQty AS [棚卸数量],
+    RIGHT(REPLICATE('0', 9) + CAST(ISNULL(Inventory.VendorCD, '000000000') AS VARCHAR), 9) AS [ベンダーCD],
+    CASE
+        WHEN LEN(InventorySheetNo) >= 4 THEN LEFT(InventorySheetNo, 4)
+        ELSE RIGHT(REPLICATE('0', 4) + CAST(ISNULL(InventorySheetNo, '0000') AS VARCHAR), 4)
+    END AS [伝票区分],
+    CASE
+        WHEN ISNUMERIC(RTRIM(LTRIM(Remark))) = 0 THEN '0000000000'
+        WHEN LEN(RTRIM(LTRIM(Remark))) >= 10 THEN LEFT(RTRIM(LTRIM(Remark)), 10)
+        ELSE RIGHT(REPLICATE('0', 10) + CAST(RTRIM(LTRIM(Remark)) AS VARCHAR), 10)
+    END AS [伝票NO],
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR, Registered, 120), '-', ''), ' ', ''), ':', '') AS [ 更新日時],
+    CAST(retailprice / (1.00 + ISNULL(AA.TaxType, 8) / 100.00) AS decimal) AS [売価税抜],
+    CAST(countqty * costprice AS decimal) AS [原価金額税抜],
+    CAST(countqty * (retailprice / (1.00 + ISNULL(TaxType, 8) / 100.00)) AS decimal) AS [売価金額税抜]
+FROM
+    (
+        SELECT
+            *
+        FROM
+            InventoryDB.dbo.InventoryCountDetails BB
+        WHERE
+            EXISTS(
+                SELECT
+                    *
+                FROM
+                    InventoryDB.dbo.InventorySchedules Schedules
+                WHERE
+                    BB.InventoryScheduleID = Schedules.InventoryScheduleID
+                AND Schedules.InventoryDate BETWEEN LEFT(CONVERT(CHAR(11), GETDATE() - 14, 020), 11)
+                AND LEFT(CONVERT(CHAR(11), GETDATE() - 1, 020), 11)
+                AND Schedules.InventoryScheduleID LIKE '%F%'
+                AND Schedules.InventoryScheduleID NOT LIKE 'C%'
+            )
+    ) Inventory
+    LEFT JOIN
+        MasterDB.dbo.Products AA
+    ON  Inventory.ProductCD = AA.productcd
+    LEFT JOIN
+        MasterDB.dbo.Products_yesterday BB
+    ON  Inventory.ProductCD = BB.productcd
+    LEFT JOIN
+        MasterDB.dbo.Product_DptConv CC
+    ON  Inventory.DepartmentCD = CC.old_dpt
+ORDER BY 1,2,3,4
+

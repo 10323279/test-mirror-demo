@@ -1,0 +1,1 @@
+select {DB_COLUMN} from {DB_SV}.{DB_TABLE} limit 1; 

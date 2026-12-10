@@ -1,0 +1,14 @@
+SELECT branchcd,
+	shelfno,
+	zonecd,
+	checkplanweek,
+	operator,
+	to_char(startdate, 'yyyymmddHH24MISS') as startdate, 
+	to_char(enddate, 'yyyymmddHH24MISS') as enddate,
+	dataflag,
+	author, 
+	to_char(registered, 'yyyymmddHH24MISS') as registered, 
+	maintainer, 
+	to_char(modified, 'yyyymmddHH24MISS') as modified
+FROM shelflifecheck.shelf_operatestime
+where modified<to_date(to_char((now() +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')

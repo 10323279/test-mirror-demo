@@ -1,0 +1,229 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.OUTDATA_JAN_DELETE_RESULT.SMART >>> 2年間JAN実績の集計
+#
+# Usage : CHUPDATE_CLOCKED.OUTDATA_JAN_DELETE_RESULT.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+jobgrp=JANDELETE                          # ジョブグループ
+sday=$(date +%Y%m%d)                      # 対���日
+loopCnt=4                                 #失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20                                #指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+datad=/SMASTER1/LV3/SYOHINMASTER/TBL
+datad2=/MASTER/LV3/KAISOMASTER/TBL
+getd=/JANDELETE/GETDATA
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/JANDELETE/OUTDATA
+##売上 URE
+ured=${getd}/URE
+##発注 ORDER
+orderd=${getd}/ORDER
+##棚卸 TANAOROSI
+tand=${getd}/TANAOROSI
+##仕入 SIRE
+sired=${getd}/SIRE
+##在庫 ZAIKO
+zaikod=${getd}/ZAIKO
+
+##SQLserver
+cat ${confd}/SQLSERVER.DB.CONNECT.CONFIG                                       |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-sqlserver
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+SVserver=$(cat ${tmp}-sqlserver|selcol -c1)
+SVport=$(cat ${tmp}-sqlserver|selcol -c2)
+SVdatabase=$(cat ${tmp}-sqlserver|selcol -c3)
+SVusr=$(cat ${tmp}-sqlserver|selcol -c4)
+SVpsw=$(cat ${tmp}-sqlserver|selcol -c5)
+
+#POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                         |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-postgre
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+DBserver=$(cat ${tmp}-postgre|selcol -c1)
+port=$(cat ${tmp}-postgre|selcol -c2)
+database=$(cat ${tmp}-postgre|selcol -c3)
+DBusr=$(cat ${tmp}-postgre|selcol -c4)
+DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+if [ ${port} == "_" ] || [ ${port} == "-" ]; then
+  port=5432
+fi
+
+
+zcat ${ured}/JAN_URE_OK_*.gz                                                   |
+selcol -c1 -                                                                   |
+# 1.jan
+cat - <(zcat ${orderd}/JAN_HACHU_OK_*.gz|selcol -c1)                           |
+kuniq -k1                                                                      |
+cat - <(zcat ${tand}/JAN_TANAOROSI_OK_*.gz|selcol -c1)                         |
+kuniq -k1                                                                      |
+cat - <(zcat ${sired}/JAN_SIRE_OK_*.gz|selcol -c1)                             |
+kuniq -k1                                                                      >${tmp}-JAN_OK
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#非活動的なJAN
+zcat ${getd}/product_master.gz                                                 |
+kuniq -k1                                                                      |
+# 1.jan
+hejoin -k1 -v ${tmp}-JAN_OK                                                    |
+fmtdecimal -c1                                                                 |
+awk '$1!~/^999999999/'                                                         |
+fmtfixed -w20 -c1                                                              |
+ssort -k1                                                                      >${tmp}-JAN_OK_NG
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#JAN階層
+cat ${tmp}-JAN_OK_NG                                                           |
+# 1.jan
+##在庫
+hejoin -v -k1 <(zcat ${zaikod}/JAN_ZAIKO_OK_*.gz|ssort -k1) -                  |
+##アクティプ
+hejoin -v -k1 <(zcat ${getd}/ProdRealList.gz|ssort -k1) -                      |
+hrjoin_default -k1 -M2 -i"_" <(zcat ${datad}/JAN_BUMON.${sday}.ALL.gz|ssort -k1) |
+# 1.jan 2.部門
+ssort -k2                                                                      |
+hrjoin_default -k2 -M2 -i"_" <(zcat ${datad2}/BUMON_LINE.gz |ssort -k1)        |
+# 1.jan 2.部門 3.Line
+ssort -k3                                                                      |
+hrjoin_default -k3 -M2 -i"_" <(zcat ${datad2}/LINE_DIV.gz |ssort -k1)          |
+# 1.jan 2.部門 3.Line 4.DIV
+ssort -k4                                                                      |
+hrjoin_default -k4 -M2 -i"0" <(zcat ${datad2}/DIV_JIGYOBU.gz |ssort -k1)       |
+# 1.jan 2.部門 3.Line 4.DIV 5.事業部cd
+# ⑦除外：その他事業部対象外　0005:その他事業部
+awk '{if($5!="0005"){print $0}}'                                               >${tmp}-JAN_ALL
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+touchi 'FFFFFFFFFFFFFFFFFFFF FFFF FFFF FFFF FFFF'
+
+##生鮮Line
+cat ${tbld}/SQL_GET/postgre_henimos_get_seisen_line                            |
+PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' '>${tmp}-get_seisen_line
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##生鮮データの取得
+cat ${tmp}-get_seisen_line                                                     |
+fmtfixed -w4 -c1                                                               |
+ssort -k1                                                                      >${tmp}-linecd
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+touchi "_" ${tmp}-linecd
+
+#非生鮮
+#⑧条件：非生鮮商品制限条件　ライン　not in  (22,23,24,25,26,64,86)
+cat ${tmp}-JAN_ALL                                                             |
+# 1.jan 2.部門 3.Line 4.DIV 5.事業部cd
+hejoin -v -k3 <(cat ${tmp}-linecd)                                             >${tmp}-JAN_hiseisen
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+ 
+#生鮮
+#ライン(22,23,24,25,26,64,86)
+cat ${tmp}-JAN_ALL                                                             |
+# 1.jan 2.部門 3.Line 4.DIV 5.事業部cd
+hejoin -k3 <(cat ${tmp}-linecd)                                                |
+fmtdecimal -c1                                                                 |
+#先頭45JAN、49JANを削除対象とする
+awk '{if($1~/^45/ || $1~/^49/){print $1}}'                                     >${tmp}-jan_data
+# 1.jan
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+split -l 1000 -d -a 4 "${tmp}-jan_data" "${tmp}-jan-part-"
+
+:>${tmp}-JAN_seisen
+ls "${tmp}-jan-part-"*                                                         |
+tov                                                                            |
+while read tmpFile; do
+    :>${tmp}-jan
+    cat ${tmpFile}                                                             |
+    selcol -c1                                                                 >${tmp}-jan
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ -s ${tmp}-jan ] ; then
+        janStr=$(paste -sd ',' "${tmp}-jan" | sed "s/[^,]*/'&'/g")
+        [ $? -eq 0 ] || ERROR_EXIT
+
+        #生鮮サーバー(192.168.1.224)を参照します(除外：テストJAN where ProductName like '%テスト%')
+        cat ${tbld}/SQL_GET/PROC_DB_SQL_GET_SEISEN_JAN                         |
+        sed 's/{JAN_STR}/'${janStr}'/g'                                        |
+        jd2s -s${SVserver}:${SVdatabase}:${SVusr}:${SVpsw} -q -                >>${tmp}-JAN_seisen
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##非生鮮+生鮮
+cat ${tmp}-JAN_ALL                                                             |
+# 1.jan 2.部門 3.Line 4.DIV 5.事業部cd
+hejoin -k1 <(cat ${tmp}-JAN_seisen|fmtfixed -w20 -c1|ssort -k1)                |
+cat ${tmp}-JAN_hiseisen -                                                      |
+# 1.jan 2.部門 3.Line 4.DIV 5.事業部cd
+awk '{print $1,$5,"2"}'                                                        |
+# 1.jan 2.事業部cd 3.区分
+ssort -k1                                                                      >${outd}/JAN_DELETE_RESULT
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+
+cat ${outd}/JAN_DELETE_RESULT                                                  |
+# 1.jan 2.事業部cd 3.区分
+fmtdecimal -c1                                                                 |
+fmtdecimal -c2                                                                 >${tmp}-jan_delete_result
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#クリア＆挿入
+sakiTB=jan_delete_result
+##1.クリア：PG側一時ファイルの作成
+cat ${tbld}/SQL_PROC/PROC_PG_SQL_JAN_DELETE_RESULT_CLEAR                       >${tmp}-proc_clear
+[ $? -eq 0 ] || ERROR_EXIT
+retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${database}:${DBusr}:${DBpsw} -q${tmp}-proc_clear &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT
+##2.挿入:PG側一時ファイルに削除JANの投入
+if [ -s $tmp-jan_delete_result ] ; then
+    retry -r${loopCnt} -w${waitTim} 'jdfs_pg' -P -s${DBserver}:${database}:deletedb.${sakiTB}:${DBusr}:${DBpsw} -f${tmp}-jan_delete_result &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# 店別商品ﾏｽﾀ　PGへ配信
+# 処理名: DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS.SPARALLEL_SUB >>> PG向けの店別更新（店別調達＆店別販売）
+# Usage : DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS.SPARALLEL_SUB
+# 引数　: <wkテーブル> <サーバーIP> <SCHEMA> <ユーザ> <パスワード> <WKDB> <店舗CD>
+#
+# Author: lv.xuanxuan / Date : 2019-06-11
+# Modify 20250126 weisheng 
+# MeMo  :PACERDBへの調達M,販売Mの転送,CKとセンター分は不要
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+wkTable=$1                # 処理するwkテーブル名
+svIP=$2                   # サーバーID
+DB=$3                     # DB
+user=$4                   # ユーザ
+passwd=$5                 # パスワード
+wkschema=$6               # WKスキーマ
+schema=$7                 # スキーマ
+TENCD=$8                  # 店舗CD
+tencd=$(echo ${TENCD} | fmtfloat -c1)
+
+# 変数定義
+sday=$(date +%Y%m%d)      # 対象日
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+tbld=/SYUKEI6/TBL
+loopCnt=4
+maxWaitTime=5
+msttbld=/MASTER/LV3/KYOTENMASTER/TBL
+
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+# 異常発生する時、調査のため、logfile情報を追加する
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#### 店別調達＆店別販売対応だけ
+if [ ${wkTable} == "wrk_DifBranchPurchaseInfo" ] ; then
+   ### 調達
+   pgsql=PGSQL/PGSQL_DIFBRANCHPURCHASEINFO
+elif [ ${wkTable} == "wrk_DifBranchSalesInfo" ] ; then
+   ### 販売
+   pgsql=PGSQL/PGSQL_DIFBRANCHSALESINFO
+
+   ### PACER特殊対応
+   if [ ${svIP} == "10.2.4.90" ] ; then
+        pgsql=PGSQL/PGSQL_DIFBRANCHSALESINFO.PACER
+   fi
+else
+   ### 調達/販売以外のは除外する
+   ERROR_EXIT
+fi
+
+# 異常テスト用
+#if [ ${tencd} -lt 20 ] ; then
+#   ERROR_EXIT
+#fi
+
+#20250124 10099047 weisheng add begin PACERDBへの調達M,販売Mの転送,CKとセンター分は不要
+branchtype=$(zcat ${msttbld}/TEN_TENTYPE.gz |selrow -e '$1=="'${TENCD}'"'|selcol -c2)
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ ${svIP} == "10.2.4.90" ] && [ ${branchtype} == "0003" ] && [ ${TENCD} != "0722" ] ; then
+    echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+    touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+    rm -rf $tmp-* &>/dev/null
+    exit 0
+fi
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#20250124 10099047 weisheng add end
+cat ${tbld}/${pgsql}                                   |
+sed 's/SCHEMA/'${schema}'/g'                           |
+sed 's/rcv_coresaver/'${wkschema}'/g'                  |
+sed 's/XXXX_INT/'${tencd}'/g;s/XXXX/'${TENCD}'/g'      > ${tmp}-pgsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# 店別目的テーブルテーブルバックアップ
+retry -r${loopCnt} -w${maxWaitTime} 'jrun_pg.jar -P -s'${svIP}':'${DB}':'${user}':'${passwd}' -q'${tmp}'-pgsql'
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

@@ -1,0 +1,13 @@
+SELECT
+  RIGHT('00000000000000000000'+CAST(REPLACE(ISNULL(Rtrim(Ltrim(REPLACE(REPLACE(REPLACE(REPLACE(JAN,'　',' '),char(9),''),char(10),''),char(13),''))),'_'),char(32),'_') AS NVARCHAR(20)),20) AS JAN,
+  RIGHT('0000'+CAST(Rtrim(Ltrim(STORE_CD)) AS NVARCHAR(4)),4) AS STORE_CD,
+  ACCT_MONTH,
+  REPLACE(ISNULL(Rtrim(Ltrim(REPLACE(REPLACE(REPLACE(REPLACE(PRODUCT_NM,'　',' '),char(9),''),char(10),''),char(13),''))),'_'),char(32),'_'),
+  REPLACE(ISNULL(Rtrim(Ltrim(REPLACE(REPLACE(REPLACE(REPLACE(STANDARD_NM,'　',' '),char(9),''),char(10),''),char(13),''))),'_'),char(32),'_'),
+  REPLACE(ISNULL(Rtrim(Ltrim(REPLACE(REPLACE(REPLACE(REPLACE(BRAND_NM,'　',' '),char(9),''),char(10),''),char(13),''))),'_'),char(32),'_'),
+  STORE_TARGET_NUM,
+  'system',
+  'system',
+  UPDATE_DT,
+  GETDATE()
+FROM dbo.M_SALESREAL_REPORT_DRINKTARGET WITH(NOLOCK)

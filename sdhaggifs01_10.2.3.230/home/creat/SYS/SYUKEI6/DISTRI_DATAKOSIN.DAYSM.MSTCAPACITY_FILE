@@ -1,0 +1,159 @@
+#!/bin/bash -xv
+# 
+# DISTRI_DATAKOSIN.DAYSM.MSTCAPACITY_FILE >>> データファイル移動
+#
+# Usage: DISTRI_DATAKOSIN.DAYSM.MSTCAPACITY_FILE
+#
+# Written Zhang.Yan /Date: 20180309
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/UTL:/home/TOOL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 起動パラメータ
+if [ $# -eq 2 ] ; then
+   smin=$1
+   SVip=$2
+elif [ $# -eq 1 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+   SVip=$1
+else
+   smin=$(date +%Y%m%d%H%M%S)
+   SVip="_"
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG                         # ログディレクトリ
+semd=/home/creat/SEMAPHORE                   # セマフォディレクトリ
+tbld=/DISK_CAPACITY/TBL                  # 共通テーブルディレクトリ
+sndd=/DISK_CAPACITY/SND
+sday=${smin:0:8}
+hhmm=${smin:8:4}
+logdd=/DISK_CAPACITY/LOG
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+title=$(echo $(basename $0) $(date +%Y%m%d%H%M%S))
+
+# メッセージ定義
+content="は成功しました"
+errcontent="は失敗しました"
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0)_${hhmm}.${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0)_${hhmm}.${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0)_${hhmm}.${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)_${hhmm}.${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hhmm}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hhmm}.${HOSTNAME}.START.${sday}
+
+# /////////////////////////////////
+# 配信データ作成
+# ////////////////////////////////
+
+if [ ${SVip} == "_"  ] ;then
+  selcol -c1 -c7,10 -c6 ${tbld}/MSTCAPACITY_SV             >${tmp}-serverip
+  # 1.IP 2.BK先サーバー 3.送信先ディレクトリ 4.BK先ユーザー 5.BK先パスワード 6.送信方式
+  [ $? -eq 0 ] && { echo ${title} "OK" _ "Step1.SVIPリスト${content}" ${logfile} >> ${logdd}/${sday} ; } \
+               || { echo ${title} "NG" _ "Step1.SVIPリスト${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+else
+  awk '$1=="'${SVip}'"{print $1,$7,$8,$9,$10,$6}' ${tbld}/MSTCAPACITY_SV>${tmp}-serverip
+  # 1.IP 2.BK先サーバー 3.送信先ディレクトリ 4.BK先ユーザー 5.BK先パスワード 6.送信方式
+  [ $? -eq 0 ] && { echo ${title} "OK" ${SVip} "Step1.${SVip}${content}" ${logfile} >> ${logdd}/${sday} ; } \
+               || { echo ${title} "NG" ${SVip} "Step1.${SVip}${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+fi
+
+cat ${tmp}-serverip                                        |
+# 1.IP 2.BK先サーバー 3.送信先ディレクトリ 4.BK先ユーザー 5.BK先パスワード 6.送信方式
+while read IPsv rhost ftpdir ftpuser ftppw sendtype; do
+  # 送信リスト作成
+  find ${sndd}* -type f                                    |
+  grep ${IPsv}                                             |
+  grep ${smin}                                             |
+  awk -F'[/"]' '{print $NF}'                               >${tmp}-sendlist
+
+  if [ -s ${tmp}-sendlist ]; then
+    # -------------------------
+    # FTP送信処理
+    # -------------------------
+    if [ ${sendtype} == ftp ]; then
+      selcol -c1 ${tmp}-sendlist                           |
+      while read filename; do
+      # 受信用コマンドファイル作成
+cat << FIN > $tmp-command
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${sndd}
+bin
+put ${filename}
+quit
+FIN
+
+        /usr/bin/ftp -i -n -v ${rhost} < $tmp-command > ${tmp}-ftpret 2>&1
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step2.${filename}FTP転送実行${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                  || { echo ${title} "NG" ${IPsv} "Step2.${filename}FTP転送実行${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+        # FTP実施結果から "550 Failed to change directory" の行数を取得する
+        ftp_directory=$(cat ${tmp}-ftpret | grep '^550' | rowc)
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] \
+                                   || { echo ${title} "NG" ${IPsv} "Step3.${filename}FTPpath取得${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+        [ ${ftp_directory} -ne 0 ] && { echo ${title} "NG" ${IPsv} "Step3.${filename}FTPpath取得${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}\
+                                   || { echo ${title} "OK" ${IPsv} "Step3.${filename}FTPpath取得${content}" ${logfile} >> ${logdd}/${sday} ; }
+
+        # FTP実施結果から "226 Transfer complete." の行数を取得する
+        ftp_kekka=$(cat ${tmp}-ftpret | grep '^226' | rowc)
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step4.${filename}FTP転送結果取得${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                              || { echo ${title} "NG" ${IPsv} "Step4.${filename}FTP転送結果取得${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+        # 成功チェック
+        [ ${ftp_kekka} -ne 1 ] && { touch ${semd}/$(basename $0)_${filename}_${hhmm}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+      :; done
+    elif [ ${sendtype} == mount ] ;then
+      sudo mount -t cifs -o username=${ftpuser},password=${ftppw},sec=ntlmssp,workgroup=DOMAIN //${rhost}${ftpdir} /mnt/nfs
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step2.MOUNTアクセス${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step2.MOUNTアクセス${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      selcol -c1 ${tmp}-sendlist                           |
+      while read filename; do
+        sudo cp ${sndd}/${filename} /mnt/nfs
+        [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step3.${filename}MOUNT転送実行${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                     || { echo ${title} "NG" ${IPsv} "Step3.${filename}MOUNT転送実行${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+      :; done
+    fi
+  else
+      echo ${title} "OK" ${IPsv} "Step2.転送ファイルがありません" ${logfile} >> ${logdd}/${sday}
+  fi
+:;done
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hhmm}_${sday} END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hhmm}.${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

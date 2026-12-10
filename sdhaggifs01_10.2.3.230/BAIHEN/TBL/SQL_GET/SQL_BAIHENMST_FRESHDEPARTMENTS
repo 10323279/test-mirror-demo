@@ -1,0 +1,20 @@
+SELECT 
+		dept.DepartmentCD
+	FROM     
+		masterdb.Departments dept
+	INNER JOIN      
+		masterdb.Lines lin
+	ON   
+		dept.LineCD = lin.LineCD
+	INNER JOIN      
+		masterdb.Divisions div
+	ON   
+		lin.DivisionCD = div.DivisionCD
+	INNER JOIN   
+		masterdb.Organizations org
+	ON   
+		div.OrganizationCD = org.OrganizationCD
+	WHERE 	
+		org.OrganizationCD in (4,23)
+	AND
+		dept.DepartmentCD not in (95,240,121,124,93)

@@ -1,0 +1,170 @@
+#!/bin/bash -xv
+#
+# DATAGET.TMCMS0630.TENANTCLOSESITE >>>  数理さんから締めサイト作成
+# Usage :DATAGET.TMCMS0630.TENANTCLOSESITE
+#
+# Written by liu.meijun /Date: 20230830
+
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+shld=${HOME}/SYS/SYUKEI2                       # シェルパス
+logd=${HOME}/LOG                               # ログディレクトリ
+semd=${HOME}/SEMAPHORE                         # セマフォディレクトリ
+jobgrp=/SYUKEI2
+lv3d=${jobgrp}/LV3                             # Level3ディレクトリ
+tbld=${jobgrp}/TBL
+mstbld=${lv3d}/ACC/TENANTSIRESHIWAKE/MST
+sday=$1
+yday=$(sdate ${sday}/-1)
+gcsd=/snd-trc-dwh-prd/SDHSUMSMT02
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+mkdir -p ${lv3d}/ACC/TENANTSIRESHIWAKE/MST/
+
+# 数理対象取得
+# 認証情報取得
+userid=$(selcol -c1 ${mstbld}/AUTHENTICATIONINFO)
+password=$(selcol -c2 ${mstbld}/AUTHENTICATIONINFO)
+systemid=$(selcol -c3 ${mstbld}/AUTHENTICATIONINFO)
+clientid=$(selcol -c4 ${mstbld}/AUTHENTICATIONINFO)
+authen_url=$(selcol -c5 ${mstbld}/AUTHENTICATIONINFO)
+
+curl "${authen_url}"/Apps/authentication/authenticate -X POST -H 'Content-Type: application/json' \
+-d '{"account": "'${userid}'","password": "'${password}'","systemid": "'${systemid}'","clientid": "'${clientid}'"}'   >${tmp}-opendate0020
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+cat ${tmp}-opendate0020 | jq '.certificate' | sed s/\"//g           >${tmp}-certificate0020
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+cat ${tmp}-opendate0020 | jq '.certificatekey' | sed s/\"//g        >${tmp}-certificatekey0020
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+cat ${tmp}-opendate0020 | jq '.user.account'  | sed s/\"//g         >${tmp}-user0020
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# Cookie取得
+echo 'cs_auth_token='$(cat ${tmp}-certificate0020)';cs_auth_key='$(cat ${tmp}-certificatekey0020)';cs_auth_client='${clientid}';cs_auth_user='$(cat ${tmp}-user0020)  >${tmp}-Cookie0020
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 締日サイトデータ取得
+url=$(selcol -c1 ${mstbld}/TMCMS0630_REQUESTINFO)
+
+curl "${url}" -X POST -H 'Content-Type: application/json' -b $(cat ${tmp}-Cookie0020) -d '{"reqHead": {"opeTypeId": 101},"reqPage": {"start_record": 0,"page_size": 10000},"viewReq": {"srchFromDate": '${yday}',"srchToDate": '${yday}',"rspRecordFilterFlag": true,"tableList": ["MtAccCloseType","MtAccCloseTypeMix"]}}' >${tmp}-response
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-response |jq -r '.listRsp[]'|jq -r '.MtAccCloseType.code, .MtAccCloseType.closeday, .MtAccCloseType.payday, .MtAccCloseType.type'|toh -n4  >${tmp}-moto_result
+# 1.コード 2.締日 3.支払日 4.締区分
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# 締めサイトデータ転換
+selrow -e '$4==5' ${tmp}-moto_result                                   |
+# 1.コード 2.締日 3.支払日 4.締区分
+fmtfixed -w4 -c1                                                       |
+kuniq -k1                                                              |
+# 1.コード
+crossjoin -a -k1 - <(fmtfixed -w4 -c1 ${lv3d}/ACC/TENANTSIRESHIWAKE/MST/TENANTCLOSE_HENSOKU|ssort -k1) >${tmp}-ok 2>${tmp}-ng
+# 1.コード 2.締日 3.支払日 4.締区分
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+[ -s ${tmp}-ng ] && ERROR_EXIT "変則パターン漏れ分がある"
+
+
+:>${tmp}-paytype_2
+selrow -e '$4==2' ${tmp}-moto_result                                   |
+# 1.コード 2.締日 3.支払日 4.締区分
+awk '{print $0,0}'                                                     |
+# 1.コード 2.締日 3.支払日 4.締区分 5:毎締め日 
+while read code closeday payday paytype day ; do
+  while [ ${day} -lt 30 ]
+  do
+    # 締日計算
+    close=$((day+closeday))
+    if [ ${close} -le 30 ] ; then
+      # 締日
+      day=${close}
+      # 支払日
+      #pay=$((day+payday))
+      
+      echo ${code} ${closeday} ${payday} ${paytype} ${day}             |
+      awk '{$5==30?$5=99:$5=$5; print $0}'                             >>${tmp}-paytype_2
+      # 1.コード 2.締日 3.支払日 4.締区分 5:締め日(新)
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+  done
+done
+
+
+selrow -e '$4==1||$4==3' ${tmp}-moto_result                            |
+# 1.コード 2.締日 3.支払日 4.締区分
+cat - <(selcol -c1 -c5 -c3,4 ${tmp}-paytype_2)                         |
+awk '{a=$2==99?30:$2; {print $0,(a+$3)%30,sprintf("%0d",(a+$3)/30)}}'  |
+# 1.コード 2.締日 3.支払日 4.締区分 5:支払日(新) 6:支払サイト(月)
+awk '{$5==0?$6=($6-1<0?$6:$6-1):$6=$6; print $0}'                      |
+fmtfixed -w4 -c1                                                       |
+fmtfixed -w2 -c2,3                                                     |
+ssort -k1                                                              |
+delcol -c3,4                                                           >${tmp}-closesite
+# 1.コード 2.締日 3.支払日(新) 4:支払サイト(月)
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+cat ${tmp}-closesite ${tmp}-ok                                         |
+# 1.コード 2.締日 3.支払日 4.締区分
+fmtfixed -w4 -c1                                                       |
+fmtfixed -w2 -c2,3                                                     |
+awk '{$2=($2==30||$2==0)?99:$2; $3=($3==30||$3==0)?99:$3; print $0}'   |
+ssort -k1                                                              >${lv3d}/ACC/TENANTSIRESHIWAKE/MST/TENANTCLOSE
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##GCSへ転送
+if [ -s ${lv3d}/ACC/TENANTSIRESHIWAKE/MST/TENANTCLOSE ] ; then
+  rclone copy -v ${lv3d}/ACC/TENANTSIRESHIWAKE/MST/TENANTCLOSE gs:${gcsd}/SCPSEND/TENANTSIRESHIWAKE/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+
+
+##/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp-}* &> /dev/null
+exit 0
+

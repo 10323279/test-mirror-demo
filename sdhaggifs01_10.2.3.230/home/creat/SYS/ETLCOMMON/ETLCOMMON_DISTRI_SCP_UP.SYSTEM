@@ -1,0 +1,240 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_SCP.SYSTEM >>> 集計サーバーから送信
+# Usage : ETLCOMMON_DISTRI_SCP.SYSTEM
+#
+# Written by zheng.jihui /Date : 2017/10/12
+# Alter By Lv.xuanxuan   /Date : 2019/06/28
+# Comment : 高バージョンSQLSERVER(2016以上)対応
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+tbld=/ETLCOMMON/SYUKEI6/TBL
+ts=$(date +%Y%m%d%H%M%S)
+sday=$(date +%Y%m%d)
+logday=$(date  +"%Y%m%d" -d  "-7 days" )
+loopCnt=4                       # 失敗時の最大Loop回数（４だけど、実は3回）
+waitTim=20                      # 指定時間(秒)待って、次の実行開始する
+
+if [ $# -eq 0 ] ; then
+   para="ALL"
+else
+   para=$1
+fi
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${ts}
+    exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${ts}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# ETLCOMMON_DISTRILIST確認
+mkdir -p ${tbld}/DISTRI_LIST
+[ -e ${tbld}/ETLCOMMON_DISTRILIST ] || ERROR_TOUCH
+
+#DISTRILIST削除
+ rm -f ${tbld}/DISTRI_LIST/*${logday}*  || ERROR_TOUCH
+
+if [ ${para} == "ALL" ]; then 
+    awk '$1!~/^#/' ${tbld}/ETLCOMMON_DISTRILIST                                      |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    cln                                                                             |
+    awk '$12==1'                                                                    |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    awk '$1!~/^#/' ${tbld}/ETLCOMMON_DISTRILIST                                      |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    sed 's/\t/ /g'                                                                  |
+    cln                                                                             |
+    #grep ${para}                                                                   |
+    awk '$12==1 && $1=="'${para}'"'                                                 |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+[ -s ${tmp}-objList ] || ERROR_TOUCH
+
+### 送信処理開始
+cat ${tmp}-objList                                                              |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド]
+while read sndData sndFile motoPath sakiType sakiSV sakiPath sakiTB usr psw proc_clear proc_update; do
+
+    # タイプにより転送
+    if [ ${sakiType} == "JB" ]; then
+        ## 一時データ保存dir作成
+        :> ${tmp}-errorfile
+
+        #ファイル処理
+        transFile=$(echo "${sndFile}" | sed 's/\${sday}/'${sday}'/g' | sed 's/\${smin:8:2}/'${ts:8:2}'/g')
+
+        #ファイルの圧縮
+        if [ -e ${motoPath}/${sndData} ] ; then
+            gzip -c ${motoPath}/${sndData} > ${tmp}-transFile.gz
+            [ $? -eq 0 ] || ERROR_TOUCH
+
+        # 圧縮されている場合
+        elif [ -e ${motoPath}/${sndData}.gz ] ; then
+            cp ${motoPath}/${sndData}.gz ${tmp}-transFile.gz
+        # エラー
+        else
+            ERROR_TOUCH
+        fi
+
+        svctl -ctrl C -job ${sakiSV} -print host 2>/dev/null                    |
+        while read subSV; do
+            # ファイル転送
+            retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-transFile.gz '${usr}'@'${subSV}':'${sakiPath}'/'${transFile}'.gz'
+            [ $? -eq 0 ] || { echo ${para} "NG" >> ${tmp}-errorfile  ; continue ; }
+
+            if [ ${sakiPath} == "/RCV/DATA" ] ; then
+                touchg ${tmp}-semFile.gz
+                retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-semFile.gz '${usr}'@'${subSV}':/RCV/SEMAPHORE/'${transFile}'.gz'
+                [ $? -eq 0 ] || { echo ${para} "NG" >> ${tmp}-errorfile  ; continue ; }
+            else 
+                touchg ${tmp}-semFile.gz 
+                retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-semFile.gz '${usr}'@'${subSV}':'${sakiPath}'/'${transFile}'.gz.END'
+                [ $? -eq 0 ] || { echo ${para} "NG" >> ${tmp}-errorfile  ; continue ; }
+            fi
+
+            #成功後ファイル名をリストに追加する
+            echo ${transFile} ${sakiPath} ${ts} >> ${tbld}/DISTRI_LIST/${sakiType}.${transFile}.${sakiSV}.${subSV}.${sday}".LIST"
+        : ; done
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+        ### 異常判断
+        [ -s ${tmp}-errorfile ] && ERROR_TOUCH
+
+    elif [ ${sakiType} == "IP" ]; then
+        # 送信先ディレクトリ確認
+        ssh -n ${usr}@${sakiSV} mkdir -p ${sakiPath}
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        #\ファイル処理
+            transFile=$(echo  "${sndFile}" | sed 's/\${sday}/'${sday}'/g' | sed 's/\${smin:8:2}/'${ts:8:2}'/g')
+
+            #ファイルの圧縮
+             if [ -e ${motoPath}/${sndData} ] ; then
+                 gzip -c ${motoPath}/${sndData} > ${tmp}-transFile.gz
+                 [ $? -eq 0 ] || ERROR_TOUCH
+
+              # 圧縮されている場合
+              elif [ -e ${motoPath}/${sndData}.gz ] ; then
+                 cp ${motoPath}/${sndData}.gz ${tmp}-transFile.gz
+              # エラー
+              else
+                 ERROR_TOUCH
+              fi
+            
+            # ファイル転送
+            retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-transFile.gz '${usr}'@'${sakiSV}':'${sakiPath}'/'${transFile}'.gz'
+            [ $? -eq 0 ] || ERROR_TOUCH
+
+            if [ ${sakiPath} == "/RCV/DATA" ] ; then
+                touchg ${tmp}-semFile.gz
+                retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-semFile.gz '${usr}'@'${sakiSV}':/RCV/SEMAPHORE/'${transFile}'.gz'
+            else 
+                touchg ${tmp}-semFile.gz
+                retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-semFile.gz '${usr}'@'${sakiSV}':'${sakiPath}'/'${transFile}'.gz'
+            fi    
+
+            #成功後ファイル名をリストに追加する
+            echo ${transFile} ${sakiPath} ${ts} >> ${tbld}/DISTRI_LIST/${sakiType}.${transFile}.${sakiSV}.${sakiSV}.${sday}".LIST"
+
+    elif [ ${sakiType} == "DB" ]; then
+        # DB側一時ファイルをクリア
+        retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${sakiSV}':'${sakiPath}':'${usr}':'${psw}' -q'${tbld}'/SQL_PROC/'${proc_clear} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DBに一時データ作成
+        #jdfs.jar -s${sakiSV}:${sakiPath}:${sakiTB}:${usr}:${psw} -f${motoPath}/${sndData} &> /dev/null
+        retry -r${loopCnt} -w${waitTim} 'dbset -C '${sakiSV}' -d '${sakiPath}' -t '${sakiTB}' '${motoPath}'/'${sndData} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        if [ ${proc_update} != "_" ] ; then
+            # DBのストアド実行してデータ挿入
+            retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${sakiSV}':'${sakiPath}':'${usr}':'${psw}' -q'${tbld}'/SQL_PROC/'${proc_update} &> /dev/null
+            [ $? -eq 0 ] || ERROR_TOUCH
+        fi
+
+        #成功後ファイル名をリストに追加する
+        echo ${sndData} ${sakiPath} ${sakiTB} ${ts} >> ${tbld}/DISTRI_LIST/${sakiType}.${sndData}.${sakiSV}.${sday}".LIST"
+    elif [ ${sakiType} == "BCP" ]; then
+        # DB側一時ファイルをクリア
+        if [ ${proc_clear} != "_" ]; then
+            retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${sakiSV}':'${sakiPath}':'${usr}':'${psw}' -q'${tbld}'/SQL_PROC/'${proc_clear} &> /dev/null
+            [ $? -eq 0 ] || ERROR_TOUCH
+        fi
+        transFile=$(echo "${sndData}" | sed 's/\${sday}/'${sday}'/g' | sed 's/\${smin:8:2}/'${ts:8:2}'/g')
+        # DBに一時データ作成
+        #retry -r${loopCnt} -w${waitTim} 'dbset -C '${sakiSV}' -d '${sakiPath}' -t '${sakiTB}' '${motoPath}'/'${transFile}
+        dbset -C ${sakiSV} -d ${sakiPath} -t ${sakiTB} ${motoPath}/${transFile}
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # DBのストアド実行してデータ挿入
+        if [ ${proc_update} != "_" ]; then
+            retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${sakiSV}':'${sakiPath}':'${usr}':'${psw}' -q'${tbld}'/SQL_PROC/'${proc_update} &> /dev/null
+            [ $? -eq 0 ] || ERROR_TOUCH
+        fi
+
+        #成功後ファイル名をリストに追加する
+        echo ${transFile} ${sakiPath} ${sakiTB} ${ts} >> ${tbld}/DISTRI_LIST/${sakiType}.${transFile}.${sakiSV}.${sday}".LIST"    
+     elif [ ${sakiType} == "PR" ]; then
+        # DBのストアド実行してデータ挿入
+        retry -r${loopCnt} -w${waitTim} 'jrun1.7 -s'${sakiSV}':'${sakiPath}':'${usr}':'${psw}' -q'${tbld}'/SQL_PROC/'${proc_update} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+        #成功後ファイル名をリストに追加する
+        echo ${sndData} ${sakiPath} ${sakiTB} ${ts} >> ${tbld}/DISTRI_LIST/${sakiType}.${sndData}.${sakiSV}.${sday}".LIST"
+    else
+        continue;
+    fi
+
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${ts}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

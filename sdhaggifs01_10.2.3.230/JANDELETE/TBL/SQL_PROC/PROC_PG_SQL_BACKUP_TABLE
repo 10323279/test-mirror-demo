@@ -1,0 +1,2 @@
+insert INTO {DB_BK_SCHEMA}.{DB_SCHEMA}_{DB_TABLENAME} (select * from {DB_SCHEMA}.{DB_TABLE} where {DB_COLUMN} in (
+select jan from {DB_BK_SCHEMA}.wk_jan_delete));

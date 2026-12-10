@@ -1,0 +1,10 @@
+SELECT
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(ItemCD, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(ItemCD, CHAR(13),''),CHAR(10),''),'	',''),'　','') AS varchar(20)),20) END  AS [品目ＣＤ],
+	ISNULL(CAST(Numerator AS varchar(20)),'_')  AS [分子],
+	ISNULL(CAST(Denominator AS varchar(20)),'_')  AS [分母],
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(InputCnt, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(InputCnt, CHAR(13),''),CHAR(10),''),'	',''),'　','') END AS [入数],
+	'0000009999' AS [登録者],
+	REPLACE(REPLACE(REPLACE(CONVERT(varchar, UpdateDate, 120 ),'-',''),' ',''),':','') AS [登録日付],
+	'0000009999' AS [更新者],
+	REPLACE(REPLACE(REPLACE(CONVERT(varchar, UpdateDate, 120 ),'-',''),' ',''),':','') AS [更新日付]
+FROM TD_Stk_ItemMakedInputCnt with(nolock)

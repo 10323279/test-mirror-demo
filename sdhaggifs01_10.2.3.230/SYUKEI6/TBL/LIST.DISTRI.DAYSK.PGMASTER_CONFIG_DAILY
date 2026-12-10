@@ -1,0 +1,122 @@
+####/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+## 
+## 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル 7.処理用ストアド名
+## 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列 13.転換前(From) 14.転換後(To) 15.サーバー区分
+## 16.シリーズ(MST:非生鮮 SEISEN:生鮮)
+####/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#### 10.2.2.149
+1400 DIFBRANCHSALESINFO/SABUN/${sday}.gz       MasterPGSV 10.2.2.149  rcv_coresaver   wrk_DifBranchSalesInfo      _ commondb masterbranchsales    _ _ _ _ _ PG MST
+1500 DIFBRANCHPURCHASEINFO/SABUN/${sday}.gz    MasterPGSV 10.2.2.149  rcv_coresaver   wrk_DifBranchPurchaseInfo   _ commondb masterbranchpurchase _ _ _ _ _ PG MST
+2030 DIFPRODUCTS/SABUN/${sday}.gz              MasterPGSV 10.2.2.149  rcv_coresaver   wrk_DifProducts             _ commondb masterdb   _ _ _ _ _ PG MST
+2030 PRODUCTS/SABUN/${sday}.gz                 MasterPGSV 10.2.2.149  rcv_coresaver   wrk_Products                _ commondb productsdb _ _ _ _ _ PG MST
+2030 DISBRANCHPURCHASEFUTURE/SABUN/${sday}.gz  MasterPGSV 10.2.2.149 rcv_coresaver  wrk_DisBranchPurchaseFuture   _ commondb productsdb _ _ _ _ _ PG MST
+2030 DISBRANCHPURCHASESPECIAL/VALID/${sday}.gz MasterPGSV 10.2.2.149 rcv_coresaver  wrk_DisBranchPurchaseSpecial  _ commondb productsdb _ _ _ _ _ PG MST
+2030 BRANCHPURCHASE/SABUN/${sday}.gz           MasterPGSV 10.2.2.149 rcv_coresaver  wrk_BranchPurchase            _ commondb productsdb _ _ _ _ _ PG MST
+2030 BRANCHPURCHASESPECIAL/VALID/${sday}.gz    MasterPGSV 10.2.2.149 rcv_coresaver  wrk_BranchPurchaseSpecial     _ commondb productsdb _ _ _ _ _ PG MST
+#### 10.2.2.21
+2300 BRANCHES/SABUN/${sday}.gz     SDHASBUDB01 10.2.2.21 rcv_coresaver  wrk_Branches    _ apparel masterdb   _ _ _ _ _ PG MST
+2300 DEPARTMENTS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21 rcv_coresaver  wrk_Departments _ apparel masterdb  _ _ _ _ _ PG MST
+2300 DIVISIONS/SABUN/${sday}.gz SDHASBUDB01 10.2.2.21 rcv_coresaver  wrk_Divisions  _ apparel  masterdb _ _ _ _ _ PG MST
+2300 LINES/SABUN/${sday}.gz SDHASBUDB01 10.2.2.21 rcv_coresaver  wrk_Lines _ apparel  masterdb _ _ _ _ _ PG MST
+2300 ORGANIZATIONS/SABUN/${sday}.gz SDHASBUDB01 10.2.2.21 rcv_coresaver wrk_Organizations  _ apparel  masterdb _ _ _ _ _ PG MST
+2300 PRODUCTS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_Products                _ apparel productsdb _ _ _ _ _ PG MST
+2300 ITEMS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_Items  _ apparel masterdb _ _ _ _ _ PG MST
+2300 SUBDEPARTMENTS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_SubDepartments  _ apparel masterdb _ _ _ _ _ PG MST
+2300 SUBSEGMENTS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_SubSegments  _ apparel masterdb _ _ _ _ _ PG MST
+2300 SUPPLIERS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_Suppliers  _ apparel masterdb _ _ _ _ _ PG MST
+2300 VARIETIES/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_Varieties  _ apparel masterdb _ _ _ _ _ PG MST
+#2300 SIZES/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_Sizes  _ apparel masterdb _ _ _ _ _ PG MST
+2300 COLORS/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_Colors  _ apparel masterdb _ _ _ _ _ PG MST
+2300 SEASONTYPES/SABUN/${sday}.gz  SDHASBUDB01 10.2.2.21  rcv_coresaver   wrk_SeasonTypes  _ apparel masterdb _ _ _ _ _ PG MST
+#### 10.2.3.16
+2330 BRANCHES/SABUN/${sday}.gz     SDHAVRDBS01 10.2.3.16 rcv_coresaver  wrk_Branches    _ vendordatacheck masterdb   _ _ _ _ _ PG MST
+2330 DEPARTMENTS/SABUN/${sday}.gz  SDHAVRDBS01 10.2.3.16 rcv_coresaver  wrk_Departments _ vendordatacheck masterdb  _ _ _ _ _ PG MST
+2330 DIFPRODUCTS/SABUN/${sday}.gz  SDHAVRDBS01 10.2.3.16  rcv_coresaver wrk_DifProducts _ vendordatacheck masterdb   _ _ _ _ _ PG MST
+#### 10.2.2.13
+## 0100 BRANCHPURCHASE/SABUN/${sday}.gz           SDHPPFDBS01 10.2.2.13 rcv_coresaver  wrk_BranchPurchase            _ kaihaipf productsdb _ _ _ _ _ PG MST
+## 0100 BRANCHES/SABUN/${sday}.gz     SDHPPFDBS01 10.2.2.13 rcv_coresaver  wrk_Branches    _ kaihaipf masterdb   _ _ _ _ _ PG MST
+######10.2.12.115 LOSSサーバーへマスタデータ同期
+0100 BRANCHES/SABUN/${sday}.gz  LOSSSV   10.2.12.115 rcv_coresaver  wrk_Branches   _ loss masterdb _ _ _ _ _ PG MST
+0100 BUNDLES/SABUN/${sday}.gz   LOSSSV   10.2.12.115 rcv_coresaver  wrk_Bundles    _ loss  masterdb _ _ _ _ _ PG MST
+0100 DEPARTMENTS/SABUN/${sday}.gz LOSSSV 10.2.12.115 rcv_coresaver  wrk_Departments _ loss  masterdb _ _ _ _ _ PG MST
+0100 DIVISIONS/SABUN/${sday}.gz LOSSSV 10.2.12.115 rcv_coresaver  wrk_Divisions  _ loss  masterdb _ _ _ _ _ PG MST
+0100 LINES/SABUN/${sday}.gz LOSSSV 10.2.12.115 rcv_coresaver  wrk_Lines _ loss  masterdb _ _ _ _ _ PG MST
+0100 ORGANIZATIONS/SABUN/${sday}.gz LOSSSV 10.2.12.115 rcv_coresaver wrk_Organizations  _ loss  masterdb _ _ _ _ _ PG MST
+#### 10.2.4.90 マスタ同期設置
+2130 DIFBRANCHSALESINFO/SABUN/${sday}.gz       PPPACER 10.2.4.90  rcv_coresaver   wrk_DifBranchSalesInfo      _ "MasterBranchSales" public    _ _ _ _ _ PG MST
+1230 DIFBRANCHPURCHASEINFO/SABUN/${sday}.gz    PPPACER 10.2.4.90  rcv_coresaver   wrk_DifBranchPurchaseInfo   _ "MasterBranchPurchase" public _ _ _ _ _ PG MST
+2330 DIFPRODUCTS/SABUN/${sday}.gz              PPPACER 10.2.4.90  rcv_coresaver   wrk_DifProducts   _ "MasterDB" public   _ _ _ _ _ PG MST
+2330 DIFPRODUCTS/SABUN/${sday}.gz              PACER 10.2.4.90  rcv_coresaver   wrk_DifProducts   _  pacer     masterdb _ _ _ _ _ PG MST
+#### 10.2.7.60へ
+0500 PRODUCTS/SABUN/${sday}.gz  AUTOORDER 10.2.7.60  rcv_coresaver   wrk_Products                _ autoorder productsdb _ _ _ _ _ PG MST
+#### 10.2.2.141へ
+2100 DIFBRANCHSALESINFO/SABUN/${sday}.gz       BAIHENPGSV 10.2.2.141  rcv_coresaver   wrk_DifBranchSalesInfo      _ pricealterdb masterbranchsales_md    _ _ _ _ _ PG MST
+2300 DIFBRANCHPURCHASEINFO/SABUN/${sday}.gz    BAIHENPGSV 10.2.2.141  rcv_coresaver   wrk_DifBranchPurchaseInfo   _ pricealterdb masterbranchpurchase _ _ _ _ _ PG MST
+9999 DIFBRANCHSALESINFO/SABUN/${sday}.gz       BAIHENPGSVUP 10.2.2.141  masterbranchsales   wrk_DifBranchSalesInfo      proc_mst_updatemasterbranchsales_upctl  pricealterdb masterbranchsales    _ _ _ _ _ PG MST
+0100 BRANCHSALESSPECIAL/VALID/${sday}.gz    BAIHENPGSV 10.2.2.141 rcv_coresaver  wrk_BranchSalesSpecial     _ pricealterdb productsdb _ _ _ _ _ PG MST
+#### 10.3.1.2(PACER)へ配信
+0400 DIFBRANCHPURCHASEINFO/SABUN/${sday}.gz    SDHPISDBS01 10.3.1.2  rcv_coresaver   wrk_DifBranchPurchaseInfo   _ pacer masterbranchpurchase _ _ _ _ _ PG MST
+0400 DIFBRANCHSALESINFO/SABUN/${sday}.gz       SDHPISDBS01 10.3.1.2  rcv_coresaver   wrk_DifBranchSalesInfo      _ pacer masterbranchsales    _ _ _ _ _ PG MST
+0100 BRANCHES/SABUN/${sday}.gz      SDHPISDBS01 10.3.1.2 rcv_coresaver  wrk_Branches   _ pacer masterdb _ _ _ _ _ PG MST
+0100 DEPARTMENTS/SABUN/${sday}.gz     SDHPISDBS01 10.3.1.2 rcv_coresaver  wrk_Departments _ pacer  masterdb _ _ _ _ _ PG MST
+0100 DIVISIONS/SABUN/${sday}.gz     SDHPISDBS01 10.3.1.2 rcv_coresaver  wrk_Divisions  _ pacer  masterdb _ _ _ _ _ PG MST
+0100 LINES/SABUN/${sday}.gz       SDHPISDBS01 10.3.1.2 rcv_coresaver  wrk_Lines _ pacer  masterdb _ _ _ _ _ PG MST
+0100 DIFPRODUCTS/SABUN/${sday}.gz          SDHPISDBS01 10.3.1.2  rcv_coresaver   wrk_DifProducts             _ pacer masterdb   _ _ _ _ _ PG MST
+0100 SUPPLIERS/SABUN/${sday}.gz  SDHPISDBS01 10.3.1.2  rcv_coresaver   wrk_Suppliers  _ pacer masterdb _ _ _ _ _ PG MST
+#### 10.2.12.124へ調達マスタデータ配信
+2000 DIFBRANCHPURCHASEINFO/SABUN/${sday}.gz   SDHDPGDBS01 10.2.12.124  rcv_coresaver   wrk_DifBranchPurchaseInfo   _ dynamicprice masterbranchpurchase _ _ _ _ _ PG MST
+#### 10.2.12.124へ　売変情報同期追加
+2000 PURCHASEGROUPS/SABUN/${sday}.gz SDHDPGDBS01 10.2.12.124  rcv_coresaver   wrk_PurchaseGroups   _ dynamicprice master  _ _ _ _ _ PG MST
+2000 PURCHASEGROUPBRANCHES/SABUN/${sday}.gz SDHDPGDBS01 10.2.12.124  rcv_coresaver   wrk_PurchaseGroupBranches _ dynamicprice master _ _ _ _ _ PG MST
+####10.2.4.170へ　売変情報同期追加
+2000 DIFBRANCHSALESINFO/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_DifBranchSalesInfo   _ aruco  masterbranchsales _ _ _ _ _ PG MST
+2000 BRANCHES/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_Branches   _ aruco masterdb  _ _ _ _ _ PG MST
+2000 DIFPRODUCTS/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_DifProducts   _ aruco masterdb _ _ _ _ _ PG MST
+0930 PRICEALTER_DIRINFO/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_pacer_pricealter_dirinfo   _ aruco public _ _ _ _ _ PG MST
+2000 DEPARTMENTS/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_Departments   _ aruco masterdb  _ _ _ _ _ PG MST
+2000 SUBDEPARTMENTS/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_SubDepartments   _ aruco masterdb  _ _ _ _ _ PG MST
+2000 VARIETIES/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver   wrk_Varieties   _ aruco masterdb  _ _ _ _ _ PG MST
+2000 SUBSEGMENTS/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver  wrk_SubSegments   _ aruco masterdb _ _ _ _ _ PG MST
+2000 AREAS/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver  wrk_Areas   _ aruco masterdb _ _ _ _ _ PG MST
+2000 ITEMS/SABUN/${sday}.gz SDHTRGPOC01 10.2.4.170  rcv_coresaver  wrk_Items   _ aruco masterdb _ _ _ _ _ PG MST
+#### 10.2.4.14へマスタデータ配信
+2000 BRANCHES/SABUN/${sday}.gz  SDHGOAPPDBSV01   10.2.4.14 rcv_coresaver  wrk_Branches   _ app_db masterdb _ _ _ _ _ PG MST
+2000 BUNDLES/SABUN/${sday}.gz   SDHGOAPPDBSV01   10.2.4.14 rcv_coresaver  wrk_Bundles    _ app_db  masterdb _ _ _ _ _ PG MST
+2000 DEPARTMENTS/SABUN/${sday}.gz SDHGOAPPDBSV01 10.2.4.14 rcv_coresaver  wrk_Departments _ app_db  masterdb _ _ _ _ _ PG MST
+2000 DIVISIONS/SABUN/${sday}.gz SDHGOAPPDBSV01 10.2.4.14 rcv_coresaver  wrk_Divisions  _ app_db  masterdb _ _ _ _ _ PG MST
+2000 LINES/SABUN/${sday}.gz SDHGOAPPDBSV01 10.2.4.14 rcv_coresaver  wrk_Lines _  app_db masterdb _ _ _ _ _ PG MST
+2000 ORGANIZATIONS/SABUN/${sday}.gz              SDHGOAPPDBSV01 10.2.4.14  rcv_coresaver   wrk_Organizations   _ app_db  masterdb   _ _ _ _ _ PG MST
+2000 DIFPRODUCTS/SABUN/${sday}.gz              SDHGOAPPDBSV01 10.2.4.14  rcv_coresaver   wrk_DifProducts   _ app_db  masterdb   _ _ _ _ _ PG MST
+####10.2.4.76へ　現金管理用店舗マスタ同期追加
+#2000 BRANCHES/SABUN/${sday}.gz SDHMNYDBS01 10.2.4.76  rcv_coresaver   wrk_Branches   _ "KouHouSystem" masterdb  _ _ _ _ _ PG MST
+####10.2.2.91へ　リベート用マスタ同期追加
+0430 BRANCHES/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_Branches   _ rebatemanage masterdb  _ _ _ _ _ PG MST
+0430 DIFPRODUCTS/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_DifProducts   _ rebatemanage masterdb _ _ _ _ _ PG MST
+0430 DEPARTMENTS/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_Departments   _ rebatemanage masterdb  _ _ _ _ _ PG MST
+0430 SUBDEPARTMENTS/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_SubDepartments   _ rebatemanage masterdb  _ _ _ _ _ PG MST
+0430 VARIETIES/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_Varieties   _ rebatemanage masterdb  _ _ _ _ _ PG MST
+0430 AREAS/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91  rcv_coresaver  wrk_Areas   _ rebatemanage masterdb _ _ _ _ _ PG MST
+0430 LINES/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91 rcv_coresaver  wrk_Lines _  rebatemanage masterdb _ _ _ _ _ PG MST
+0430 DIVISIONS/SABUN/${sday}.gz REBATEMANAGE 10.2.2.91 rcv_coresaver  wrk_Divisions  _ rebatemanage  masterdb _ _ _ _ _ PG MST
+0430 SUPPLIERS/SABUN/${sday}.gz  REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_Suppliers  _ rebatemanage masterdb _ _ _ _ _ PG MST
+0430 PURCHASEGROUPS/SABUN/${sday}.gz  REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_PurchaseGroups  _ rebatemanage masterdb _ _ _ _ _ PG MST
+0430 PURCHASEGROUPBRANCHES/SABUN/${sday}.gz  REBATEMANAGE 10.2.2.91  rcv_coresaver   wrk_PurchaseGroupBranches  _ rebatemanage masterdb _ _ _ _ _ PG MST
+####10.2.4.14へ　GO用棚割マスタ同期追加
+0400 SN_INSTRUCTION/SABUN/${sday}.gz GO-SHELF 10.2.4.14  rcv_coresaver   wrk_sn_instruction   _ work_revision app  _ _ _ _ _ PG MST
+0400 SN_INSTRUCTIONCUTPROINFO/SABUN/${sday}.gz GO-SHELF 10.2.4.14  rcv_coresaver   wrk_sn_instructioncutproinfo   _ work_revision app  _ _ _ _ _ PG MST
+0400 SN_INSTRUCTIONCUTPROSHELF/SABUN/${sday}.gz GO-SHELF 10.2.4.14  rcv_coresaver   wrk_sn_instructioncutproshelf   _ work_revision app  _ _ _ _ _ PG MST
+0400 SN_INSTRUCTIONDETAIL/SABUN/${sday}.gz GO-SHELF 10.2.4.14  rcv_coresaver   wrk_sn_instructiondetail   _ work_revision app  _ _ _ _ _ PG MST
+0400 SN_INSTRUCTIONNEWPROINFO/SABUN/${sday}.gz GO-SHELF 10.2.4.14  rcv_coresaver   wrk_sn_instructionnewproinfo   _ work_revision app  _ _ _ _ _ PG MST
+0400 SN_INSTRUCTIONNEWPROSHELF/SABUN/${sday}.gz GO-SHELF 10.2.4.14  rcv_coresaver   wrk_sn_instructionnewproshelf   _ work_revision app  _ _ _ _ _ PG MST
+####10.2.4.14へ　内税外税マスタ同期追加
+0400 MST_INCLUSIVE_TAX_TARGET/VALID/${sday}.gz   SDHGOAPPDBSV01 10.2.4.14 rcv_coresaver  wrk_mst_inclusive_tax_target   _  app_db masterdb _ _ _ _ _ PG MST
+####10.2.4.90へ　内税外税マスタ同期追加
+0100 MST_INCLUSIVE_TAX_TARGET/VALID/${sday}.gz  PACER 10.2.4.90 rcv_coresaver  wrk_mst_inclusive_tax_target   _ pacer public _ _ _ _ _ PG MST
+####10.3.1.2へ　内税外税マスタ同期追加
+0100 MST_INCLUSIVE_TAX_TARGET/VALID/${sday}.gz  SDHPISDBS01 10.3.1.2 rcv_coresaver  wrk_mst_inclusive_tax_target   _ pacer public _ _ _ _ _ PG MST
+#### 10.2.4.14へマスタデータ配信
+0400 MST_SHELFNAME_GOMA/SABUN/${sday}.gz  SDHGOAPPDBSV01   10.2.4.14 rcv_coresaver  wrk_mst_shelfname   _ app_db shelfdb _ _ _ _ _ PG MST
+0400 MST_SHELF_GOMA/SABUN/${sday}.gz  SDHGOAPPDBSV01   10.2.4.14 rcv_coresaver  wrk_mst_shelf    _ app_db  shelfdb _ _ _ _ _ PG MST
+###10.2.6.86へ　情報同期追加
+###1000 BRANCHES/SABUN/${sday}.gz 10.2.6.86 10.2.6.86  rcv_coresaver   wrk_Branches   _ postgres masterdb  _ _ _ _ _ PG MST
+###1000 BRANCHFORMAT/SABUN/${sday}.gz 10.2.6.86 10.2.6.86  rcv_coresaver   wrk_BranchFormat _ postgres masterdb _ _ _ _ _ PG MST

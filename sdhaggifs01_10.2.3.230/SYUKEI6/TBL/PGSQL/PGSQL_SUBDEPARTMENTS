@@ -1,0 +1,29 @@
+DELETE FROM SCHEMA.subdepartments AS bpi				
+WHERE EXISTS(				
+             SELECT *	
+             FROM rcv_coresaver.wrk_subdepartments  wdi
+             WHERE bpi.departmentcd = wdi.departmentcd	
+             AND bpi.subdeptcd = wdi.subdeptcd	
+);	
+				
+INSERT INTO SCHEMA.subdepartments				
+SELECT				
+        subdeptcd
+        ,departmentcd
+        ,subdeptname
+        ,subdeptname_read
+        ,subdeptname_abbr
+        ,isstockcontrolled
+        ,attrgroupcd
+        ,maxmarkuprate
+        ,minmarkuprate
+        ,innerqtyalerttype
+        ,maxorderqty
+        ,author
+        ,maintainer
+        ,registered
+        ,modified				
+FROM
+    rcv_coresaver.wrk_subdepartments			
+WHERE				
+    delflag = 0 ;

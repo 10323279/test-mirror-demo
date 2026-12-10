@@ -1,0 +1,24 @@
+IF OBJECT_ID('dbo.old_TB_Mst_BranchShelfPattern', 'U') IS NOT NULL
+    DROP TABLE dbo.old_TB_Mst_BranchShelfPattern;
+
+SELECT *
+INTO dbo.old_TB_Mst_BranchShelfPattern
+FROM dbo.TB_Mst_BranchShelfPattern;
+
+DELETE T1
+FROM WK_PLANOCYCLE.dbo.TB_Mst_BranchShelfPattern AS T1
+INNER JOIN WK_PLANOCYCLE.dbo.wk_TB_Mst_BranchShelfPattern AS T2
+    ON T1.BranchCD = T2.BranchCD
+   AND T1.ShelfNo  = T2.ShelfNo;
+
+INSERT INTO WK_PLANOCYCLE.dbo.TB_Mst_BranchShelfPattern (
+    [BranchCD], [ShelfNo], [ApplicationCD], [ZoneCD], [ShelfVarietyCD], [PropertyCD],
+    [ShelfSequenceCD], [ReDisplay], [ShelfPatternCD], [Author], [Maintainer],
+    [Registered], [Modified]
+)
+SELECT
+    [BranchCD], [ShelfNo], [ApplicationCD], [ZoneCD], [ShelfVarietyCD], [PropertyCD],
+    [ShelfSequenceCD], [ReDisplay], [ShelfPatternCD], [Author], [Maintainer],
+    CONVERT(datetime, REPLACE([Registered], '@_@', ' ')) AS Registered,
+    CONVERT(datetime, REPLACE([Modified], '@_@', ' ')) AS Modified
+FROM WK_PLANOCYCLE.dbo.wk_TB_Mst_BranchShelfPattern;

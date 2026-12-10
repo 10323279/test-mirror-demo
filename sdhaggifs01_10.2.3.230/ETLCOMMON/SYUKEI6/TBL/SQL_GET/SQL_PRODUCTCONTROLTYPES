@@ -1,0 +1,10 @@
+SELECT			
+		right(replicate('0',2)+cast(ProdControlTypes as varchar),2) AS ProdControlTypes	
+		,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProdControlTypesName, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ProdControlTypesName	
+		,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProdControlTypesName_read, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ProdControlTypesName_read	
+		,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProdControlTypesName_abbr, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ProdControlTypesName_abbr	
+		,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author	
+		,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer	
+		,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered	
+		,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified	
+FROM ProductControlTypes WITH(NOLOCK)

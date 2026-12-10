@@ -1,0 +1,111 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.MONTH.MISYUKINSHIWAKE.HANBAISYOUREIKEN_FTPSEND >>> 未収入金自動仕訳の更新
+# Usage : DATAMASTER.MONTH.MISYUKINSHIWAKE.HANBAISYOUREIKEN_FTPSEND [<YYYYMMDD>
+#
+# Written by Gao.shue(tre-china) / Date : 14 March. 2018
+# Modified by Wei.yongmei  Date:20190130 (3pl振替分は物流費仕訳に計算しているので、販売奨励金から外す)
+# Altered by: Jiang.Lan Date :20220128 集計Serverｸﾗｳﾄﾞ化
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG               # ログディレクトリ
+semd=${HOME}/SEMAPHORE         # セマフォディレクトリ
+shld=${HOME}/SYS/SYUKEI2       # シェルディレクトリ
+tbld=/SYUKEI2/TBL              # 共通テーブルディレクトリ
+
+# 起動日時の定義
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+   # 0分～29分ならばXX時00分バッチとして起動
+   else
+   # 引数で日付指定時は処理日付に引数の日付をセット
+   [ $# -ne 1 ] && exit -1
+   sday=$1
+fi
+fmon=$(sdate -m $sday)
+smon=$(sdate ${fmon}m/-1)
+yday=$(sdate ${sday}/-1) # 昨日
+#nday=$(sdate ${sday}/+1) # 翌日
+datanm=PP   #販売奨励金のデータタイプ
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit -1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+   exit -1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)_${hour}*.${HOSTNAME}.ERROR.${sday}
+
+## 前処理の終了を待つ
+#swait -f ${semd}/DISTRI.MONTH.MISYUKINSHIWAKE.KYOTU_${smon}.BUTURYUHI.END -T 2359 -D ${sday} || ERROR_EXIT
+#swait -f ${semd}/DISTRI.MONTH.MISYUKINSHIWAKE.KYOTU_${smon}.HANBAIMISYUKIN.END -T 2359 -D ${sday} || ERROR_EXIT
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+## 販売奨励金仕訳_PP作成--トライアル覚書分
+#shl=CHUPDATE.MONTH.MISYUKINSHIWAKE_KYOUTU.HANBAISYOUREIKEN
+#${shld}/${shl} ${smon}
+#[ $? -ne 0 ] && ERROR_EXIT
+#
+## 販売奨励金仕訳_PP作成--振替分 20190130
+## shl=CHUPDATE.MONTH.MISYUKINSHIWAKE_FURIKAE.HANBAISYOUREIKEN
+## ${shld}/${shl} ${smon}
+## [ $? -ne 0 ] && ERROR_EXIT
+#
+## エラーデータチェック&&分割処理
+#shl=CHUPDATE.MONTH.MISYUKINSHIWAKE.KYOUTU_ERRCHECK
+#${shld}/${shl} ${smon} ${datanm}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+ftpday=$(date +%Y%m%d)
+#FTP送信
+shl=FTPSEND_FTP.MONTH.MISYUKINSHIWAKE
+${shld}/${shl} ${ftpday} ${smon} ${datanm}
+[ $? -ne 0 ] && ERROR_EXIT
+
+##エラーデータ送信
+#shl=CHUPDATE.DAYACC.Mail_MISYUKINSHIWAKE
+#${shld}/${shl} ${sday} ${smon} ${datanm}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+# 終了
+rm -f $tmp-*
+echo "exit 0"
+exit 0

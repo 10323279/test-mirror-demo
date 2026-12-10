@@ -1,0 +1,77 @@
+#!/bin/bash -xv
+#
+# DISTRMASTER.DAYSK.DB_MINICENTRA.ORDER_TOSEND >>>  DBへ送信
+# Usage : DISTRMASTER.DAYSK.DB_MINICENTRA.ORDER_TOSEND
+#
+# Written by Xu.Kailing    / Date : 20161019
+# Alter by : Jiang.Lan Date :20220129 集計Serverｸﾗｳﾄﾞ化
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS/COMMON
+errorFlg=0
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+# 発注更新
+#swait -f ${semd}/DATAMASTER.DAYSK.HACHU.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+# T_D発注納品予定更新
+shl=DISTRI_SQLSV.DAY.COMMON
+${shld}/${shl} 48
+[ $? -ne 0 ] && exit 1
+
+# T_D発注明細累積
+${shld}/${shl} 46
+[ $? -ne 0 ] && exit 1
+
+# T_D発注伝票累積
+${shld}/${shl} 47
+[ $? -ne 0 ] && exit 1
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

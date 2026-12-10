@@ -1,0 +1,128 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_DIFFRSRANKITEMCOST:集計から生鮮ランク売価wrk_trans_mtfrsrankitemcostマスタデータ転送
+#
+# Usage :DISTRI_MST.DAYSK.WK_DIFFRSRANKITEMCOST <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Sun.Yanjun  Date :20171019											
+# updater:taroura  Date :20180503  [f_target],[seq]列を追加
+# updater:lvxuanuxuan Date :20200323
+# comment:lstrowコマンドバッグ改修（時間線で最新データが取得）
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+																		
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+																		
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c4)
+db=commondb
+tbl_in=rcv_coresaver.wrk_trans_mtfrsrankitemcost
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+file=MST_FRS_PRORANKPRICE
+file2=MST_FRS_FUTUREPRORANKPRICE
+																		
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+																		
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+																		
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+																		
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#------------------------------------------採用中-------------------------------------------																		
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz         |
+# 1.有効開始日 2.有効終了日 3.商品コード 4.商品属性用組織区分 5.組織コード 6.ストコン名称 7.参考原価（税抜）1000倍 8.参考原価（税込）1000倍9.任意グループコード
+# 10.売価ランクコード 11.売価（税込）12.売価（税込）13.商談ID 14.削除フラグ 15.登録日 16. 登録時分秒 17.登録者コード 18.登録機能コード
+# 19.登録操作コード  20.更新日 21.更新時分秒 22.更新者コード23.更新機能コード24.更新操作コード 25.ストコン対象フラグ 26.並び順
+awk '{print $1,$2,$3,$4,$5,sprintf("%.2f",$7/1000),sprintf("%.2f",$8/1000),$25,$26,$13,$14,$15,\
+length($16)<5?"00:"substr($16,1,2)":"substr($16,3,2):length($16)<6?"0"substr($16,1,1)":"substr($16,2,2)":"substr($16,4,2):substr($16,1,2)":"substr($16,3,2)":"substr($16,5,2),$17,$18,$19,$20,\
+length($21)<5?"00:"substr($21,1,2)":"substr($21,3,2):length($21)<6?"0"substr($21,1,1)":"substr($21,2,2)":"substr($21,4,2):substr($21,1,2)":"substr($21,3,2)":"substr($21,5,2),$22,$23,$24}'  |
+#lstrow -k1 -k3,5          >${tmp}-data
+# 1.有効開始日 2.有効終了日 3.商品コード 4.商品属性用組織区分5.組織コード6.売価（税抜）7.売価（税込) 8.ストコン対象フラグ 9.並び順 10.商談ID 11.削除フラグ
+# 12.登録日13. 登録時分秒14.登録者コード 15.登録機能コード16.登録操作コード
+# 17.更新日18.更新時分秒 19.更新者コード20.更新機能コード21.更新操作コード
+fmtfixed -w20 -c3                                    |
+fmtfixed -w4 -c4,5                                   |
+## 有効開始日,商品コード,商品属性用組織区分,組織コード,最新更新日時,最新作成時間で昇順する
+ssort -k1@3,5@17,18@12,13                            |
+selcol -c1 -c3,5 -c1,NF                              |
+# 1.有効開始日 2.商品コード 3.商品属性用組織区分4.組織コード5.有効開始日 6.有効終了日 7.商品コード 8.商品属性用組織区分 9.組織コード 10...
+lstrow -k1,4                                         |
+delcol -c1,4                                         |
+fmtfloat -c3,5                                       >${tmp}-data
+# 1.有効開始日 2.有効終了日 3.商品コード 4.商品属性用組織区分5.組織コード6.売価（税抜）7.売価（税込) 8.ストコン対象フラグ 9.並び順 10.商談ID 11.削除フラグ
+# 12.登録日13. 登録時分秒14.登録者コード 15.登録機能コード16.登録操作コード
+# 17.更新日18.更新時分秒 19.更新者コード20.更新機能コード21.更新操作コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#-----------------------------------------未来----------------------------------------------
+zcat ${lv2d}/MST/${file2}/${sday}/${smind}.gz         |
+# 1.有効開始日 2.有効終了日 3.商品コード 4.商品属性用組織区分 5.組織コード 6.ストコン名称 7.参考原価（税抜）1000倍 8.参考原価（税込）1000倍9.任意グループコード
+# 10.売価ランクコード 11.売価（税込）12.売価（税込）13.商談ID 14.削除フラグ 15.登録日 16. 登録時分秒 17.登録者コード 18.登録機能コード
+# 19.登録操作コード  20.更新日 21.更新時分秒 22.更新者コード23.更新機能コード24.更新操作コード 25.ストコン対象フラグ 26.並び順
+awk '{print $1,$2,$3,$4,$5,sprintf("%.2f",$7/1000),sprintf("%.2f",$8/1000),$25,$26,$13,$14,$15,\
+length($16)<5?"00:"substr($16,1,2)":"substr($16,3,2):length($16)<6?"0"substr($16,1,1)":"substr($16,2,2)":"substr($16,4,2):substr($16,1,2)":"substr($16,3,2)":"substr($16,5,2),$17,$18,$19,$20,\
+length($21)<5?"00:"substr($21,1,2)":"substr($21,3,2):length($21)<6?"0"substr($21,1,1)":"substr($21,2,2)":"substr($21,4,2):substr($21,1,2)":"substr($21,3,2)":"substr($21,5,2),$22,$23,$24}'   |
+#lstrow -k1 -k3,5           >>${tmp}-data
+# 1.有効開始日 2.有効終了日 3.商品コード 4.商品属性用組織区分5.組織コード6.売価（税抜）7.売価（税込) 8.ストコン対象フラグ 9.並び順 10.>商談ID 11.削除フラグ
+# 12.登録日13. 登録時分秒14.登録者コード 15.登録機能コード16.登録操作コード
+# 17.更新日18.更新時分秒 19.更新者コード20.更新機能コード21.更新操作コード
+fmtfixed -w20 -c3                                    |
+fmtfixed -w4 -c4,5                                   |
+## 有効開始日,商品コード,商品属性用組織区分,組織コード,最新更新日時,最新作成時間で昇順する
+ssort -k1@3,5@17,18@12,13                            |
+selcol -c1 -c3,5 -c1,NF                              |
+# 1.有効開始日 2.商品コード 3.商品属性用組織区分4.組織コード5.有効開始日 6.有効終了日 7.商品コード 8.商品属性用組織区分 9.組織コード 10...
+lstrow -k1,4                                         |
+delcol -c1,4                                         |
+fmtfloat -c3,5                                       >>${tmp}-data
+# 1.有効開始日 2.有効終了日 3.商品コード 4.商品属性用組織区分5.組織コード6.売価（税抜）7.売価（税込) 8.ストコン対象フラグ 9.並び順 10.商談ID 11.削除フラグ
+# 12.登録日13. 登録時分秒14.登録者コード 15.登録機能コード16.登録操作コード
+# 17.更新日18.更新時分秒 19.更新者コード20.更新機能コード21.更新操作コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+																		
+echo " select * from rcv_coresaver.proc_newmddeltable('wrk_trans_mtfrsrankitemcost')" >$tmp-sql-truncate
+
+#データ挿入
+jd2s_pg.jar -P -s${server}:${db}:${user}:${pawd} -q$tmp-sql-truncate
+[ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+
+if [ -s ${tmp}-data ] ;then
+  jdfs_pg.jar -P -s${server}:${db}:${tbl_in}:${user}:${pawd} -f${tmp}-data
+  [ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+fi
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+																		
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

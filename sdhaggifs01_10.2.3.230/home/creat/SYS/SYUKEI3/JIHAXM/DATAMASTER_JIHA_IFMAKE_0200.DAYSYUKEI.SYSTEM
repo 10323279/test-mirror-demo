@@ -1,0 +1,61 @@
+#!/bin/bash -xv
+#
+# DATAMASTER_JIHA_IFMAKE_0200.DAYSYUKEI.SYSTEM >>> 自動発注へ２時分売上送信データ作成
+# Usage : DATAMASTER_JIHA_IFMAKE_0200.DAYSYUKEI.SYSTEM
+#
+# Written by : You.Yuanbao / Date : 2017-01-24
+# Alter by : You.Yuanbao / Date : 2022-03-15
+# Comment : 集計SVクラウド化対応
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+cloudshld=${HOME}/SYS/SYUKEI3/JIHAXM      #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS/SYUKEI3/JIHAXM           #IDC送信シールディレクトリ
+svname=sdhsumsmt03                        #cloudのサーバ名
+sday=$(date +%Y%m%d)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# CLOULDのシール実行
+shl=DATAMASTER_JIHA_IFMAKE_0200.DAYSYUKEI.SYSTEM
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+# Gcsからデータ取得
+shl=DISTRI_JIHA_GCS.GET.DAYSYUKEI.SYSTEM
+${shld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+exit 0

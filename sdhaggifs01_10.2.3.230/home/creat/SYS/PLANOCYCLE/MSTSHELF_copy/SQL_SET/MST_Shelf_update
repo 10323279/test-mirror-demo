@@ -1,0 +1,26 @@
+IF OBJECT_ID('dbo.old_MST_Shelf', 'U') IS NOT NULL
+    DROP TABLE dbo.old_MST_Shelf;
+
+SELECT *
+INTO dbo.old_MST_Shelf
+FROM dbo.MST_Shelf;
+
+DELETE T1
+FROM PlanoCycleDB.dbo.MST_Shelf AS T1
+INNER JOIN PlanoCycleDB.dbo.wk_MST_Shelf AS T2
+    ON T1.BranchCD = T2.BranchCD
+   AND T1.ShelfNO  = T2.ShelfNO
+   AND T1.Stage    = T2.Stage
+   AND T1.Range    = T2.Range;
+
+INSERT INTO PlanoCycleDB.dbo.MST_Shelf (
+    [BranchCD], [ShelfNO], [Stage], [Range], [Face], [ProductCD], [SaleStart],
+    [PileNum], [ExposureMaxNum], [DuplicationFlag], [MaintainerCode], [Modified],
+    [OrderUserType], [NewRange], [Stack]
+)
+SELECT
+    T2.[BranchCD], T2.[ShelfNO], T2.[Stage], T2.[Range], T2.[Face], T2.[ProductCD], T2.[SaleStart],
+    T2.[PileNum], T2.[ExposureMaxNum], T2.[DuplicationFlag], T2.[MaintainerCode],
+    CONVERT(datetime, REPLACE(T2.[Modified], '@_@', ' ')) AS [Modified],
+    T2.[OrderUserType], T2.[NewRange], T2.[Stack]
+FROM PlanoCycleDB.dbo.wk_MST_Shelf AS T2;

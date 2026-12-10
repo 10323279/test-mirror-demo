@@ -1,0 +1,9 @@
+SELECT
+  RIGHT('0000'+CAST(Rtrim(Ltrim(STORE_CD)) AS NVARCHAR(4)),4) AS STORE_CD,
+  REPLACE(ISNULL(Rtrim(Ltrim(REPLACE(REPLACE(REPLACE(REPLACE(STORE_NM,'　',' '),char(9),''),char(10),''),char(13),''))),'_'),char(32),'_'),
+  RIGHT('0000'+CAST(Rtrim(Ltrim(STORE_GROUPING_CD)) AS NVARCHAR(4)),4) AS STORE_GROUPING_CD,
+  'system',
+  'system',
+  UPDATE_DT,
+  GETDATE()
+FROM dbo.M_STORE_GROUPING WITH(NOLOCK)

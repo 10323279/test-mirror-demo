@@ -1,0 +1,10 @@
+#///////////////////////////////////////////////////////////////////
+#
+# LIST.DISTRI_DAYRBT.REBATE.OTB  用配信リスト
+# 1:ディレクトリ 2:データ名 3:配信先JOBGROUP 4:配信データ先 
+# 5:配信処理END先 6:配信優先FLG 7:配信FLG
+# 注意:USP送信の場合　配信FLGの設定なし　SMARTの場合　配信FLGを「.END」に設定
+#///////////////////////////////////////////////////////////////////
+#/SND/DATA REBATE_SUM_TANPIN 10.2.7.230 /EIGYOJISEKI/LV3/REBATEMANAGE/REBATE_SUM_TANPIN /home/creat/SEMAPHORE 1 .END
+/SND/DATA REBATE_SUM_TANPIN 10.2.7.230 /RCV/DATA /home/creat/SEMAPHORE 1 .END
+/SND/DATA REBATE_SUM_MINIBUMON 10.2.7.230 /EIGYOJISEKI/LV3/REBATEMANAGE/REBATE_SUM_MINIBUMON /home/creat/SEMAPHORE 1 .END

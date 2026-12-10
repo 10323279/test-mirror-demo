@@ -1,0 +1,14 @@
+#/////////////////////////////////////////////////////////////////////////////////////////
+#
+# FTPSEND.DAYSM.TYOTATUHANBAIYAKAN 用送信ファイルリスト
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード 7:送信先ディレクトリ 8:コメント
+#
+#/////////////////////////////////////////////////////////////////////////////////////////
+TRNBRANCHPRDETAILSIF  /SND/DATA TRNBRANCHPRDETAILSIF_${setday}_${settime}_0102  10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 店別売変指示連携テーブル
+TRNPRDETAILSIF        /SND/DATA TRNPRDETAILSIF_${setday}_${settime}_0102        10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 売変指示連携テーブル
+TRNPRODUCTSDELI       /SND/DATA TRNPRODUCTSDELI_${setday}_${settime}_0102       10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 単品マスタ配信トランザクション
+SALEGROUPPRODUCTS     /SND/DATA SALEGROUPPRODUCTS_${setday}_${settime}_0102     10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 販売グループ別マスタ
+PURCHASEGROUPPRODUCTS /SND/DATA PURCHASEGROUPPRODUCTS_${setday}_${settime}_0102 10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 調達グループ別マスタ
+BRANCHPURCHASEINFO    /SND/DATA BRANCHPURCHASEINFO_${setday}_${settime}_0102    10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 店別調達マスタ
+BRANCHSALESINFO       /SND/DATA BRANCHSALESINFO_${setday}_${settime}_0102       10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 店別販売マスタ
+USPNUCTRLPROCESSSTANDARDDATE /SND/DATA USPNUCTRLPROCESSSTANDARDDATE_${setday}_${settime}_0102 10.100.0.7 Uspuser __REDACTED__ /FTP/MASTER/SYOHINMASTER_YAKAN/ 終了ファイル

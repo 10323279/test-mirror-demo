@@ -1,0 +1,15 @@
+DELETE FROM {DB_BK_SCHEMA}.{DB_SV}_dbo_{DB_TABLENAME}
+WHERE EXISTS (
+    SELECT 1
+    FROM (
+        SELECT A.* 
+        FROM {DB_BK_SCHEMA}.{DB_SV}_dbo_{DB_TABLENAME} A
+        INNER JOIN {DB_BK_SCHEMA}.wk_jan_delete AS w ON A.{DB_COLUMN} = w.jan
+        
+        INTERSECT
+        
+        SELECT B.* 
+        FROM {DB_SV}.dbo.{DB_TABLE} B
+        INNER JOIN {DB_BK_SCHEMA}.wk_jan_delete AS w ON B.{DB_COLUMN} = w.jan
+    ) AS MatchingRows
+);

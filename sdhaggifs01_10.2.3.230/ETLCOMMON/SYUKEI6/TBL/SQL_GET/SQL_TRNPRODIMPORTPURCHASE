@@ -1,0 +1,23 @@
+SELECT	
+	right(replicate('0',10)+cast(B.ProcessID as varchar),10) AS ProcessID
+	,right(replicate('0',6)+cast(B.ProcessLine as varchar),6) AS ProcessLine
+	,right(replicate('0',4)+cast(B.BranchCD as varchar),4) AS BranchCD
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.Modified,112),' ',''),'-',''),':','')  AS ShippingDate
+	,cast(B.ShippingQty as varchar) AS ShippingQty
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(B.author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(B.maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.registered,120),' ',''),'-',''),':','')  AS registered
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.modified,120),' ',''),'-',''),':','')  AS modified
+FROM 
+    trnProdImportPurchase AS B  WITH(NOLOCK)  
+WHERE 
+    EXISTS(
+         SELECT 
+             * 
+         FROM 
+             Transfer_ProdImportRegInfo A 
+         where 
+             A.ProcessID=B.ProcessID 
+             AND A.ProcessLine=B.ProcessLine 
+             AND A.Status=3
+    )

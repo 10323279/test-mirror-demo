@@ -1,0 +1,38 @@
+SELECT
+        lacksurveycd
+        ,RIGHT('0000' || storecd,4) AS storecd
+        ,shelfno
+        ,RIGHT('0000' || zonecd,4) AS zonecd
+        ,bendacd
+        ,bendaname
+        ,RIGHT('00000000000000000000' || jan,20) AS jan
+        ,prodname
+        ,lackcd
+        ,resultcd
+        ,newjan
+        ,newprodname
+        ,changedate
+        ,spec
+        ,brand
+        ,RIGHT('0000' || divcd,4) AS divcd
+        ,divname
+	,RIGHT('0000' || linecd,4) AS linecd
+        ,linename
+	,RIGHT('0000' || depart,4) AS depart
+        ,departname
+	,RIGHT('0000' || minidepart,4) AS minidepart
+        ,minidepartname
+        ,incaseqty
+        ,stockqty
+        ,user_cd
+	,replace(replace(replace(lacksurveydate,' ',''),':',''),'-','') as lacksurveydate
+        ,author
+        ,maintainer
+        ,replace(replace(replace(registered,' ',''),':',''),'-','') as registered
+        ,replace(replace(replace(modified,' ',''),':',''),'-','') as modified
+        ,reportflg
+ FROM
+        public.tm_lacksurvey
+WHERE
+        to_date(modified,'yyyy-mm-dd')<to_date(to_char((now()::timestamp +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')  
+

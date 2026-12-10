@@ -1,0 +1,3 @@
+SELECT  CompanyCode,BranchCode,convert(char(10),BusinessDate,112) AS BusinessDate,PosNumber,DivisionCode,FixedCost 
+FROM MoneyManage.dbo.T_D_PosSales WITH (NOLOCK)
+WHERE BusinessDate =  dateadd(d,-1,convert(char(10),getdate(),120))

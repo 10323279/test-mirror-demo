@@ -1,0 +1,23 @@
+DELETE FROM SCHEMA.lines AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_lines  wdi
+                      WHERE bpi.linecd = wdi.linecd
+);
+
+INSERT INTO SCHEMA.lines
+SELECT 
+       linecd
+       ,linename
+       ,linename_read
+       ,linename_abbr
+       ,divisioncd
+       ,author
+       ,maintainer
+       ,registered
+       ,modified
+  
+FROM
+    rcv_coresaver.wrk_lines
+WHERE
+    delflag = 0 ;

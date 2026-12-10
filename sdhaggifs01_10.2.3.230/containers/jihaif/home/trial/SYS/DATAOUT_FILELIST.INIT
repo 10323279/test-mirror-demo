@@ -1,0 +1,361 @@
+#!/bin/bash -xv
+#
+# DATAOUT_FILELIST.INIT >> DBOUT_ファイル別転送リスト作成
+# Usage : DATAOUT_FILELIST.INIT <転送管理リストファイル名> <時間点> <表示レベル> (復旧店舗リスト) (強制再転送) (対象日)
+#//例 :DATAOUT_FILELIST.INIT  <LIST.DATAOUT.DAYJHX.IF> <HHMM> <lablename> (4,6,26) (0:不強制1:強制再転送) (YYYYMMDD)
+#
+#---------------------------------------------------------
+#修正課題：598013901自動発注/自動発注不具合対応2
+#修正者：jiang
+#修正内容：店別期間コントロールできる
+#---------------------------------------------------------
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$3.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$3.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 6 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist=$4
+kyoseflg=$5
+sday=$6
+elif [ $# -eq 5 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist=$4
+kyoseflg=$5
+sday=$(date +%Y%m%d)
+elif [ $# -eq 4 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist=$4
+kyoseflg=0
+sday=$(date +%Y%m%d)
+elif [ $# -eq 3 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist="_"
+kyoseflg=0
+sday=$(date +%Y%m%d)
+#elif [ $# -eq 2 ];then
+#filelist=$1
+#exectime=$2
+#filename="_"
+#fukyutenlist="_"
+#kyoseflg=0
+#sday=$(date +%Y%m%d)
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+# ディレクトリ定義
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobgrouplower=$(echo ${SMART_JOBGROUP}|tr [A-Z] [a-z])
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+#lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+tranlogd=${lv3d}/TRANLOG_DATAOUT
+#SMART_SVFLG>"KAIHATU":開発機 "KENSYO":検証機 "HONBAN":本番機
+svflg=${SMART_SVFLG}
+#msflg>M正、S副、B分散
+#msflg=$(svctl -host ${SMART_HOSTNAME} -print msflg)
+#"開発機""検証機""本番機"の分類名
+if [ ${svflg} == "KAIHATU" ];then
+   Machine_name="開発機"
+elif [ ${svflg} == "KENSYO" ];then
+   Machine_name="検証機"
+elif [ ${svflg} == "HONBAN" ];then
+   Machine_name="本番機"
+else
+   Machine_name="不明機"
+fi
+
+if [ ${jobgroup} == "JIHAXM" ];then
+   semwait=${rcvsemd}/MST_EOBBRANCHESERVER.${sday}.gz
+   syssem=${rcvsemd}/CAOSYSTEMCONFIGSET.${sday}.gz
+
+   eobdir=${rcvd}/MST_EOBBRANCHESERVER.${sday}.gz
+   sysdir=${rcvd}/CAOSYSTEMCONFIGSET.${sday}.gz
+else
+   semwait=${rcvsemd}/SETMASTER.${sday}.gz
+   syssem=${rcvsemd}/SETMASTER.${sday}.gz
+
+   eobdir=${lv3d}/SETMASTER/MST_EOBBRANCHESERVER/${sday}.gz
+   sysdir=${lv3d}/SETMASTER/CAOSYSTEMCONFIGSET/${sday}.gz
+   blddir=${lv3d}/SETMASTER/MST_CAOBLADESERVER/${sday}.gz
+fi
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/${filelist}                 DBOUTのリスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ディレクトリの整備
+mkdir -p ${tranlogd}
+
+#//変数加工処理
+#//:復旧店舗CDのリスト処理
+if [ ${fukyutenlist} == "_" ];then
+    :>${tmp}-tencdlist
+else
+   echo ${fukyutenlist}|sed 's/[()]//g;s/ //g;s/,/ /g;s/'\''//g;s/[ ][ ]*/ /g;s/^ //g;s/ $//g'|tov|sed '/^$/d'|
+   awk '{$1=sprintf("%04d",$1);print $1,1}'|kuniq -k1,2  >${tmp}-tencdlist
+fi
+
+#//転送管理ファイルから転送リストを取得
+cat ${tbld}/${filelist}                                         |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG
+cln                                                             |
+awk '$1!~/^#/&&$1=="'${filename}'"&&$2=="'${exectime}'"&&$13==1{print;}' >${tmp}-tensolist-tmp
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送リスト、分類と再構築
+#//OrderSVのサーバ群の拡大
+cat ${tmp}-tensolist-tmp               |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG
+awk '$9=="OUT_OrderSV"'                            >${tmp}-tensolist-sv-tmp
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ -s ${tmp}-tensolist-sv-tmp ];then
+   swait  -f ${semwait} -T 2359|| ERROR_TOUCH
+
+   cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+   ${eobdir}
+FIN
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//ordersvリスト取得
+   zcat ${eobdir} |
+   #1.拠点コード 2.Servername 3.serverflg
+   kuniq -k2                                              |
+   #1.Servername(OrderSV01,..)
+   awk '{print "OUT_"$1}'                                 >${tmp}-svlist
+   #1.Servername(OUT_OrderSV01,..)
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//データ元の値を真実なordersv名へ変更する、orderサーバ展開する
+   cat ${tmp}-tensolist-tmp            |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG
+   crossjoin - ${tmp}-svlist              |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.Servername
+   selcol -c1,8 -c14 -c10,13               >${tmp}-tensolist-sv
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   cat ${tmp}-tensolist-tmp >${tmp}-tensolist-sv
+  #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+  #10.データベース 11.臨時表 12.ストアド 13.有効FLG
+fi
+
+#//店舗の展開
+#//:1台DBへ更新  店舗区分(0:普通ファイル 1:店別)
+cat ${tmp}-tensolist-sv                |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG
+awk '$3==0'                            |
+insstr -c13 -i_                        >${tmp}-tensolist-onefile
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード(_)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:サーバ別店別転送,再構築 店舗区分(0:普通ファイル 1:サーバ別 2:サーバ店別)
+cat ${tmp}-tensolist-sv                |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG
+awk '$3==1'                            >${tmp}-tensolist-ten-tmp
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ -s ${tmp}-tensolist-ten-tmp ];then
+  swait  -f ${semwait} -T 2359|| ERROR_TOUCH
+  swait  -f ${syssem} -T 2359|| ERROR_TOUCH
+  :>${tmp}-bladeserver
+  if [ ${jobgroup} == "JIHAXM" ];then
+   cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+   ${eobdir}
+   ${sysdir}
+FIN
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+  else
+
+   cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+   ${eobdir}
+   ${sysdir}
+   ${blddir}
+FIN
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//業務サーバ中、店舗リスト取得
+   #//集計サーバ中、全店リストが必要なので、このデータが要らないです。
+   zcat ${blddir}      |
+   #1.店舗CD 2.ジョブグループ 3.OUTPUT有効FLG 4.ロジック区分
+   awk '$2=="'${jobgroup}'" && $3==1'                        |
+   kuniq -k1                                                 >${tmp}-bladeserver
+   #1.店舗CD
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+  fi
+
+   #//ordersvリスト取得,自動発注処理店舗リストの制限
+   zcat ${eobdir} |
+   #1.拠点コード 2.Servername 3.serverflg
+   kuniq -k1,2                                            |
+   #1.拠点コード 2.Servername(OrderSV01,..)
+   awk '{print $1,"OUT_"$2}'                              >${tmp}-eobbrancheserver
+   #1.拠点コード 2.Servername(OUT_OrderSV01,..)
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #//自動発注処理店舗リストの取得
+   #LIST.DATAOUT.DAYJHX.IF_DAYPREから期間取る、設定がない場合はデフォールト値０です
+   #jiang 20210609 start
+   #${tbld}/LIST.DATAOUT.DAYJHX.IF_DAYPRE
+   #1.ラベル 2.期間
+   dayperiod=$(cln ${tbld}/LIST.DATAOUT.DAYJHX.IF_DAYPRE|awk '$1!~/^#/&&$1=="'${filename}'"{print $2}'|head -1)
+   #day期間
+   #空なら或いは0 設定なら  nday=sday
+   if [ -n "${dayperiod}"  ];then
+       #nday=$(sdate ${sday}/+${dayperiod})
+       nday=$(sdate ${sday}/${dayperiod})
+   else
+       nday=${sday}
+   fi
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   #jiang 20210609 end
+
+   zcat ${sysdir} |
+   #1.拠点コード 2.システムCD 3.処理開始日
+   #jiang 20210609 start
+   #awk '$2==33&&$3<="'${sday}'"'                         |
+   awk '$2==33&&$3<="'${nday}'"'                         |
+   #jiang 20210609 end
+   kuniq -k1                                             |
+   #1.拠点コード
+   if [ ${jobgroup} == "JIHAXM" ];then
+      awk '1==1'
+   else
+      ejoin -k1 ${tmp}-bladeserver
+   fi                                                    |
+   rjoin_default -i@ -k1 -M2 -pR ${tmp}-eobbrancheserver >${tmp}-sv-ten-list
+   #1.拠点コード 2.Servername(存在しない店舗@)
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   
+   cat ${tmp}-tensolist-sv                |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG
+   crossjoin - ${tmp}-sv-ten-list         |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.Servername
+   awk '($9!~/OUT_OrderSV/)||($9~/OUT_OrderSV/&&$9==$15){print $0}' |
+   kuniq -k1,14                 >${tmp}-tensolist-ten
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   :>${tmp}-tensolist-ten
+fi
+
+#//再構築リストの纏め
+cat ${tmp}-tensolist-onefile  ${tmp}-tensolist-ten   |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード
+sed 's/{yday}/'${yday}'/g;s/{sday}/'${sday}'/g;s@{semd}@'${semd}'@g;s/{jobgrouplower}/'${jobgrouplower}'/g;s/{jobgroup}/'${jobgroup}'/g;s/{SMART_HOSTNAME}/'${SMART_HOSTNAME}'/g' >${tmp}-tensolist
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送LOGの初期化と最終転送リスト作成
+#//強制再転送と表示レベルを参照して、転送LOGの初期化と最終転送リストを処理する。
+#//:(表示レベル)が_以外(例:AAA)、且つ(強制再転送)が1の場合、転送LOGの初期化のAAAの転送状態を_になたら、成功したら、最終転送リストを削除する(AAA存在なし場合、最終転送リストを削除しない)
+#//:(表示レベル)が_以外(例:AAA)、且つ(強制再転送)が0の場合、転送LOGの初期化のAAAの転送状態を変更なしで。
+if [ ${kyoseflg} -eq 1 -a -e ${tranlogd}/${filename}/${sday}.gz ];then
+   if [ $(zcat ${tranlogd}/${filename}/${sday}.gz|awk '$1=="'${filename}'"'|rowc) -gt 0 ];then
+      jzcat -p ${tranlogd}/${filename}/${sday}.gz   |
+      #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+      #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+      ssort -k1,15                                                          >${tmp}-tranlog-old
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      cat ${tmp}-tranlog-old                                        |
+      #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+      #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+      if [ -s ${tmp}-tencdlist ];then
+         hejoin -k14 ${tmp}-tencdlist -         |
+         awk '{$1=="'${filename}'"?$15="_":$15=$15;print}'
+      else
+         awk '{$1=="'${filename}'"?$15="_":$15=$15;print}'
+      fi                                                            |
+      #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+      #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+      ssort -k1,15                   >${tmp}-tranlog-new
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      lstd -k1,14 ${tmp}-tranlog-old ${tmp}-tranlog-new             |
+      gzip -f               >${tranlogd}/${filename}/${sday}.gz
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && rm -fr ${tranlogd}/${filename}/${sday}.gz.END
+   fi
+fi
+
+#//全店データ転送時、正常流れ
+if [ ! -s ${tmp}-tencdlist -a ! -e ${tranlogd}/${filename}/${sday}.gz ];then
+#//:転送LOGがなし場合、初期化
+   mkdir -p ${tranlogd}/${filename}/
+   cat ${tmp}-tensolist                      |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード
+   awk '{print $0,"_"}' |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+   gzip -f               >${tranlogd}/${filename}/${sday}.gz
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了部分
+#/////////////////////////////////////////////////////////////////////////
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

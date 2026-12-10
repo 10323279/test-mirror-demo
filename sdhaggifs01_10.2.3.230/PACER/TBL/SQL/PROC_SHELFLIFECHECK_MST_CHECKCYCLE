@@ -1,0 +1,2 @@
+SELECT cd, name, cycle
+  FROM shelflifecheck.mst_checkcycle

@@ -1,0 +1,147 @@
+#!/bin/bash -xv
+# DBGET_ORDER_SHIME >>DBからLV1データ作成
+# Usage : /home/creat/SYS/SHINISE/SHINISE_DBGET_ORDER_SHIME
+#
+# Written by shasha /Date : 2025/09/18
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/MST_TBL_COMMON
+mstdir=/home/creat/SYS/SHINISE
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y-%m-%d)
+else
+    sday=$1
+fi
+
+server=10.2.3.137
+user=manager
+passwd=__REDACTED__
+db=dbOrder
+server146=192.168.1.146
+user146=biztalk
+passwd146=__REDACTED__
+db146=ShelfDB
+#yday=$(date -d "yesterday" +"%Y-%m-%d")
+yday=2026-05-23
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+# mkdir -p ${mstdir}/${sday}
+
+# 本部発注
+cat <<FIN >${tmp}-sqlscript-honbu
+SELECT distinct ord.店CD,ord.伝票NO,ord.JAN,ord.発注単位
+FROM [dbOrder].[dbo].[T_D発注伝票明細_bk] ord with(nolock)
+inner join dbOrder.dbo.T_D発注パターンSHINISE shinise
+on ord.発注区分=shinise.発注区分
+and ord.データ作成元=shinise.データ作成元
+where 入力日>='${yday}'
+and ord.発注区分=10
+and shinise.システム名 not like '%生鮮%'
+and ord.伝票NO is not null
+FIN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jd2s -s${server}:${db}:${user}:${passwd} -q${tmp}-sqlscript-honbu     >${mstdir}/shinise-honbuList
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# 生鮮発注
+cat <<FIN >${tmp}-sqlscript-seisen
+SELECT distinct ord.店CD,ord.伝票NO,ord.JAN,ord.発注単位
+FROM [dbOrder].[dbo].[T_D発注伝票明細_bk] ord with(nolock)
+inner join dbOrder.dbo.T_D発注パターンSHINISE shinise
+on ord.発注区分=shinise.発注区分
+and ord.データ作成元=shinise.データ作成元
+where 入力日>='${yday}'
+and shinise.システム名 like '%生鮮%'
+and ord.伝票NO is not null
+FIN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jd2s -s${server}:${db}:${user}:${passwd} -q${tmp}-sqlscript-seisen     >${mstdir}/shinise-seisenList
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# # 棚割発注
+# cat <<FIN >${tmp}-sqlscript-tanawari
+# SELECT distinct dborder.店CD,dborder.伝票NO,dborder.JAN,dborder.発注単位
+# FROM [ShelfDB].dbo.st_d発注伝票明細_bk shelf
+# inner join [10.2.3.191].[dbOrder].[dbo].[T_D発注伝票明細_bk] dborder
+# on shelf.店CD=dborder.店CD
+# and shelf.ベンダーCD=dborder.ベンダーCD
+# and shelf.部門CD=dborder.部門CD
+# and shelf.JAN=dborder.JAN
+# where shelf.入力日>='${yday}'
+# union all
+# SELECT distinct dborder.店CD,dborder.伝票NO,dborder.JAN,dborder.発注単位
+# FROM [ShelfDB].[dbo].[T_D発注伝票明細] shelf
+# inner join [10.2.3.191].[dbOrder].[dbo].[T_D発注伝票明細_bk] dborder
+# on shelf.店CD=dborder.店CD
+# and shelf.ベンダーCD=dborder.ベンダーCD
+# and shelf.部門CD=dborder.部門CD
+# and shelf.JAN=dborder.JAN
+# where shelf.入力日>='${yday}'
+# FIN
+# [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# jd2s -s${server146}:${db146}:${user146}:${passwd146} -q${tmp}-sqlscript-tanawari     >${mstdir}/shinise-tanawariList
+# [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+# 客注
+cat <<FIN >${tmp}-sqlscript-customer
+SELECT distinct ord.店CD,ord.伝票NO,ord.JAN,ord.発注単位
+FROM [dbOrder].[dbo].[T_D発注伝票明細_bk] ord with(nolock)
+where 入力日>='${yday}'
+and データ作成元=15
+and ord.伝票NO is not null
+FIN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jd2s -s${server}:${db}:${user}:${passwd} -q${tmp}-sqlscript-customer     >${mstdir}/shinise-customerList
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

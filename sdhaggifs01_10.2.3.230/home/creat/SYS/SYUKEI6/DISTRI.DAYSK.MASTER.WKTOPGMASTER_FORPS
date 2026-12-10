@@ -1,0 +1,286 @@
+#!/bin/bash -xv
+#
+# 店別商品ﾏｽﾀsv統廃合(PG向けの販売||調達 二本データ送信対応だけ)
+# 処理名: DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS >>> PG向けの調達、販売データ専用送信処理(日次転送)
+# Usage : DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS <wkテーブル名>
+# 引数　: <wkテーブル名>
+#
+# Author: lv.xuanuxan / Date : 2019-06-10
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 2 ] ; then
+    wkTable=$1                # 処理するwkテーブル名
+    dataType=$2               # データタイプ
+    HHmm=$(date +%H%M)        # 実行時分
+elif [ $# -eq 3 ] ; then
+    wkTable=$1                # 処理するwkテーブル名
+    dataType=$2               # データタイプ
+    HHmm=$3                   # 実行時分
+else
+    exit 1
+fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+tmpd=/SYUKEI6/TMP
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI6/LV3
+tbld=/SYUKEI6/TBL
+shld=/home/creat/SYS/SYUKEI6
+shlName=DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS.SPARALLEL
+count=2  # 同時に８個process処理
+
+## 送信時刻取得
+HHm=${HHmm:0:3}
+#HHm=144 # テスト専用
+
+if [ ${dataType} == "REAL" ] ; then
+    smin=$(cat ${tbld}/DISTRI_DATE_REAL)  # 対象日時
+    config="LIST.DISTRI.DAYSK.PGMASTER_CONFIG_REAL"
+    sday=${smin:0:8}                   # 今回送信対象日付
+
+    #### 店別リアル送特殊対応
+    ## 送信時刻 < 18:30 時、リアル送信しない、正常終了になる
+    ## 送信時刻 >= 18:30 時、店別リアルデータMAKE正常終了待ち
+    if [ ${HHmm} -lt 1830 ] ; then
+        ## 正常終了
+        exit 0
+    fi
+
+elif [ ${dataType} == "DAILY" ] ; then
+    smin=$(cat ${tbld}/DISTRI_DATE_DAILY) # 対象日時
+    # テスト専用
+    #smin=20190409144033
+    config="LIST.DISTRI.DAYSK.PGMASTER_CONFIG_DAILY"
+    waitShell=$(cat ${tbld}/MASTER_SEMPHORE_DAILY | cln | hejoin -k1 <(echo ${wkTable}) - | selcol -c2)
+
+    sday=${smin:0:8}                   # 今回送信対象日付
+    [ -z ${waitShell} ] && exit 1      # 日次完了待ちSHELL
+
+else
+    exit 1
+fi
+
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+### 送信先対象wkテーブルリスト
+cat << FIN > ${tmp}-table
+wrk_DifBranchPurchaseInfo   調達
+wrk_DifBranchSalesInfo      販売
+FIN
+
+### 受信SVと店関係リスト
+### 1.EOB発注SV店舗関係
+cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_FORPS_HACHU                                |
+# 1.サーバーIP 2.店舗CD 3.サーバ区分
+awk '$1!~/^#/'                                                                  |
+tee ${tmp}-EOB                                                                  |
+kuniq -k1,2                                                                     > ${tmp}-SV.Stores_EOB
+# 1.サーバーIP 2.店舗CD 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 2.SPECIALのSV店舗関係
+cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_FORPS_SPECIAL                              |
+# 1.wkテーブル 2.送信先サーバー名(分からない場合任意文字でいい) 3.送信先サーバーIP(必須) 4.店舗CD(4桁必須)
+cln                                                                             |
+awk '$1!~/^#/ && $1=="'${wkTable}'"'                                            |
+tee ${tmp}-SPECIAL                                                              |
+kuniq -k3,4                                                                     > ${tmp}-SV.Stores_SPECIAL 
+# 1.サーバーIP 2.店舗CD 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 3.発注以外のSPECIAL設定SV店舗関係+発注のSV店舗関係
+kuniq -k1 ${tmp}-SV.Stores_EOB                                                  |
+# 1.サーバーIP
+hejoin -v -k1 - ${tmp}-SV.Stores_SPECIAL                                        |
+# 1.サーバーIP 2.店舗CD 
+cat ${tmp}-SV.Stores_EOB -                                                      > ${tmp}-SV.Stores
+# 1.サーバーIP 2.店舗CD 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 全件送信分リスト作成
+##  正常体制
+### 今回正常送信対象リスト
+cat ${tbld}/${config}                                                           |
+# 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル
+# 7.処理用ストアド名 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列 
+# 13.転換前(From) 14.転換後(To) 15.サーバー区分(DB|PG) 16.シリーズ(MST:非生鮮 SEISEN:生鮮)
+cln                                                                             |
+### 当前送信対象取得
+if [ ${dataType} == "REAL" ] ; then
+   ### REAL:当前時刻送信対象+(*)の送信対象
+   awk '$1!~/^#/ && ($1~/^'${HHm}'/ || $1=="*") && $6=="'${wkTable}'"'  
+else
+   ### DAILY:当前時刻送信対象
+   awk '$1!~/^#/ && $1~/^'${HHm}'/ && $6=="'${wkTable}'"'  
+fi                                                                              |
+### 店別送信(調達||販売)
+hejoin -k6 ${tmp}-table -                                                       |
+### PGへ配信だけ
+hejoin -k15 <(echo PG) -                                                        |
+# 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル
+# 7.処理用ストアド名 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列 
+# 13.転換前(From) 14.転換後(To) 15.サーバー区分 16.シリーズ(MST:非生鮮 SEISEN:生鮮)
+kuniq -k6@3@4@15                                                                |
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG)
+awk '{print $0,"'${smin}'","'${dataType}'","0"}'                                > ${tmp}-DistriList
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）7.FLG(0:正常配信 1:復旧配信)
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##  復旧体制
+### 店別調達&店別販売復旧リスト
+forHS_RT=FORPS_DISTRI_TOPG_ERR_RESULT.${dataType}
+
+touch ${tbld}/${forHS_RT}  
+cat ${tbld}/${forHS_RT}                                                        |
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB/PG) 5.処理日時6.データタイプ(REAL/DAILY)7.送信結果(ERROR)
+hejoin -k1 <(echo ${wkTable}) -                                                >${tmp}-forHS_RT
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-forHS_RT ] ; then
+   ### 復旧対象あり
+   # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB/PG) 5.処理日時6.データタイプ(REAL/DAILY)7.送信結果(ERROR)
+   selcol -c5 -c1,6 ${tmp}-forHS_RT                                            |
+   # 1.処理日時 2.wkテーブル 3.送信先サーバーID 4.サーバーIP 5.サーバー区分(DB/PG) 6.処理日時 7.データタイプ(REAL/DAILY)
+   substr -c1.1.8                                                              |
+   # 1.処理日 2.wkテーブル 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ(REAL/DAILY)
+   ### 同日付同WK同SV　最新送信対象あるの時、復旧しない
+   ### 上の以外の場合で、復旧する
+   hejoin -v -k1,4 <(substr -c5.1.8 ${tmp}-DistriList | kuniq -k5@1@2@3) -     |
+   ## リアル同日復旧設定だけ
+   if [ ${dataType} == "REAL" ] ; then
+      # リアル(REAL)の場合で、当日以外　復旧しない
+      hejoin -k1 <(echo ${sday}) -
+   else
+      # 日次(DAILY)の場合で、そのまま
+      cat -
+   fi                                                                          |
+   # 1.処理日時 2.wkテーブル 3.送信先サーバーID 4.サーバーIP 5.サーバー区分(DB/PG) 6.処理日時 7.データタイプ(REAL/DAILY)
+   delcol -c1                                                                  > ${tmp}-DistriList.redo
+   # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+   awk '{print $0,"1"}' ${tmp}-DistriList.redo                                 >> ${tmp}-DistriList
+   # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY） 7.FLG(0:正常配信 1:復旧配信)
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+   ### 復旧対象取得後で、復旧データクリア
+   cat ${tbld}/${forHS_RT}                                                     |
+   # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB/PG) 5.処理日時6.データタイプ(REAL/DAILY)7.送信結果(ERROR)
+   hejoin -v -k1 <(echo ${wkTable}) -                                          > ${tmp}-forHS_RT.other
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+   mv ${tmp}-forHS_RT.other ${tbld}/${forHS_RT}
+fi
+
+## 今回送信対象あるか判断
+if [ -s ${tmp}-DistriList ] ; then
+    ## 今回送信対象あるで、送信データ作成完了待ち
+    if [ ${dataType} == "DAILY" ] ; then
+        # 日次送信対象データMAKE作成処理正常終了待ち
+        swait -f ${semd}/${waitShell}.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+    else
+        ## 店別リアルデータMAKE正常終了待ち
+        swait -f ${semd}/DATAMASTER.DAYSK.MASTER.DIFPROD_TENPO_R.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+    fi 
+else
+    ## 今回送信対象なしで、直接終了
+    #終了時刻の記録
+    echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+    touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+    rm -rf $tmp-* &>/dev/null
+    exit 0
+fi
+
+### 4.発注とSPECIAL以外のSV店舗関係（全件送信のみ）
+cat ${tmp}-SV.Stores_EOB ${tmp}-SV.Stores_SPECIAL                              |
+# 1.サーバーIP 2.店舗CD
+kuniq -k1                                                                      |
+hejoin -v -k3 - ${tmp}-DistriList                                              |
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）
+kuniq -k3                                                                      |
+awk '{print $0,"_"}'                                                           >> ${tmp}-SV.Stores
+# 1.サーバーIP 2.店舗CD
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { cat ${tmp}-DistriList >> ${tbld}/${forHS_RT} ; RROR_EXIT ; }
+
+
+### 転送開始
+:> ${tmp}-runHistory
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）7.FLG(0:正常配信 1:復旧配信)
+substr -c5.1.8 ${tmp}-DistriList                                               |
+kuniq -k5                                                                      |
+# 1.処理日
+while read day ; do
+    # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）7.FLG(0:正常配信 1:復旧配信)
+    selcol -c5 -c1,NF ${tmp}-DistriList                                        |
+    substr -c1.1.8                                                             |
+    hejoin -k1 <(echo ${day}) -                                                |
+    delcol -c1                                                                 |
+    # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）7.FLG(0:正常配信 1:復旧配信)
+    awk '{print $0,"'${tmp}'-SV.Stores"}'                                      |
+    selcol -c1,6 -cNF -c7                                                      |
+    # 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB / PG) 5.処理日時 6.データタイプ（REAL/DAILY）7.サーバー店舗関係リスト
+    # 8.FLG(0:正常配信 1:復旧配信)
+    ssort -k1,2                                                                |
+    ### 並列処理
+    sparallel -n${count} ${shld}/${shlName}:%1%2%3%4%5%6%7%8                   >> ${tmp}-runHistory
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { cat ${tmp}-DistriList >> ${tbld}/${forHS_RT} ; ERROR_EXIT ; }
+
+
+### 実行送対象信結果保存
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB/PG) 5.処理日時 6.データタイプ（REAL/DAILY）7.tmp 8.FLG(0:正常配信 1:復旧配信) 9.結果
+delcol -c7,8 ${tmp}-runHistory                                                 |
+ssort -k5                                                                      |
+awk '{print "'${HHmm}'",$0,"'$(date +%Y%m%d%H%M%S)'"}'                         >>${tmpd}/DISTRI_MASTER/${sday}.PS
+# 1.送信時刻 2.wkテーブル 3.送信先サーバーID 4.サーバーIP  5.サーバー区分(DB/PG) 6.処理日時 7.データタイプ(REAL/DAILY)
+# 8.結果 9.記録日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { cat ${tmp}-DistriList >> ${tbld}/${forHS_RT} ; ERROR_EXIT ; }
+
+### 異常転送結果保存、正常転送結果無視
+awk '$9=="ERROR"' ${tmp}-runHistory                                             |
+# 1.wkテーブル 2.送信先サーバーID 3.サーバーIP 4.サーバー区分(DB/PG) 5.処理日時 6.データタイプ(REAL/DAILY)7.tmp 8.FLG(0:正常配信 1:復旧配信) 9.結果
+delcol -c7,8                                                                      >> ${tbld}/${forHS_RT}
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB/PG) 4.処理日 5.データタイプ(REAL/DAILY) 6.送信結果(ERROR)
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$9=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

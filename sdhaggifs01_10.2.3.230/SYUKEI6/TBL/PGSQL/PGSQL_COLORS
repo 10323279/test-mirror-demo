@@ -1,0 +1,21 @@
+DELETE FROM SCHEMA.colors AS bpi
+WHERE EXISTS(
+             SELECT *
+             FROM rcv_coresaver.wrk_colors wdi
+             WHERE bpi.colorcd = wdi.colorcd
+);
+
+INSERT INTO SCHEMA.colors
+SELECT
+        colorcd
+	,colorname
+	,colorname_read
+	,colorname_abbr
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_colors
+WHERE
+    delflag = 0 ;

@@ -1,0 +1,16 @@
+SELECT	
+	shortcode AS shortcode,
+	JAN AS JAN,
+	prodname AS prodname,
+	prodnamekana AS prodnamekana,
+	level1 AS level1,
+	level2 AS level2,
+	level3 AS level3,
+	level4 AS level4,
+	kindcode AS kindcode,
+	simentryflg AS simentryflg,
+	entrydate AS entrydate,
+	updatedate AS updatedate,
+	usercode AS usercode,
+	deleteflg AS deleteflg
+FROM dbo.seM_marketprod

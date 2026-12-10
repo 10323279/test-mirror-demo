@@ -1,0 +1,119 @@
+#!/bin/bash -xv
+#
+#//TANPIN_NOUHIN_REASSIGN_FILED.TENKAN >> フィールド転換
+#//Usage : TANPIN_NOUHIN_REASSIGN_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190328
+#/作成者　：10004415Shaojiancheng
+#/作成内容：フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+if [ $1 == "_" ];then
+tencdlog=""
+else
+tencdlog="_"$1
+fi
+echo   "${HOME}/LOG/LOG.$(basename $0)${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+if [ ${tencd} == "_" ];then
+tencdstr=""
+else
+tencdstr="_"${tencd}
+fi
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+y7day=$(sdate ${sday}/-7)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}${tencdstr}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/HACHU/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/HACHU/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz >${tmp}-sndfile-tmp
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+   :>${tmp}-sndfile
+else
+   cat ${tmp}-sndfile-tmp >${tmp}-sndfile
+fi
+
+#//非空データ転送
+cat ${tmp}-sndfile     |
+#1.店CD 2.JAN 3.伝票NO 4.ベンダーCD 5.行NO 6.発注数 7.発注数（調整後）8.納品予定日
+selcol -c3 -c5 -c1 -c4 -c8 -c7   |
+#1.伝票NO 2.行NO 3.店CD 4.ベンダーCD 5.納品予定日 6.発注数（調整後)
+ssort -k1,5            |
+sumup -k1,5 -c6        |
+#1.伝票NO 2.行NO 3.店CD 4.ベンダーCD 5.納品予定日 6.発注数合計（調整後)
+awk '{
+$1=="@"||$1=="_"?$1=0:$1=int($1);
+$2=="@"||$2=="_"?$2=0:$2=int($2);
+$3=="@"||$3=="_"?$3=0:$3=int($3);
+$4=="@"||$4=="_"?$4=0:$4=int($4);
+$6=="@"||$6=="_"?$6=0:$6=int($6*10);
+print $0}'                |
+fmtfixed -w10 -c1     |
+fmtfixed -w2 -c2      |
+fmtfixed -w4 -c3      |
+fmtfixed -w9 -c4      |
+fmtfixed -w6 -c6      |
+#スッペスの列分割がTABの列分割へ転換
+sed 's/ /\t/g'            |
+#linuxから、Windows用ファイルへ転換
+nkf -sxLw                 >${tmp}-sndfile-end
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-sndfile-end
+#1.伝票NO 2.行NO 3.店CD 4.ベンダーCD 5.納品予定日 6.発注数合計（調整後)
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}${tencdstr}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

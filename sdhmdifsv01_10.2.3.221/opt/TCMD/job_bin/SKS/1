@@ -1,0 +1,12 @@
+#------------------------------------------------------------------------------#
+# SKS店舗部門マスタ 設定者：劉征  設定日：20161215
+#------------------------------------------------------------------------------#\
+SKS_MAST_STORE_BUMON:CMDNAME=店舗部門マスタ
+SKS_MAST_STORE_BUMON:FILEDIR=MAST
+SKS_MAST_STORE_BUMON:FILENAME=MST_STORE_BUMON
+SKS_MAST_STORE_BUMON:COMPRESS=2
+SKS_MAST_STORE_BUMON:FTPIP=10.2.7.181
+SKS_MAST_STORE_BUMON:FTPUSER=sks_tmd
+SKS_MAST_STORE_BUMON:FTPPWD=sks_tmd@2015
+SKS_MAST_STORE_BUMON:FTPDIR=SKS
+

@@ -1,0 +1,92 @@
+#!/bin/bash -xv
+# DBGET_ORDER_SHIME >>DBからLV1データ作成
+# Usage : /home/creat/SYS/SHINISE/SHINISE_DBGET_ORDER_SHIME
+#
+# Written by shasha /Date : 2025/09/18
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+confd=/home/config
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS                        #IDC送信シールディレクトリ
+rcvd=/RCV/GCS/SHINISE
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT02
+mstdir=/home/creat/SYS/SHINISE
+
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+
+#yday=$(date -d "yesterday" +"%Y-%m-%d")
+yday=20260722
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+rm -f ${mstdir}/*.csv
+
+#発注伝票はGCSから
+rclone copy -v gs:${gcsd}/FTPSEND/SHINISE/ ${mstdir}/
+[ $? -eq 0 ] || ERROR_EXIT
+
+###-------------------------------------------------------------###
+###------------------- 本部発注 ------------------------###
+###-------------------------------------------------------------###
+echo "伝票番号,納品予定日,発注伝票ID,伝票区分,店舗コード,部門コード,仕入先コード,納品先店舗・センターコード,センター納品日,発注日,便,発注区分,伝票振分番号,納品経路区分,通過在庫区分,納品形式区分,物流タイプ,温度帯区分,合計原価金額,合計売価金額,税区分,税率コード,削除フラグ,登録日,登録時分秒,登録者コード,登録機能コード,登録操作コード,行番号,数量（1000倍小数）,原単価（1000倍小数）,原価金額,売価金額,売単価,商品コード,納品予定受取区分ID,伝票種別,取消区分,発注データ区分,荷主区分,規格,入数,発注単位,品番,単位,最大発注数,最小発注数,ベンダー名,ベンダーカナ,TEL,商品名,ブランド,色,サイズ,発注停止,メーカーCD,外部ＩＦ作成,備考">${mstdir}/slip-${yday}.csv
+    zcat ${mstdir}/HACHU_TRAN_${yday}* |nkf -wuLx |sed 's/ /@@@@@@/g'|csv_text|tail -n+2 |awk '{for (i = 1; i <= NF; i++){if($i=="_"){$i="&&&&&&"}}; print}'|
+    selcol -c4 -c1,3 -c5,NF |sed 's/ /,/g'|sed 's/@@@@@@/ /g'|sed 's/&&&&&&//g' >>${mstdir}/slip-${yday}.csv
+
+echo "伝票番号,納品予定日,伝票ID,伝票区分,振替元センターコード,振替先店舗コード,部門コード,発注伝票番号,仕入先コード,発注日,便,物流タイプ,湿度帯区分,合計原価金額,合計売価金額,削除フラグ,登録日,登録時分秒,登録者コード,登録機能コード,登録操作コード,行番号,数量（1000倍小数）,原単価（1000倍小数）,原価金額,売価金額,売単価,商品コード,伝票種別,発注データ区分,TC入荷区分,特売区分,荷主コード,仕入先名,色,サイズ,ディビジョン,入数,納品先名,商品名,商品規格,発注単位数,発注単位" >${mstdir}/slip_tran-${yday}.csv
+# 判断当前时间
+    zcat ${mstdir}/NOUHINYOTEI_TRAN_${yday}* |nkf -wuLx |sed 's/ /@@@@@@/g'|csv_text|tail -n+2|awk '{for (i = 1; i <= NF; i++){if($i=="_"){$i="&&&&&&"}}; print}'|
+    selcol -c4 -c1,3 -c5,NF |sed 's/ /,/g'|sed 's/@@@@@@/ /g'|sed 's/&&&&&&//g' >>${mstdir}/slip_tran-${yday}.csv
+
+
+zcat ${mstdir}/HACHU_HIMOTUKE_${yday}* |nkf -wuLx >>${mstdir}/himotuke-${yday}.csv
+
+# 転送後削除
+rm -f ${mstdir}/HACHU_TRAN_*
+rm -f ${mstdir}/NOUHINYOTEI_TRAN_*
+rm -f ${mstdir}/HACHU_HIMOTUKE_*
+rclone delete -v gs:${gcsd}/FTPSEND/SHINISE/ --include "*"
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

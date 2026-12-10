@@ -1,0 +1,69 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.SEND_POSTGRES_FRSNOFRSMEISYOU:集計から生鮮非生鮮の名称マスタpostgresへ転送
+#
+# Usage :DISTRI_MST.DAYSK.SEND_POSTGRES_FRSNOFRSMEISYOU <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Sun.Yanjun  Date :20171003 																		
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+																		
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+																		
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c4)
+db=commondb
+tbl_in=coresaver.MtCodeName
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MtCodeName
+																		
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+																		
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+																		
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+																		
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+echo " select * from  rcv_coresaver.PROC_NEWMDSendTableMtCodeName()" >$tmp-sql-truncate
+
+#データ挿入
+jd2s_pg.jar -P -s${server}:${db}:${user}:${pawd} -q$tmp-sql-truncate
+[ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+
+																		
+#///////////////////////////////////////////////////////////////////////////////////////////////
+																		
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

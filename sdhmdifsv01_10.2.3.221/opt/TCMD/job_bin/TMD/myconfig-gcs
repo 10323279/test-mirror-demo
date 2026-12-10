@@ -1,0 +1,35 @@
+
+################################################################################
+#myconfig
+#外部FTP転送先の詳細を定義するo
+# COMPRESS 0：圧縮なし　1：　Windows用ZIP圧縮ファイル　2:Linux用ｇｚ圧縮ファイル
+################################################################################
+
+#共通なFTPサーバーの情報
+COMMON:FTPIP=10.100.1.99
+COMMON:FTPUSER=tcmd
+COMMON:FTPPWD=tcmd001
+COMMON:FTPDIR=FACT
+
+#共通な送信用ディレクトリ
+#10.100.2.92  テスト機の設定
+#COMMON:OPTD=/share/TCMDshare/OSYSIF/SEND
+#COMMON:OPTT=/share/TCMDshare/OSYSIF/SENT
+
+#10.2.3.XX  併行稼働機の設定
+COMMON:OPTD=/share/TCMDshare/RUN01/OSYSIF/SEND
+COMMON:OPTT=/share/TCMDshare/RUN01/OSYSIF/SENT
+
+#------------------------------------------------------------------------------#
+#支払未確定ベンダー結果 設定者：藤木宏史  設定日：20180528
+#------------------------------------------------------------------------------#
+TMD_MKT_01:CMDNAME=支払未確定ベンダー一覧
+TMD_MKT_01:FILEDIR=TMACB0140
+TMD_MKT_01:FILENAME=UnfixedFactoringVendorInfo
+TMD_MKT_01:COMPRESS=0
+TMD_MKT_01:FTPIP=
+TMD_MKT_01:FTPUSER=
+TMD_MKT_01:FTPPWD=
+TMD_MKT_01:FTPDIR=FACT
+TMD_MKT_01:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT01/RCV/FTP/FACT
+TMD_MKT_01:SVNAME=sdhsumsmt01

@@ -1,0 +1,9 @@
+#///////////////////////////////////////////////////////////////////
+#
+# DISTRI_JIHA.HOURSK.ZAIKORIARU  用配信リスト
+# 1:番号 2.ディレクトリ 3:データ名 4:配信先JOBGROUP 5:配信データ先 
+# 6:配信処理END先 7:配信優先FLG 8:配信FLG
+# 注意:USP送信の場合　配信FLGの設定なし　SMARTの場合　配信FLGを「.END」に設定(SEMAPHOREファイルだけ)
+# 番号：semaphoreの転送はデータを転送した後にするため、番号を追加する
+#///////////////////////////////////////////////////////////////////
+0001 /SND/DATA ZAIKORIARU_HIBETU_TANPIN JIHAXM /JIHAXM/LV3/DM/ZAIKO/ZAIKORIARU_HIBETU_TANPIN /RCV/SEMAPHORE 1

@@ -1,0 +1,13 @@
+#//////////////////////////////////////////////////////////////////////////////////////
+#
+# DISTRI.DAYMS.SYOHINMASTER 用 同期リスト
+# 1:商品マスタ分類(HGRP:販売基準 TGRP:調達基準 HTEN:販売店 TTEN:調達店)
+# 2:親ディレクトリ(/(job)下) 3:同期ディレクトリ/ファイル 4:配信先JOBGROUP 5:配信時刻(未使用) 6:同期先マスタ名
+# ※  1:親ディレクトリは /(jobグループ)ディレクトリ下以降を指定
+#    2:同期ディレクトリ/ファイル は 1:親ディレクトリの下
+#
+#///////////////////////////////////////////////////////////////////////////////////////
+#TGRP LV3/SYOHINMASTER/PURCHSEGROUPPRODUCTS/VALID ${sday}.gz JIHAXM 2200 TGRP.gz
+#HGRP LV3/SYOHINMASTER/SALESGROUPPRODUCTS/VALID ${sday}.gz JIHAXM 2200 HGRP.gz
+#TTEN LV3/TENGRP${n}/SYOHINMASTER/BRANCHPURCHASEINFO/VALID ${sday}_${n}.gz JIHAXM 2200 TTEN_${n}.gz
+#HTEN LV3/TENGRP${n}/SYOHINMASTER/BRANCHSALESINFO/VALID ${sday}_${n}.gz JIHAXM 2200 HTEN_${n}.gz

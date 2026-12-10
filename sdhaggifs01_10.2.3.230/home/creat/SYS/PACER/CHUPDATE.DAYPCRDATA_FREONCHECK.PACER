@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAYDAYPACER.INIT.PACER TBL作成
+#  CHUPDATE.DAYDAYPACER.INIT.PACER YYYYMMDD
+#
+#
+# Written by Lin.Xue 20181224
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/PACER/TBL                         # 共通テーブルディレクトリ
+lv3d=/PACER/LV3
+lv2d=/PACER/LV2
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  # 異常送信
+   svip="10.2.4.87"
+   addr_from="pacererror@pacer.com"
+   subject="集計サーバー2に同期異常"
+   addr_to="pacererrorreceivers@pacer.com"
+
+cat <<FIN >${tmp}-mail
+お疲れ様です。PACER初期化データ同期異常。
+
+同期:${shld}/${shl}
+log:${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+ご確認お願いします。
+以上です。
+FIN
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hour}
+  smail -v ${svip} -f ${addr_from} -t ${addr_to} -s ${subject} ${tmp}-mail
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+yday=$(sdate ${sday}/-1)
+smonth=$(sdate -m ${yday})
+syear=${yday:0:4}  
+
+
+#########################################################
+#T_D_CHECKRESULT_HISTORY 点検結果履歴 
+#業務データ同期
+#1回/日　差分処理 年月別保存
+#########################################################
+mkdir -p ${lv3d}/FREONCHECK/T_D_CHECKRESULT_HISTORY
+zcat ${lv2d}/FREONCHECK/${sday}/T_D_CHECKRESULT_HISTORY_${sday}.gz        |
+#1:履歴ID 2:履歴番号 3:期間番号 4:店舗番号 5:場所番号 6:設備番号 7:設備状態 8:設備No 
+#9:エラーコード 10:備考 11:添付写真 12:取消フラグ 13:作成日時 14:作成者 15:編集日時 16:編集者                                                      
+fmtfixed -w20 -c1                                                         |  
+fmtfixed -w4 -c3,8                                                        >${tmp}-dbdata                                               
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -e ${lv3d}/FREONCHECK/T_D_CHECKRESULT_HISTORY/${smonth}.gz ] ; then
+   zcat ${lv3d}/FREONCHECK/T_D_CHECKRESULT_HISTORY/${smonth}.gz   |	
+   append -k1   ${tmp}-dbdata -                                |
+#1:履歴ID 2:履歴番号 3:期間番号 4:店舗番号 5:場所番号 6:設備番号 7:設備状態 8:設備No 
+#9:エラーコード 10:備考 11:添付写真 12:取消フラグ 13:作成日時 14:作成者 15:編集日時 16:編集者 
+   ssort -k1@15                                                |
+   lstrow -k1,16                                                  >${tmp}-outdata 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+   cat ${tmp}-outdata                                            |
+   gzip -cf                                                      >${lv3d}/FREONCHECK/T_D_CHECKRESULT_HISTORY/${smonth}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+else
+  cat ${tmp}-dbdata                                              |
+  gzip -cf                                                       >${lv3d}/FREONCHECK/T_D_CHECKRESULT_HISTORY/${smonth}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+rm -rf ${lv2d}/FREONCHECK/${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

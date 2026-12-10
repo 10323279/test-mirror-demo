@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.SMART_TABLE_JAN.JAN_DELETE.SMART >>> (SMART)業務サーバー対象確定
+#
+# Usage : CHUPDATE_CLOCKED.SMART_TABLE_JAN.JAN_DELETE.SMART
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 1 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=/home/creat/SYS/JANDELETE
+jobgrp=JANDELETE                          # ジョブグループ
+cloudshld=${HOME}/SYS/JANDELETE           #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+sday=$(date +%Y%m%d)                      #対象日
+yday=$(sdate ${sday}d/-1)                 # 処理日昨日
+yyday=$(sdate ${sday}d/-2)                # 処理日先先日
+ts=$(date +%Y%m%d%H%M%S)
+loopCnt=4                                 # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20                                # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+ERROR_SQLCONN_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           echo $1
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+HHmm=$1
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+sqlconn=/home/DB/SQLSVR_CONN
+mkdir -p ${tbld}/DISTRI_LIST
+
+rowNum=$(zcat ${outd}/todo.gz|rowc)
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ ${rowNum} -gt 0 ] ; then
+    ### 該当時間帯の送信対象分データ
+    ##POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+    cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                     |
+    awk '($1!~/^#/){print $0}'                                                 >${tmp}-postgre
+    ## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    DBserver=$(cat ${tmp}-postgre|selcol -c1)
+    DBport=$(cat ${tmp}-postgre|selcol -c2)
+    database=$(cat ${tmp}-postgre|selcol -c3)
+    DBusr=$(cat ${tmp}-postgre|selcol -c4)
+    DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+
+    cat ${tbld}/SQL_GET/postgre_henimos_get_smart_context                      |
+    PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -p ${DBport}  -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' '|
+    awk '$1~/^'${HHmm}'/{print $0}'                                            |
+    selrow -e '$7==0'                                                          >${tmp}-sqltable
+    #1.時間帯 2.集計区分 3.POD区分 4.smartアドレス 5.ファイル 6.削除表JAN列 7.del_flag
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#cat ${tmp}-sqltable
+    
+    if [ -s ${tmp}-sqltable ] ; then
+        cat ${tmp}-sqltable                                                    |
+        #1.時間帯 2.集計区分 3.POD区分 4.smartアドレス 5.ファイル 6.削除表JAN列 7.del_flag
+        kuniq -k2,3                                                            |
+        #1.集計区分
+        while read syukei pod; do
+            ##(todo.gz)削除対象10.2.3.230 >>>GCS 
+            shl=CHUPDATE_CLOCKED.SMART_TO_DO_DATA.TOGCS.SMART
+            ${shld}/${shl} "TODO" ${syukei} ${pod}
+            [ $? -ne 0 ] && ERROR_EXIT
+        : ; done
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        
+        #並行実行
+        shl=CHUPDATE_CLOCKED.SMART_TABLE_JAN_SPARALLEL.JAN_DELETE.SMART
+        cat ${tmp}-sqltable                                                    |
+        sed 's/${yday}/'${yday}'/g'                                            |
+        sed 's/${sday}/'${sday}'/g'                                            |
+        #1.時間帯 2.集計区分 3.POD区分 4.smartアドレス 5.ファイル 6.削除表JAN列 7.del_flag
+        sparallel -n10 ${shld}/${shl}:%1%2%3%4%5%6                             >${tmp}-hose-ret
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        [ $(awk '$7=="ERROR"' ${tmp}-hose-ret | rowc) -eq 0 ] || ERROR_EXIT
+    fi
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

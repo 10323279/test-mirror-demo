@@ -1,0 +1,18 @@
+select
+   ProductCD
+  ,PurchaseGroupCD
+  ,ProcessID
+  ,SupplierCD
+  ,OrderStartDate
+  ,OrderEndDate
+  ,MinOrderQty
+  ,MaxOrderQty
+  ,OrderUnit
+  ,OrderUnitQty
+  ,CostPrice
+  ,IsStopOrder
+  ,StoreHouseCD
+  ,ShippingType
+  ,ReturnType
+from
+  ProductsDB.dbo.PurchaseGroupProducts with (NOLOCK)

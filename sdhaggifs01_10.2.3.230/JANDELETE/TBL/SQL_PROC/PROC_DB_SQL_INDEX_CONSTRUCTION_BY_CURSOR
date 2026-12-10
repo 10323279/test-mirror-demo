@@ -1,0 +1,49 @@
+SET NOCOUNT ON;
+-- 変数の定義
+DECLARE @SchemaName sysname;
+DECLARE @TableName sysname;
+DECLARE @IndexName sysname;
+DECLARE @SQL nvarchar(max);
+-- 1. カーソルの定義
+DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
+SELECT 
+    s.name AS [Schema],
+    t.name AS [Table],
+    i.name AS [Index]
+FROM sys.dm_db_index_physical_stats(DB_ID(), NULL, NULL, NULL, 'LIMITED') ips
+JOIN sys.indexes i ON ips.object_id = i.object_id AND ips.index_id = i.index_id
+INNER JOIN sys.tables AS t ON t.[object_id] = ips.[object_id]
+INNER JOIN sys.schemas AS s ON t.[schema_id] = s.[schema_id]
+WHERE 
+    ips.avg_fragmentation_in_percent > 30           -- 断片化率 > 30%
+    AND ips.page_count > 1000                       -- ページ数 > 1000
+    AND ips.index_id > 0                            -- ヒープを除外
+    AND i.type_desc IN ('CLUSTERED', 'NONCLUSTERED')
+    and t.name in('Products')
+-- 2. カーソルを開く
+OPEN cur;
+
+FETCH NEXT FROM cur INTO @SchemaName, @TableName, @IndexName;
+
+-- 3. ループ処理
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    -- 動的 SQL の結合：ALTER INDEX ... REBUILD
+    SET @SQL = N'ALTER INDEX [' + @IndexName + N'] ON [' + @SchemaName + N'].[' + @TableName + N'] REBUILD;';
+    
+    -- メッセージ欄で進捗を確認しやすいよう出力
+    PRINT N'処理中: ' + @SchemaName + N'.' + @TableName + N' - ' + @IndexName;
+    PRINT N'実行する文: ' + @SQL;
+
+    -- 文を実行
+    EXEC sp_executesql @SQL;
+
+    FETCH NEXT FROM cur INTO @SchemaName, @TableName, @IndexName;
+END
+
+-- 4. クリーンアップ
+CLOSE cur;
+DEALLOCATE cur;
+
+PRINT N'インデックスの再構築が完了しました。';
+

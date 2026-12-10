@@ -1,0 +1,30 @@
+DELETE FROM SCHEMA.departments AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_departments  wdi
+                      WHERE bpi.departmentcd = wdi.departmentcd
+);
+
+INSERT INTO SCHEMA.departments
+SELECT
+      departmentcd
+      , departmentname
+      , departmentname_read
+      , departmentname_abbr
+      , linecd
+      , costcalctype
+      , isstockcontrolled
+      , attrgroupcd
+      , maxmarkuprate
+      , minmarkuprate
+      , innerqtyalerttype
+      , maxorderqty
+      , author
+      , maintainer
+      , registered
+      , modified
+
+FROM
+    rcv_coresaver.wrk_departments
+WHERE
+    delflag = 0 ;
