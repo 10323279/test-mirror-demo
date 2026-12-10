@@ -1,0 +1,113 @@
+#!/bin/bash -xv
+#
+# DATKOSIN.DAYSK.HACHU >> 発注LV2データの保管
+# Usage : DATKOSIN.DAYSK.HACHU <YYYYMMDD>
+#
+# Written by S.Yoshimura(usp-lab.com) /Date : 15 Jun. 2011
+# Alter by Yin.Xuemei   /Date: 20151109
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+smin=$1
+rdatd=/RCV/FTP/SKS
+rsemd=/RCV/FTP/SKS
+lv2d=/SYUKEI6/LV2
+stock=/RCV/STOCK/SKS
+
+sday=${smin:0:8}
+smind=${smin:8:4}
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+
+# 全件取得データリスト
+# 1:データ名 2:ディレクトリ
+cat << FIN | awk '$1!~/^#/{print $1,$2}' > $tmp-list
+MST_PROD_DIFPURCHASE MST 商品調達マスタ
+FIN
+
+touch $tmp-sem
+cat $tmp-list   |
+# 1:ファイル名 2:ディレクトリ名
+while read file dir ; do
+  
+  echo ${rsemd}/${file}*.END                       |
+  tov                                              |
+  awk '$1!="'${rsemd}'/'${file}'*.END"'            |
+  tee ${tmp}-fileList                              |
+  sed 's/\.END/\.CSV\.gz/g'                        >${tmp}-endDFile
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  
+  # 該当待処理ファイルデータがない場合、正常終了
+  [ -s ${tmp}-endDFile ] || { touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday} ; exit 0 ; }
+
+  # ディレクトリの整備
+  [ ! -e ${lv2d}/${dir}/${file}/${sday} ] && mkdir -p ${lv2d}/${dir}/${file}/${sday}
+
+  cat ${tmp}-endDFile                              |
+  ssort -k1                                        |
+  while read dfile; do
+    zcat ${dfile}                                  |
+    nkf -wxLu                                      | 
+    tail -n+2                                      |
+    csv_text                                      
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+  : ; done                                         |
+  gzip -cf                                         >${lv2d}/${dir}/${file}/${sday}/${smind}.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  cat ${tmp}-endDFile         |
+  while read filed ; do
+    [ -d ${stock}/${dir}/${sday} ] || mkdir -p ${stock}/${dir}/${sday}
+    file=$(echo ${filed}|sed 's/\.CSV\.gz//g')
+    mv ${file}* ${stock}/${dir}/${sday}
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  : ; done
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

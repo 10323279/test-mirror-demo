@@ -1,0 +1,144 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_URE_MONEY.CHECK.SHELL  >>>基幹金券データ抽出
+#
+# Usage: CHUPDATE_URE_MONEY.CHECK.SHELL <YYYYMMDD>
+#
+# Written by liujianfen /Date: 20170201
+# Alter by ShiPeng /Date: 20190115 デビットチャージ対応
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#初期設定
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -ne 1 ];then
+  sday=$(sdate today)
+else
+  sday=$1
+fi
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+tbld=/SYUKEI3/TBL
+lv3d=/SYUKEI3/LV3
+ftpsend=/SND/FTP/UREFTP
+rcvd=/RCV/DATA
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/KEIRIHIBI
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#処理開始
+:>${tmp}-debitdata
+:>${tmp}-debit
+
+kuniq -k1 ${tbld}/SND_OVER/${sday}.DAILY.DAY.H.LIST                            |
+#1:売上日 2:店舗CD 3:作成日時 4:転送日時
+#
+tov										|
+sdate 1d/-1                                                                    |
+while read lday yday;do
+  ls ${lv3d}/DAILY_DAY_H/${lday}                                               |
+  substr -c1.1.4                                                               |
+  hejoin -v -k1 <(echo 0007 0024 0142 0193 0204|tov)                           |
+  awk '{print "'${lday}'",$1}'                                    >${tmp}-daylist
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  ls ${lv3d}/DAILY_DAY_H/${yday}                                               |
+  substr -c1.1.4                                                               |
+  hejoin -v -k1 <(echo 0007 0024 0142 0193 0204|tov)                           |
+  awk '{print "'${yday}'",$1}'                                   >>${tmp}-daylist
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  :>${tmp}-debitdata
+  [ -e ${rcvd}/DEBIT_${lday} ] && cat ${rcvd}/DEBIT_${lday} >>${tmp}-debitdata
+  [ -e ${rcvd}/DEBIT_${yday} ] && cat ${rcvd}/DEBIT_${yday} >>${tmp}-debitdata
+  kuniq -k1,7 ${tmp}-debitdata							|
+  #1.店CD 2.レジNo 3.取引No 4.取引日付 5.時刻 6.営業日 7.金額
+  awk '$6=="'${lday}'"{print $1,$7}'						|
+  ssort -k1									|
+  sumup -k1 -c2									>${tmp}-debit
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  touchi "@ @" ${tmp}-debit
+
+  cat ${tmp}-daylist                                                           |
+  while read day ten ;do
+    zcat ${lv3d}/DAILY_DAY_H/${day}/${ten}.gz                                  |
+    #1:売上日 2:拠点CD 3:レジ番号 4:取引番号 5:営業日 6:財務計上日 7:売上日時 8:レジ担当CD
+    #9:取消区分 10:返品区分 11:取引区分 12:入金種別 13:入金金額 14:出金種別 15:出金金額
+    #16:支払金額01 17:支払金額02 18:支払金額03 19:支払金額04 20:支払金額05 21:支払金額06
+    #22:支払金額07 23:支払金額08 24:支払金額09 25:支払金額10 26:外税対象金額 27:外税金額
+    #28:内税対象金額 29:内税金額 30:非課税金額 31:顧客CD 32:今回発生ポイント 33:今回発生エコポイント
+    #34:単品ポイント 35:部門倍率ポイント 36:レジ通過客数 37:更新日時
+    #
+    selrow -e '$5=="'${lday}'"'                                                |
+    awk '{print $2,"基幹",$16,$18,$22,$19,$20,$17,$21+$23+$24+$25}'             |
+    #1:拠点CD 2:区分 3:現金 4:売掛金 5:ビール券 6:商品券 7:金券 8:クレジット 9:現金調整
+    #
+    sort -k1,2                                                                 |
+    sumup -k1,2 -c3,9
+  :;done                                                                       |
+  sort -k1,2                                                                     |
+  sumup -k1,2 -c3,9                                                              |
+  #1:拠点CD 2:区分 3:現金 4:売掛金 5:ビール券 6:商品券 7:金券 8:クレジット 9:現金調整
+  hrjoin -k1 -i0 ${tmp}-debit -							|
+  #1:拠点CD 2:デビット金額 3.区分 4:現金 5:売掛金 6:ビール券 7:商品券 8:金券 9:クレジット 10:現金調整
+  awk '{print $1,$3,$4,$5,$6,$7,$8,$9+$2,$10}'					|
+  #
+  hrjoin -k1 ${tbld}/BRANCH -                                                    |
+  #1:拠点CD 2:拠点名 3:TEC 4:区分 5:現金 6:売掛金 7:ビール券 8:商品券 9:金券 10:クレジット
+  #11:現金調整
+  #
+  delcol -c3                                                           >${tmp}-ure
+  #1:拠点CD 2:拠点名 3:区分 4:現金 5:売掛金 6:ビール券 7:商品券 8:金券 9:クレジット
+  #10:現金調整
+  #
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  datacnt=$(($(rowc ${tmp}-ure)+1))
+  echo FILLDATA 1 A2 ${tmp}-ure         > $tmp-script
+  echo COPYSTYLE 1 A2 A3:A${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 B2 B3:B${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 C2 C3:C${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 D2 D3:D${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 E2 E3:E${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 F2 F3:F${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 G2 G3:G${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 H2 H3:H${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 I2 I3:I${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 J2 J3:J${datacnt}    >> $tmp-script
+  echo COPYSTYLE 1 K2 K3:K${datacnt}    >> $tmp-script
+
+  mkExcel -t${tbld}/sale_format.xlsx -o${ftpsend}/${lday}.xlsx -S$tmp-script
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  rclone copy -v ${ftpsend}/${lday}.xlsx gs:${gcsd}/
+  [ $? -eq 0 ] || ERROR_EXIT
+  rm -f ${ftpsend}/${lday}.xlsx
+:;done 
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-*
+exit 0
+

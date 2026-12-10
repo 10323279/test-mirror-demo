@@ -1,0 +1,76 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_HAIKI_TANPIN.DAYSK.ALLSIRE >>> 日別店別単品別廃棄データ 作成
+#   入力パラメータYYYYMMDDの日単位で、L3廃棄明細 から
+#  
+# Usage : CHUPDATE_HAIKI_TANPIN.DAYSK.ALLSIRE YYYYMMDD
+#
+# Written by Chen.Changjie /Date: 27 Jul. 2011
+# Alter by Qin.Qingwei /Date: 02 Nov. 2015
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+upday=$(date +%Y%m%d)
+shld=${HOME}/SYS
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+shelld=LOGIC.CHUPDATE_HAIKI_TANPIN.DAYSK.ALLSIRE
+
+#フォルダ確認＆作成
+[ ! -d ${lv3d}/HAIKI/TANPIN_HAIKI ] && mkdir -p ${lv3d}/HAIKI/TANPIN_HAIKI
+
+#処理する伝票区分
+cat << EOF > ${tmp}-haiki
+0019
+EOF
+
+if [ -e ${lv3d}/HAIKI/TANPIN_HAIKI_DAYLIST/${sday}.gz ] ; then
+  #並行
+  zcat ${lv3d}/HAIKI/TANPIN_HAIKI_DAYLIST/${sday}.gz             |
+  awk '{print "'${sday}'",$1,"'${tmp}'-haiki"}'                  |
+  sparallel -n5 ${shld}/${shelld}:%1%2%3                       >$tmp-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$4=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

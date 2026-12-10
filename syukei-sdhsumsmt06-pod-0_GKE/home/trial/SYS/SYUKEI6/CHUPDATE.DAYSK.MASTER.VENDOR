@@ -1,0 +1,178 @@
+#!/bin/bash -xv
+#
+# PJ    : 生鮮新商談 UI改善とマスタ更新
+# SHELL : CHUPDATE.DAYSK.MASTER.VENDOR >>> LV3_ベンダーマスタ作成
+# Usage : CHUPDATE.DAYSK.MASTER.VENDOR
+#
+# Create by : You.Yuanbao / Date : 2018-05-10
+# Comment   : 生鮮マスタ作成_取引マスタ
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2/MST
+lv3d=/SYUKEI6/LV3/SEISEN
+file=MST_VENDOR_SEISEN
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1) 
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+### フォルダ確保
+[ ! -e ${lv3d}/VENDOR/SABUN ] && mkdir -p ${lv3d}/VENDOR/SABUN
+[ ! -e ${lv3d}/VENDOR/VALID ] && mkdir -p ${lv3d}/VENDOR/VALID
+[ ! -e ${lv3d}/VENDOR/RIREKI ] && mkdir -p ${lv3d}/VENDOR/RIREKI
+
+### 全件作成
+zcat ${lv2d}/${file}/${sday}/${smind}.gz                                        |
+# 1.有効開始日 2.有効終了日 3.取引先ID 4.取引先コード 5.取引先名称 6.取引先名称カナ
+# 7.取引先略称 8.取引先区分 9.取引状態区分 10.GLN 11.削除フラグ 12.住所区分 13.連番
+# 14.国コード 15.都道府県コード 16.郵便番号 17.住所1(市町村) 18.住所2(番地) 19.住所3(建物等)
+# 20.カナ住所1(市町村) 21.カナ住所2(番地) 22.カナ住所3(建物等) 23.電話番号 24.FAX番号
+# 25.メールアドレス 26.担当者氏名 27.担当者部署名 28.担当者役職 29.税区分 30.支払先コード
+# 31.本社コード 32.発注送信先コード 33.WEBシステム使用区分 34.預託在庫EDI区分 35.請求EDI区分
+# 36.支払EDI区分 37.受領EDI区分 38.返品EDI区分 39.振替EDI区分 40.リベートEDI区分 41.備考
+# 42.EDI区分 43.ファイル名連番 44.ファイル名 45.オンライン対象区分 46.EOSファイル区分 47.発注方法区分
+# 48.納品形式区分 49.伝票種別区分 50.納品予定受取区分 51.ASN取込稼働区分 52.ASNチェック送信区分
+# 53.EDI開始日 54.チェック開始日 55.EDI一括確定フラグ 56.FC店舗EDI一括確定OFFフラグ 57.複数便対応フラグ
+# 58.支払区分 59.買掛締コード１ 60.買掛締コード２ 61.銀行支店ID 62.預金科目区分 63.口座番号
+# 64.口座名義 65.口座名義(カナ) 66.支払方法区分 67.休業日支払期日前後区分 68.支払案内書区分
+# 69.支払保留区分 70.手数料負担フラグ 71.物流費締タイミング区分 72.取引会社コード 73.トライアル組織コード
+# 74.登録日 75.登録時分秒 76.登録者コード 77.登録機能コード 78.登録操作コード 79.更新日 80.更新時分秒
+# 81.更新者コード 82.更新機能コード 83.更新操作コード 84.ASN_EDI区分 85.出荷WEB利用フラグ 86.受領WEB利用フラグ
+# 87.返品WEB利用フラグ 88.請求WEB利用フラグ 89.支払WEB利用フラグ 90.リベートWEB利用フラグ 91.預託WEB利用フラグ
+# 92.計算対象区分 93.市場EOS対象フラグ 94.外部委託対象フラグ 95.請求レスフラグ 96.発注WEB利用フラグ
+# 97.伝票番号付番区分 98.包材取扱いフラグ 99.物流費_燃料代料率 100.荷主コード 101.1:法人コード
+# 102.2:電子記録債権利用者番号 103.JFT制御ファイル区分 104.チェックデジット設定 105.ASN取込用送信先1
+# 106.ASN取込用送信先2 107.ASN取込用送信先3 108.ASN取込用送信先4 109.ASN取込用送信先5
+# 110.ASN取込用送信先6 111.ASN取込用送信先7 112.ASN取込用送信先8 113.ASN取込用送信先9
+# 114.ASN取込用送信先10 115.LMSにASN送信制御（1:送信） 116.お任せ返品送信先1 117.お任せ返品送信先2
+# 118.お任せ返品送信先3 119.お任せ返品送信先4 120.お任せ返品送信先5 121.お任せ返品送信先6
+# 122.お任せ返品送信先7 123.お任せ返品送信先8 124.お任せ返品送信先9 125.お任せ返品送信先10
+selrow -e '$8==1'                                                               |
+awk '{print $4,$5,$6,$11,$76,$81,\
+            length($75)<5?$74"00"$75:length($75)<6?$74"0"$75:$74$75,\
+            length($80)<5?$79"00"$80:length($80)<6?$79"0"$80:$79$80,$11}'       |
+# 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+# 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+#substr -c2.1.32 -c3.1.32                                                        |
+ssort -k1                                                                       |
+uniq                                                                            |
+tee ${tmp}-tvalid                                                               |
+gzip -cf                                                                        > ${lv3d}/VENDOR/VALID/${sday}.gz
+# 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+# 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 全件データが空きの場合、差分に削除データ作成の件防止対応
+if [ $(zcat ${lv3d}/VENDOR/VALID/${sday}.gz | rowc) -eq 0 ]; then
+    # 差分
+    touchg ${lv3d}/VENDOR/SABUN/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+    # 履歴
+    touchg ${lv3d}/VENDOR/RIREKI/${yday}.gz
+    cp ${lv3d}/VENDOR/RIREKI/${yday}.gz ${lv3d}/VENDOR/RIREKI/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+
+else 
+    ### 差分作成(昨日分の全件データと比べって差分データ作成)
+    touchg ${lv3d}/VENDOR/VALID/${yday}.gz
+    zcat ${lv3d}/VENDOR/VALID/${yday}.gz                                        > ${tmp}-yvalid
+    # 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+    # 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    ## １.新規と更新分作成
+    diff ${tmp}-yvalid ${tmp}-tvalid                                            |
+    selrow -e '$1==">"'                                                         |
+    delcol -c1                                                                  > ${tmp}-tsabun_update
+
+    ## ２.昨日あり、当日無し分削除対象として作成して
+    ## １.新規と更新分と合わせて差分データ作成
+    ejoin -v -k1 ${tmp}-tvalid ${tmp}-yvalid                                    |
+    # 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+    # 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+    awk '{print $1,$2,$3,"1",$5,$6,$7,$8,"1"}'                                  |
+    cat ${tmp}-tsabun_update -                                                  |
+    ssort -k1                                                                   |
+    uniq                                                                        |
+    tee ${tmp}-tsabun                                                           |
+    gzip -cf                                                                    > ${lv3d}/VENDOR/SABUN/${sday}.gz
+    # 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+    # 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    ### 履歴作成
+    if [ ! -e ${lv3d}/VENDOR/RIREKI/${sday}.gz ]; then
+        # 当日履歴無し場合、履歴＝昨日履歴 + 当日差分
+        touchg ${lv3d}/VENDOR/RIREKI/${yday}.gz
+        zcat ${lv3d}/VENDOR/RIREKI/${yday}.gz                                   |
+        cat - ${tmp}-tsabun                                                     |
+        gzip -cf                                                                > ${lv3d}/VENDOR/RIREKI/${sday}.gz
+        # 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+        # 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    else
+        zcat ${lv3d}/VENDOR/RIREKI/${sday}.gz                                   |
+        cat - ${tmp}-tsabun                                                     >${tmp}-vendor_rereki
+        # 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+        # 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+	cat ${tmp}-vendor_rereki                                                |
+        gzip -cf                                                                > ${lv3d}/VENDOR/RIREKI/${sday}.gz
+        # 1.ベンダーCD 2.ベンダー名 3.ベンダーカナ 4.論理削除フラグ 5.登録者コード
+        # 6.更新者コード 7.登録日時 8.更新日時 9.削除フラグ
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

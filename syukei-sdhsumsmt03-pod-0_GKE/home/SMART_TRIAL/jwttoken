@@ -1,0 +1,96 @@
+#!/bin/bash
+#
+# jwttoken >>> JWTよりToken作成
+#
+# Written by TRE.star Date: 13 Oct.2021
+#
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+### 説明Func
+PRINT_HELP_AND_EXIT(){
+    echo -e "Usage : jwttoken [OPTIONS] <-u userID> <-t timeout>"
+    echo -e "    eg: jwttoken -u 9527 -t 60"
+    echo -e " "
+    echo -e "用途 : JWT作成"
+    echo -e " "
+    echo -e "Options : "
+    echo -e "    -u  ユーザーID"
+    echo -e "    -t  タイムアウト(単位：分)"
+    echo -e " "
+    echo -e "Version : v1.0"
+    echo -e "環境依頼 : /secrets/.jwt-credientials.jsonが必要"
+    exit 1
+}
+
+### エラーFunc
+PRINT_RESPONSE(){
+    echo "Content-type:text/html;charset=UTF-8"
+    echo "Status:412"
+    echo ""
+}
+
+### パラメータ処理
+while getopts "u:t:-help" opt; do
+    case "$opt" in
+    u) userID=${OPTARG} ;;
+    t) timeout=${OPTARG} ;;
+    -help) PRINT_HELP_AND_EXIT ;;
+    esac
+done
+
+### パラメータチェック
+if [ -z "${userID}" ] ; then
+    PRINT_HELP_AND_EXIT
+fi
+
+if [ -z "${timeout}" ] ; then
+    timecd=6000
+elif [ ${timeout} -gt 0 ] 2>/dev/null ; then
+    timecd=${timeout}
+else
+    PRINT_RESPONSE
+    echo "タイムアウトは数字を入力してください"
+    exit 1
+fi
+
+iat_date=$(date "+%Y-%m-%d %H:%M:%S")				# jwt的签发时间
+exp_date=$(date "+%Y-%m-%d %H:%M:%S" -d'+'"${timecd}"' minute')	# jwt的过期时间
+iat=$(date -d"${iat_date}" +%s)					# jwt的签发时间戳
+exp=$(date -d"${exp_date}" +%s)					# jwt的过期时间戳
+jti=${iat}			# jwt的唯一身份标识，主要用来作为一次性token,从而回避重放攻击
+iss="Spacegourd.JWT"		# jwt签发者
+sub="oauth"			# jwt所面向的用户
+nbf=${iat}			# 定义在什么时间之前，该jwt都是不可用的
+
+### secret
+if [ -e /secrets/.jwt-credientials.json ] ; then
+    secret=$(jq -r ".jwt_secret" /secrets/.jwt-credientials.json)
+else
+    PRINT_RESPONSE
+    echo "/secrets/.jwt-credientials.jsonはありません"
+    exit 1
+fi
+#////////////////////////////////////////////////////////////////
+# 処理部
+#///////////////////////////////////////////////////////////////
+### 1 Base64 Encode of Header
+jwt_header=$(echo -n '{"alg":"HS256","typ":"JWT"}' |openssl base64 -e -A |\
+        sed s/\+/-/g |sed 's/\//_/g' |sed -E s/=+$//)
+
+### 2 Base64 Encode of Payload
+payload={'"jti"':'"'${jti}'"','"iss"':'"'${iss}'"','"sub"':'"'${sub}'"','"aud"':'"'${userID}'"','"iat"':${iat},'"exp"':${exp},'"nbf"':${iat}}
+
+jwt_payload=$(echo -n ${payload} |openssl base64 -e -A |sed s/\+/-/g |sed 's/\//_/g' |sed -E s/=+$//)
+
+### 3 Base64 URL Encode the HMAC SHA256 Digest (Output in Binary)
+jwt_signature=$(echo -n ${jwt_header}.${jwt_payload} |openssl dgst -sha256 -hmac ${secret} -binary |\
+        openssl base64 -e -A |sed s/\+/-/g |sed 's/\//_/g' |sed -E s/=+$//)
+
+echo ${jwt_header}.${jwt_payload}.${jwt_signature}
+
+#////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////
+exit 0

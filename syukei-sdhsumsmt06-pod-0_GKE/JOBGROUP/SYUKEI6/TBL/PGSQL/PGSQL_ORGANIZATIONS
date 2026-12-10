@@ -1,0 +1,22 @@
+DELETE FROM SCHEMA.organizations AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_organizations  wdi
+                      WHERE bpi.organizationcd = wdi.organizationcd
+);
+
+INSERT INTO SCHEMA.organizations
+SELECT 
+      organizationcd
+      ,organizationname
+      ,organizationname_read
+      ,organizationname_abbr
+      ,author
+      ,maintainer
+      ,registered
+      ,modified
+  
+FROM
+    rcv_coresaver.wrk_organizations
+WHERE
+    delflag = 0 ;

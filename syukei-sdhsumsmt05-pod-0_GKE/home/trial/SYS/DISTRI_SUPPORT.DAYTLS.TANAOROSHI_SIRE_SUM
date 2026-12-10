@@ -1,0 +1,261 @@
+#!/bin/bash -xv
+# DISTRI_SUPPORT.DAYTLS.TANAOROSHI_SIRE_SUM >>棚卸速報作成用、センター別仕入集計
+# Usage : DISTRI_SUPPORT.DAYTLS.TANAOROSHI_SIRE_SUM <YYYYMMDD>
+# sday: 処理日付
+#
+# Written by zhang yunfeng / Date: 2021.11.23
+# Alter by : Zhang.Yunfeng Date:20211229 集計Serverｸﾗｳﾄﾞ化
+# Alter by Wang.Jing   /Date: 20260702 ベンダーCD9桁対応
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+#sqld=/home/DB
+#server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c2)
+#user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c3)
+#pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c4)
+#db=dbLogisticsSupport
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+lv3d=/SYUKEI5/LV3                                    # LV3ディレクトリ
+sired=${lv3d}/SIRE/ALLSIRE_MEISAI_ZAIMU              # 仕入ディレクトリ
+gcsd=$(selcol -c1 /SYUKEI5/TBL/GCS_PATH)                  # GCSディレクトリ
+rcvd=/RCV/GCS                                        # RCVディレクトリ
+shlkey=DISTRI_SUPPORT.DAYTLS.TOCLOUD_TANAOROSHI_PLAN
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+# 当月
+smonth=${sday:0:6}
+
+# 計算月
+if [ ${sday:6:2} -le "05" ] ; then
+  acct_month=$(sdate  ${smonth}m/-1)
+else
+  acct_month=${smonth}
+fi;
+ymonth=$(sdate  ${acct_month}m/-1)
+acct_day=${acct_month}01 #計算月の計上日
+yacct_day=${ymonth}01    #計算月前月の計上日
+#tbl_in=TB_TANAOROSHI_PURCHASE_${acct_month}
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)*${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#/////////////////////////////////////////////////////////////////////////
+
+#ファイル存在の判断
+#仕入財務明細
+[ ! -e ${sired}/${acct_day}.gz ] && ERROR_EXIT "${acct_day}仕入実績ファイル不存在"
+[ ! -e ${sired}/${yacct_day}.gz ] && ERROR_EXIT "${yacct_day}仕入実績ファイル不存在"
+
+#テーブルデータの削除
+#cat <<FIN >${tmp}-sqlscript
+#truncate table dbo.${tbl_in}
+#FIN
+
+#棚卸スケジュール
+#cat <<FIN >${tmp}-sqldata
+#SELECT RIGHT('0000'+CAST(T1.CENTERCD AS varchar(10)),4) AS CENTERCD
+#    ,CONVERT(VARCHAR(8),T1.PLAN_DATE,112) AS PLAN_DATE
+#    ,CONVERT(VARCHAR(8),ISNULL(T2.PLAN_DATE,CAST(DATEADD(d,-1,'${acct_day}') AS DATE)),112) AS PRE_PLAN_DATE
+#FROM dbo.TB_MST_Tanaoroshi_Plan T1
+#LEFT JOIN dbo.TB_MST_Tanaoroshi_Plan T2
+#ON T1.CENTERCD=T2.CENTERCD
+#AND T2.YEARMONTH=${ymonth}
+#WHERE T1.YEARMONTH=${acct_month}
+#AND CONVERT(VARCHAR(8),T1.PLAN_DATE,112)<=${sday}
+#ORDER BY RIGHT('0000'+CAST(T1.CENTERCD AS varchar(10)),4)
+#FIN
+
+#:>${tmp}-dbdata
+#jd2s.jar -s${server}:${db}:${user}:${pawd} -q ${tmp}-sqldata >${tmp}-dbdata 2>${tmp}-error2
+#1:センターCD 2:棚卸日 3:前回棚卸日
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "棚卸スケジュール同期"
+
+#smart-cloud rclone rcv
+rclone copy -v gs:${gcsd}/DBRCV/TLS_SUPPORT/ ${rcvd}
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+datafile=$(ls -t ${rcvd}/*${shlkey}*-dbdata|head -1|sed 's\/\ \g'|selcol -cNF)
+#1:センターCD 2:棚卸日 3:前回棚卸日
+[ -z ${datafile} ] && ERROR_EXIT "対象データがありません"
+
+#1:伝票区分 2:区分
+cat <<FIN >${tmp}-slip
+0010 1
+0011 1
+0012 1
+0019 5
+0020 4
+0030 3
+0031 2
+0050 3
+FIN
+
+echo ${acct_month} 0 0 1 0 >${tmp}-add0
+echo ${acct_month} 0 0 2 0 >>${tmp}-add0
+echo ${acct_month} 0 0 3 0 >>${tmp}-add0
+echo ${acct_month} 0 0 4 0 >>${tmp}-add0
+echo ${acct_month} 0 0 5 0 >>${tmp}-add0
+
+#rowcount=$(cat ${tmp}-sqldata|rowc)
+rowcount=$(cat ${rcvd}/${datafile}|rowc)
+if [ ${rowcount} -gt 0 ] ;then
+
+  #振替出庫データ
+  zcat ${sired}/${acct_day}.gz ${sired}/${yacct_day}.gz                  |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+  # 9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日 16:入力日
+  # 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分 23:確定日付 24:予備日付
+  # 25:予備日付 26:予備FLG 27:買掛確定FLG 28:財務更新FLG 29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分
+  # 33:検品場所 34:物流タイプ 35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO
+  # 41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日
+  # 49:フィー日々計算FLG 50.伝票ID 51.履歴先頭伝票ID
+  awk '$12==30{print $1,$2,$3,$4}'                                       |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD
+  #hijoin -k3 ${tmp}-dbdata                                               |
+  hijoin -k3 ${rcvd}/${datafile}                                         |
+  # 1:伝票NO 2:納品日 3:店CD 4:棚卸日 5:前回棚卸日 6:ベンダーCD
+  #hejoin -k6 <(fmtfixed -w8 -c1 ${tmp}-dbdata)                           |
+  hejoin -k6 <(fmtfixed -w9 -c1 ${rcvd}/${datafile})                     |
+  # 1:伝票NO 2:納品日 3:店CD 4:棚卸日 5:前回棚卸日 6:ベンダーCD
+  awk '{print $1,$6,$2}'                                                 |
+  # 1:伝票NO 2:入庫センター 3:納品日
+  fmtfloat -c2                                                           |
+  fmtfixed -w4 -c2                                                       |
+  kuniq -k1,3                                                            >${tmp}-outdata
+  # 1:伝票NO 2:入庫センター 3:納品日
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  zcat ${sired}/${acct_day}.gz ${sired}/${yacct_day}.gz                  |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日 
+  # 9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日 16:入力日 
+  # 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分 23:確定日付 24:予備日付  
+  # 25:予備日付 26:予備FLG 27:買掛確定FLG 28:財務更新FLG 29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分 
+  # 33:検品場所 34:物流タイプ 35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO 
+  # 41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日  
+  # 49:フィー日々計算FLG 50.伝票ID 51.履歴先頭伝票ID
+  selcol -c1 -c3 -c2 -c12 -c41 -c43 -c5                                  |
+  #1:伝票NO 2:店CD 3:納品日 4:伝票区分 5:JAN 6:納品数 7:行NO
+  #hijoin -k2 ${tmp}-dbdata                                               >${tmp}-allsire
+  hijoin -k2 ${rcvd}/${datafile}                                         >${tmp}-allsire
+  #1:伝票NO 2:センターCD 3:棚卸日 4:前回棚卸日 5:納品日 6:伝票区分 7:JAN 8:納品数 9:行NO
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #経費振替伝票は奇数行（出庫だけ）取得
+  awk '($6==50){print $1,$2,$3,$4,$5,$6,$7,$8,$9%2}' ${tmp}-allsire      |
+  #1:伝票NO 2:センターCD 3:棚卸日 4:前回棚卸日 5:納品日 6:伝票区分 7:JAN 8:納品数 9:行NO奇偶ｆｌｇ
+  awk '($9==1){print $1,$2,$3,$4,$5,$6,$7,$8}'                           >${tmp}-50sire
+  #1:伝票NO 2:センターCD 3:棚卸日 4:前回棚卸日 5:納品日 6:伝票区分 7:JAN 8:納品数 
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT                                
+
+  #経費以外と統合して処理
+  awk '$6!=50' ${tmp}-allsire                                            |
+  #1:伝票NO 2:センターCD 3:棚卸日 4:前回棚卸日 5:納品日 6:伝票区分 7:JAN 8:納品数 9:行NO
+  delcol -c9                                                             |
+  #1:伝票NO 2:センターCD 3:棚卸日 4:前回棚卸日 5:納品日 6:伝票区分 7:JAN 8:納品数 
+  cat - ${tmp}-50sire                                                    |
+  #1:伝票NO 2:センターCD 3:棚卸日 4:前回棚卸日 5:納品日 6:伝票区分 7:JAN 8:納品数 
+  hrjoin_default -k1,2 -i_ -M3 ${tmp}-outdata                            |
+  #1:伝票NO 2:センターCD 3:納品日(出庫) 4:棚卸日 5:前回棚卸日 6:納品日 7:伝票区分 8:JAN 9:納品数
+  awk '{print $7==31&&$3!="_"?$3:$6,$2,$4,$5,$7,$8,$9}'                  |
+  #1:納品日 2:センターCD 3:棚卸日 4:前回棚卸日 5:伝票区分 6:JAN 7:納品数
+  hijoin -k5 ${tmp}-slip                                                 |
+  #1:納品日 2:センターCD 3:棚卸日 4:前回棚卸日 5:伝票区分 6:区分7:JAN 8:納品数
+  awk '($1>$4 && $1<=$3){print '${acct_month}',$2,$7,$6,$8}'             |
+  #1:棚卸月 2:センターCD 3:JAN 4:区分 5:納品数
+  cat - ${tmp}-add0                                                      |
+  #1:棚卸月 2:センターCD 3:JAN 4:区分 5:納品数
+  ssort -k1,4                                                            |
+  #1:棚卸月 2:センターCD 3:JAN 4:区分 5:納品数
+  sumup -k1,4 -c5                                                        |
+  #1:棚卸月 2:センターCD 3:JAN 4:区分 5:納品数
+  pivot -a -k1,3                                                         |
+  #1:棚卸月 2:センターCD 3:JAN 4:仕入数 5:振替入庫数 6:振替出庫数 7:返品数 8:廃棄数
+  tail -n +2                                                             |
+  #1:棚卸月 2:センターCD 3:JAN 4:仕入数 5:振替入庫数 6:振替出庫数 7:返品数 8:廃棄数
+  #fmtfloat -c2,8                                                         >${tmp}-result
+  awk '$2!=0'                                                            |
+  #1:棚卸月 2:センターCD 3:JAN 4:仕入数 5:振替入庫数 6:振替出庫数 7:返品数 8:廃棄数
+  fmtfloat -c2,8                                                         >${tmp}-data
+  #1:棚卸月 2:センターCD 3:JAN 4:仕入数 5:振替入庫数 6:振替出庫数 7:返品数 8:廃棄数
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+  #一時テーブルデータ消す
+  #[ $? -eq 0 ] || ERROR_EXIT "対象テーブルデータの削除"
+
+  #dbset -C TLS_SUPPORT -d ${db} -t ${tbl_in} ${tmp}-result
+  #データ挿入
+  #[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入"
+
+  echo "TB_TANAOROSHI_PURCHASE_"${acct_month}  >${tmp}-tbl_in
+  #変動テーブル
+
+  #smart-cloud rclone
+  rclone copy -v $tmp-tbl_in gs:${gcsd}/DBSEND/TLS_SUPPORT/
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  #smart-cloud rclone
+  rclone copy -v $tmp-data gs:${gcsd}/DBSEND/TLS_SUPPORT/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi;
+
+mkdir -p /RCV/STOCK/GCS/${sday}
+mv ${rcvd}/${datafile} /RCV/STOCK/GCS/${sday}
+#転送後、STOCKへ移動
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone delete -v gs:${gcsd}/DBRCV/TLS_SUPPORT/${datafile}
+#gsの削除ファイル
+[ $? -eq 0 ] || ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

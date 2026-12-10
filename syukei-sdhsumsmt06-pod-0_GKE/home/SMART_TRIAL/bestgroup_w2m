@@ -1,0 +1,36 @@
+#!/bin/bash 
+#
+# bestgroup_w2m : 週CDから月コードを計算する
+#
+# Usage :    bestgroup <年週>
+#
+# Author: Frank Jiao Date: 26 Oct. 2018
+
+#引数判断
+#引数判断
+if [ $# -ne 1 ]; then
+	echo "Usage: bestgroup_w2m <年週>" >&2
+	echo "     指定週の月(ファイル)を換算する" >&2
+	exit 1
+fi
+
+week=$1
+if [ -z $week ]; then 
+	echo "Usage: bestgroup_w2m <年週>" >&2
+	echo "     指定週の月(ファイル)を換算する" >&2
+	exit 1
+fi
+
+
+sdate -d ${week}w		|
+selcol -c1 -cNF			|
+#1.最小日 2.最大日
+sdate -m 1			|
+sdate -m 3			|
+#1.最小日 2.最小日(月) 3.最大日 4.最大日(月)
+#最大日の月コードに合わせる
+selcol -cNF	
+
+exit 0
+
+

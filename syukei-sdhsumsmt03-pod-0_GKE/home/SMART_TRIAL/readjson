@@ -1,0 +1,90 @@
+#!/usr/bin/python26
+# -*- coding: utf-8 -*-
+
+# Written by frank.jiao
+# Usage readjson [FILE]
+
+import json
+import sys, re, getopt
+
+import signal
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+def on_signal(num, frame):
+    print
+    sys.exit(1)
+    pass
+signal.signal(signal.SIGINT, on_signal)
+signal.signal(signal.SIGTERM, on_signal)
+
+#全体関数
+def show_help_and_exit():
+	print >>sys.stderr, 'Usage:  readjson [-n <name>/<name>/...]  [FILE]'
+	print >>sys.stderr, u'例1: {"n1":[], "n2":[] }'
+	print >>sys.stderr, u'\t readjson -n n1'
+	print >>sys.stderr, u'例2: {"n1":{"n2": []} }'
+	print >>sys.stderr, u'\t readjson -n n1/n2'
+	sys.exit(1)
+
+#全体変数
+__file    = None
+__tags    = None
+
+#オプションチェック
+try:
+	opts, args = getopt.getopt(sys.argv[1:], 'n:')
+	#オプションチェック
+	for x, y in opts:
+		if x == '-n':
+			__tags = y
+except getopt.GetoptError:
+	show_help_and_exit()
+
+#引数チェック
+try:
+	if args:
+		__file = open(args[0]);
+	else:
+		__file = sys.stdin
+except IOError, (errno, strerror):
+	print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, args[0])
+	sys.exit(1)
+
+#json
+try:
+	jdata = json.load(__file)
+except Exception as e:
+	print >>sys.stderr, "JSON parse error(%s)" % e
+        sys.exit(1)
+
+#print type(jdata) == dict
+#print type(jdata) == list
+#stack for name
+name_stack = __tags.split('/') if __tags else []
+
+def iscomplex(o):
+    return type(o) == list or type(o) == dict
+
+def parse(obj):
+    if type(obj) == list: 
+	if len(name_stack) > 0:
+	    print >>sys.stderr, u"can't read json data by name: %s from []" % name_stack.pop(0)
+	    sys.exit(1)
+	for x in obj:
+	    parse(x)
+    elif type(obj) == dict:
+	if len(name_stack) > 0:
+	    parse(obj[name_stack.pop(0)])
+	else:
+	    for k in obj:
+		print "%s %s" % (k, json.dumps(obj[k]) if iscomplex(obj[k]) else obj[k])
+    else:
+	print obj
+
+parse(jdata)
+
+sys.exit(0)
+
+
+
+	

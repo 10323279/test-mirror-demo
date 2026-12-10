@@ -1,0 +1,2 @@
+#1.key       2.マスタ名   3.DBタイプ(PG/MS)  4.IP         5.FORT 6.データベース名 7.ユーザー8.パスワード 9.SQL分
+#PRODREALLIST PRODREALLIST PG                 10.2.2.141 5432   pricealterdb     postgres  __REDACTED__           SQ_PG_PRODREALLIST 

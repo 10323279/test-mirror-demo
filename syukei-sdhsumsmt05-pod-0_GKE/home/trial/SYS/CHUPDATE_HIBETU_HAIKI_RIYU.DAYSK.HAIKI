@@ -1,0 +1,121 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_HIBETU_HAIKI_RIYU.DAYSK.HAIKI >>>日別廃棄理由データ 作成
+#   入力パラメータYYYYMMDDの日単位で、L2の実績データ から
+#   L3のデータを作成する(全件)
+#
+# Usage : CHUPDATE_HIBETU_HAIKI_RIYU.DAYSK.HAIKI YYYYMMDD
+#
+# Written by Yang.Xuhui /Date: 19 JAN. 2011
+# Alter by Qin.Qingwei /Date: 01 NOv. 2015
+# Alter by Jiang.Lan   /Date: 20260905 ベンダーCD9桁対応
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tmpd=/SYUKEI5/TMP
+smin=$(date +%Y%m%d%H%M%S)
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部：日別廃棄理由
+#/////////////////////////////////////////////////////////////////////////
+cat << FIN | awk '$1!~/^#/{print $1}' > ${tmp}-list
+0019 廃棄区分
+FIN
+
+mkdir -p ${lv3d}/HAIKI/HIBETU_HAIKI_RIYU
+mkdir -p ${lv3d}/HAIKI/HIBETU_HAIKI_RIYU_DAYLIST
+
+cat ${tmpd}/TMP/HAIKI/${sday}/*                          |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.新売単価 51.伝票ID
+hejoin -k12 ${tmp}-list                                  |
+awk '{print $41,$3,$2,'"${sday}"',$1,$5,$4,$10,\
+     $12,8,$14,$15,$16,$17,$18,0,\
+     "0.0000","0.0000",$9,$20,$21,$22,$32,$31,\
+     0,0,"0000",$34,"0000000000",$35,$36,$37,\
+     "0.0000",$43,$44,$45,"0.0000",$43*$45,$20,'"${smin}"'}' |
+round -tA -c38.0                                          |
+# 1.JAN 2.店CD 3.納品日 4.更新日付 5.伝票NO 6.行NO 7.ベンダーCD 8.部門CD
+# 9.伝票区分 10.データ区分 11.発注日 12.納品予定日 13.入力日 14.担当CD 15.検収区分 16.納品数合計
+# 17.原価合計 18.売価合計 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.検品区分 24.システム区分
+# 25.仕入同期フラグ 26.買掛同期フラグ 27.検品場所28.物流タイプ 29.伝票ID 30.支払処理フラグ 31.支払ベンダーCD 32.締日
+# 33.発注数 34.納品数 35.原単価 36.売単価 37.原価金額 38.売価金額 39.理由CD 40.更新日時
+fmtfixed -w4 -c39                                        |
+ssort -k3@1@2@4,7                                        >${tmp}-haiki
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-haiki ] ; then
+  kuniq -k3 ${tmp}-haiki                                 |
+  while read day ; do
+
+    touchg ${lv3d}/HAIKI/HIBETU_HAIKI_RIYU/${day}.gz
+    zcat ${lv3d}/HAIKI/HIBETU_HAIKI_RIYU/${day}.gz       >${tmp}-old
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    cat ${tmp}-old                                       |
+    # 1.JAN 2.店CD 3.納品日 4.更新日付 5.伝票NO 6.行NO 7.ベンダーCD 8.部門CD
+    # 9.伝票区分 10.データ区分 11.発注日 12.納品予定日 13.入力日 14.担当CD 15.検収区分 16.納品数合計
+    # 17.原価合計 18.売価合計 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.検品区分 24.システム区分
+    # 25.仕入同期フラグ 26.買掛同期フラグ 27.検品場所28.物流タイプ 29.伝票ID 30.支払処理フラグ 31.支払ベンダーCD 32.締日
+    # 33.発注数 34.納品数 35.原単価 36.売単価 37.原価金額 38.売価金額 39.理由CD 40.更新日時
+    fmtfixed -w9 -c7 -c31                                |
+    cat - <(cat ${tmp}-haiki|selrow -e '$3=='"${day}"'') |
+    delcol -c4                                           |
+    ssort -k1,7                                          |
+    lstrow -k1,7                                         |
+    sed 's/ / '"${sday}"' /3'                            |
+    gzip -cf                                           >${lv3d}/HAIKI/HIBETU_HAIKI_RIYU/${day}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  : ; done
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #対象日リスト
+  kuniq -k3 ${tmp}-haiki                                 |
+  gzip -cf                                               > ${lv3d}/HAIKI/HIBETU_HAIKI_RIYU_DAYLIST/${sday}.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

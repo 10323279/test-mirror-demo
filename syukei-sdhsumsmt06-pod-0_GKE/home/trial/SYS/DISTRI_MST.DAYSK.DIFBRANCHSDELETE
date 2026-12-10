@@ -1,0 +1,92 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_DIFMTITEM:店舗関連ＲＣＶファイル削除
+#
+# Usage :DISTRI_MST.DAYSK.WK_DIFMTITEM <YYYYMMDD>
+# sday: 処理日付
+# Author :Yuali  Date :20161123
+
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+dir1=/RCV/FTP/SKS
+dir2=/RCV/STOCK/SKS/MST/
+
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+cat << FIN | awk '$1!~/^#/{print $1}' > $tmp-list
+MST_DIFBRANCHES 店舗マスタ
+MST_DIFORGANIZATION 組織マスタ
+SKS_MAST_DIFCOMPANIES 会社マスタ
+MST_DIFFOOTHOLDS 店舗階層マスタ
+MST_PROD_DIFGROUPS 調達グループマスタ
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+ls ${dir1}  -l | grep  ^[^d] | awk '{print $NF}'  >$tmp-filename
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat $tmp-filename |
+#awk '{split($1,array,"_");print array[1]"_"array[2]"_"array[3],$1}' |
+awk '{split($1,array,"_");print $1,length(array),array[1],array[2],array[3]}'| awk '{print $2==4?$3"_"$4"_"$5:$3"_"$4,$1}' |
+ssort -k1   >$tmp-file
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# MST_PROD_BRANCHPS MST_PROD_BRANCHPS_20161123050003.CSV.gz
+
+hejoin -k1 $tmp-list $tmp-file >$tmp-mvfile 
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat $tmp-mvfile   |
+while read obj  file ; do
+	if [ -f ${dir1}/${file}* ] 
+	then
+		#/RCV/STOCK/SKS/MST/YYYYMMDD/DIFPRODUCT 存在しない場合, ディレクトリ創立
+		[ ! -e ${dir2}/${sday}/DIFBRANCHS ] && mkdir -p ${dir2}/${sday}/DIFBRANCHS
+		#ファイル移動
+		mv ${dir1}/${file}* ${dir2}/${sday}/DIFBRANCHS
+	fi
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

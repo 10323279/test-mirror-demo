@@ -1,0 +1,202 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : CHUPDATE.DAYSK.MASTER.BRANCHPURCHASE_R >>> 4次調達個店差分マスタ作成_リアル
+# Usage : CHUPDATE.DAYSK.MASTER.BRANCHPURCHASE_R
+# コメント： 取引先及びベンダーの桁数を９桁に変更対応
+# Modify  :  You.yuanbao AI / 2026-06-02
+#
+# Author :Yin.Xuemei  Date :20170811
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+# Alter by : Lv.xuanxuan / Date : 2019-01-07
+# Comment  : ﾏｽﾀ5次対応
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_PROD_PURCHASE
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+shld=/home/creat/SYS/SYUKEI6
+shlName=CHUPDATE.DAYSK.MASTER.BRANCHPURCHASE.SPARALLEL
+shlPlus=CHUPDATE.DAYSK.MASTER.BRANCHPURCHASE.PLUS.SPARALLEL
+count=6  # 同時に6個process処理
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+[ ! -e ${lv3d}/MST/BRANCHPURCHASE/SABUN ] && mkdir -p ${lv3d}/MST/BRANCHPURCHASE/SABUN
+[ ! -e ${lv3d}/MST/BRANCHPURCHASE/VALID ] && mkdir -p ${lv3d}/MST/BRANCHPURCHASE/VALID
+[ ! -e ${lv3d}/MST/BRANCHPURCHASE/RIREKI ] && mkdir -p ${lv3d}/MST/BRANCHPURCHASE/RIREKI
+
+#営業日取得
+#api=$(awk '$1=="MD_API"' ${tbld}/API_CONFIG | cln | head -n1 |selcol -c2)
+#curl -k -s ${api}/TMCMS0001 | awk 'NR==2 ' | cut -d ":" -f2 | cln  >${tmp}-tmpdate
+${shld}/TMCMS0001.sh ${smin} > ${tmp}-tmpdate
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+dateYMD=$(cat ${tmp}-tmpdate | nkf -wxLu)
+[ ! -z ${dateYMD} ] || ERROR_EXIT
+
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz            |
+# 1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.商品属性用組織区分 6.仕入先コード
+# 7.仕入原価(税抜)（1000倍） 8.仕入原価(税込)（1000倍） 9.入数 10.入数単位 11.リードタイム 12.便区分
+# 13.納品経路区分 14.通過在庫区分 15.納品形式区分 16.物流タイプ 17.納品先センターコード 18.最小発注数量
+# 19.最大発注数量 20.発注開始日 21.発注終了日 22.販売開始指示日 23.発注停止区分 24.返品可フラグ
+# 25.商談コード 26.伝票振分番号 27.削除フラグ  28.登録日 29.登録時分秒 30.登録者コード 31.登録機能コード
+# 32.登録操作コード 33.更新日 34.更新時分秒 35.更新者コード 36.更新機能コード 37.更新操作コード 
+# 38.荷主コード 39.ITFコード
+awk '$5==1&&$33=="'${sday}'"{print sprintf("%020d",$3=="_"?"0":$3),\
+     sprintf("%04d",$4=="_"?"0":$4),sprintf("%010d",$25=="_"?"0":$25),\
+     sprintf("%09d",$6=="_"?"0":$6),$20,$21,$18=="_"?"1":$18,\
+     $19=="_"?"999":$19,sprintf("%02d",($10~/^([0-9])+$/)?$10:"1"),\
+     $9=="_"?"0":$9,sprintf("%.3f",$7/1000),($21<"'${dateYMD}'")?"1":"0",\
+     sprintf("%04d",$17=="_"?"-1":$17),sprintf("%02d",$16=="_"?"99":$16),\
+     $26,$24=="_"?"0":$24,$30,$35,\
+     length($29)<5?$28"00"$29:length($29)<6?$28"0"$29:$28$29,\
+     length($34)<5?$33"00"$34:length($34)<6?$33"0"$34:$33$34,$27,$1}'|
+# 1.商品コード 2.店舗コード 3.処理ID 4.ベンダーCD 5.発注開始日 6.発注終了日
+# 7.最小発注数量 8.最大発注数量 9.発注単位 10.発注単位数 11.発注原価
+# 12.発注停止フラグ 13.納品先 14.納品方法 15.伝票振分番号 16.返品区分
+# 17.登録担当者 18.更新担当者 19.登録日時 20.更新日時 21.削除フラグ 22.有効開始日
+ssort -k1@2@22                                          |
+lstrow -k1,2                                            |
+awk '{print $1,$2,$3,"000000","00",$17,$4,$5,$6,$7,$8,$9\
+      ,$10,$11,"0.00",$12,"_","_",$14=="03"?$2:$13,$14,$15,"0","_",\
+      "_","_","_","_",$16,"0","0","_","_","_","_","_",\
+      $17,$18,$19,$20,$21}'                             |
+# 1.商品コード 2.店舗コード 3.処理ID 4.処理明細ID 5.条件区分 6.MD 7.ベンダーCD
+# 8.発注開始日 9.発注終了日 10.最小発注数量 11.最大発注数量 12.発注単位
+# 13.発注単位数 14.発注原価 15.発注売価 16.発注停止フラグ 17.ベンダー発注停止
+# 18.本部発注停止  19.納品先 20.納品方法 21.伝票振分番号 22.通常リベート有無
+# 23.単品リベート額 24.リベート契約開始日 25.リベート契約終了日 26.リベート種別
+# 27.リベート限定数量 28.返品区分 29.売価ランク区分 30.発生元 31.追加項目１
+# 32.追加項目２ 33.追加項目３ 34.追加項目４ 35.追加項目５ 36.登録担当者 
+# 37.更新担当者 38.登録日時 39.更新日時 40.削除フラグ
+tee $tmp-tsabun                                         |
+gzip                                                    >${lv3d}/MST/BRANCHPURCHASE/SABUN/${sday}_R.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+## 日次差分作成
+cp ${lv3d}/MST/BRANCHPURCHASE/SABUN/${sday}_R.gz ${lv3d}/MST/BRANCHPURCHASE/SABUN/${sday}.gz
+[ $? -eq 0 ] || ERROR_EXIT
+
+### マスタ5次用店別データ作成
+# 1.店舗フォルダ確保
+kuniq -k2 $tmp-tsabun                                                           |
+tee ${tmp}-stores                                                               |
+while read store; do
+    [ -d ${lv3d}/MST/BRANCHPURCHASE_TEN/SABUN/${store} ]  || mkdir -p ${lv3d}/MST/BRANCHPURCHASE_TEN/SABUN/${store}
+    [ -d ${lv3d}/MST/BRANCHPURCHASE_TEN/VALID/${store} ]  || mkdir -p ${lv3d}/MST/BRANCHPURCHASE_TEN/VALID/${store}
+    [ -d ${lv3d}/MST/BRANCHPURCHASE_TEN/RIREKI/${store} ] || mkdir -p ${lv3d}/MST/BRANCHPURCHASE_TEN/RIREKI/${store}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 2.店別差分データ作成
+cat $tmp-tsabun                                                                 |
+# 1.商品コード 2.店舗コード ...
+ssort -k2@1                                                                     |
+fsplit -z ${lv3d}/MST/BRANCHPURCHASE_TEN/SABUN/%2/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 3.店別差分データより店別全件と店別履歴データ更新する
+:> ${tmp}-runHistory
+cat ${tmp}-stores                                                               |
+awk '{print $1,"'${sday}'"}'                                                    |
+# 1.店舗CD 2.処理日
+sparallel -n${count} ${shld}/${shlName}:%1%2                                    >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$3=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+
+### 4.差分データが無し分店舗の当日データ作成
+swait -f ${semd}/CHUPDATE.DAYSK.MASTER.BRANCHES_R.${HOSTNAME}.END.${sday} -T 2359 || ERROR_EXIT
+## 閉店MST取る
+heitenfile=${lv3d}/MST/BRANCHES/VALID/${sday}_R.gz
+zcat ${heitenfile}                                                              | 
+selcol -c1 -c27                                                                 >${tmp}-TEN_HEITENFLG
+# 1.店舗CD 2.閉店FLG(0:正常 1：閉店)
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+ls -d ${lv3d}/MST/BRANCHPURCHASE_TEN/VALID/[0-9][0-9][0-9][0-9]                 |
+tov                                                                             |
+sed 's/\// /g'                                                                  |
+selcol -cNF                                                                     |
+# 1.全店舗リスト
+hejoin -v -k1 ${tmp}-stores -                                                   |
+# 閉店店舗除外する
+#hejoin -v -k1 <(cat ${tbld}/TEN_HEITENFLG | awk '$2==1') -                      |
+hejoin -v -k1 <(cat ${tmp}-TEN_HEITENFLG | awk '$2==1') -                       |
+awk '{print $1,"'${sday}'"}'                                                    |
+# 1.店舗CD 2.処理日
+sparallel -n${count} ${shld}/${shlPlus}:%1%2                                    >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$3=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+
+#MATデータ作成
+#${shld}/CHUPDATE.DAYSK.MASTER.BRANCHPURCHASETEN_TOMAT ${smin}
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+##テスト環境、該当条件不要
+#if [ ${smind} -ge 1830 ]; then
+    touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}.1900
+#fi
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

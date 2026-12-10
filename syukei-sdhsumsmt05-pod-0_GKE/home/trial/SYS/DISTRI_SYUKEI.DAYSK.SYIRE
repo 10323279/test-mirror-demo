@@ -1,0 +1,125 @@
+#!/bin/bash -xv
+#
+# DISTRI_SYUKEI.DAYSK.SYIRE >>> SMARTサーバ（仕入データ）からＤＢサーバにデータを転送する
+# Usage : DISTRI_SYUKEI.DAYSK.SYIRE
+#
+# Written by 閻　鳳図 /Date : 2016-06-14
+# Alter by : Zhang.Yunfeng Date:20211229 集計Serverｸﾗｳﾄﾞ化
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI5/LV3
+#sndd=/SND/SCP/UREKAKUTEI
+#stockd=/SND/STOCK/UREKAKUTEI
+tbld=/SYUKEI5/TBL
+#tmpd=/SYUKEI/TMP
+#ts=$(date +%Y%m%d%H%M%S)
+#server=10.100.1.129
+#user=freshorder
+#pawd=__REDACTED__
+#sqld=/home/DB
+#server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="FORECAST_DB_CENTRAl" {print $2}')
+#user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="FORECAST_DB_CENTRAl" {print $3}')
+#pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="FORECAST_DB_CENTRAl" {print $4}')
+#db=MDS_WK
+#tbl_in=MDS_WK_SIRE
+gcsd=$(selcol -c1 ${tbld}/GCS_PATH)
+
+if [ $# -eq 0 ] ; then
+   sday=$(sdate yday)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    echo "$1"
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#ファイルを作成するまでまつ
+#swait  -f ${semd}/DATAMASTER.DAYSK.HACHU.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+# ファイル存在するかどうかチェックする
+#echo "truncate table MDS_WK.dbo.MDS_WK_SIRE" >$tmp-sqlscript
+
+# 転送開始
+# SYUKEI5:
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日 9.処理日
+# 10.部門CD 11.ミニ部門CD　12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付
+# 24.予備日付1 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG
+# 30.特記事項 31.システム区分 32.検品区分 33.検品場所 34.物流タイプ 35.支払処理フラグ
+# 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO 41.JAN 42.発注数
+# 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日 49.フィー日々計算FLG
+
+#zcat ${lv3d}/SIRE/ALLSIRE_MEISAI/${sday}.gz   |
+#java -jar /home/SMART_TRIAL/jdfs.jar -s ${server}:${db}:${tbl_in}:${user}:${pwad} -f-
+zcat ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz               |
+while read day ; do
+    zcat ${lv3d}/SIRE/ALLSIRE_MEISAI/${day}.gz             |
+    delcol -c50,52                                         |
+    hijoin -k10 $tbld/BUMON_LINE -                         |
+    awk '$11*1>=22 && $11*1<=26'                           |
+    delcol -c11                                            |
+    awk 'substr($7,1,8)>="'${sday}'"'                      >>${tmp}-data
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ取得失敗"
+#[ $? -eq 0 ] || ERROR_EXIT "データ取得失敗"
+
+#一時テーブルデータ消す
+#jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+#[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+#dbset -C FORECAST_DB_CENTRAl -d ${db} -t ${tbl_in} ${tmp}-data
+#[ $? -eq 0 ] || ERROR_EXIT "データ挿入が失敗した"
+
+#smart-cloud rclone
+rclone copy -v $tmp-data gs:${gcsd}/DBSEND/FORECAST_DB_CENTRAl/
+[ $? -eq 0 ] || ERROR_EXIT
+
+###WKテーブルから実テーブルへ投入
+#echo "EXEC PROC_MDS_DL_SIRE"  >${tmp}-queryfile
+#java -jar /home/SMART_TRIAL/jrun.jar -s${server}:MDS_DL:${user}:${pawd} -q ${tmp}-queryfile  &> /dev/null
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

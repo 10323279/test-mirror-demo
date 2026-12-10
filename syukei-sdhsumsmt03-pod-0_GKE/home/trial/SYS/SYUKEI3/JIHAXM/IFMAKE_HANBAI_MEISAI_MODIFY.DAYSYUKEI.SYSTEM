@@ -1,0 +1,151 @@
+#!/bin/bash -xv
+#
+# IFMAKE_HANBAI_MEISAI_MODIFY.DAYSYUKEI.SYSTEM >>> 自動発注日別明細修正・復旧送信データ
+# Usage : IFMAKE_HANBAI_MEISAI_MODIFY.DAYSYUKEI.SYSTEM
+#
+# Written by : You.Yuanbao / Date : 2016/02/25
+# Comment    : MEISAI仕様⇒DAY.D仕様へ
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+shld=/home/creat/SYS/SYUKEI3/JIHAXM
+lv3d=/SYUKEI3/LV3
+tbld=/SYUKEI3/TBL
+sndd=/SND/SCP/SYUKEI3
+lockfile=/tmp/DAILY.DAY.D.LIST.lock
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/JIHAXM/HANBAI_MEISAI_MODIFY
+# 10142916
+gcs_common=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH_COMMON)
+gcsd_common=${gcs_common}
+
+yday=$(sdate yday)                      # 昨日
+bfyday=$(date -d '2 days ago' +%Y%m%d)  # 一昨日
+hhmmss=$(date +%H%M%S)
+
+#引数処理
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+#引数チェック
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+timeout=2000
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+    unlock -f ${lockfile}
+    exit 1
+}
+
+# 正サーバーのみ送信
+[ $(svctl -host ${HOSTNAME} -job SYUKEI3 -print msflg) == "M" ] || exit 0
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}  \
+       ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}    \
+       ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+### HANBAI.MEISAI.LIST作成
+${shld}/LOGIC.HANBAI_MEISAI_LIST.DAYSYUKEI.SYSTEM
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ -s ${tbld}/SND_LIST/HANBAI.MEISAI.LIST ]; then
+    #ファイルLOCK
+    lock -f ${lockfile} -t${timeout}
+    
+    # 送信データ作成の一時フォルダー/送信データ圧縮一時フォルダー /送信データフォルダー作成
+    mkdir -p ${tmp}-HANBAI_MEISAI ${tmp}-HANBAI_MEISAI_TAR ${sndd}/HANBAI_MEISAI_MODIFY
+    [ $? -eq 0 ] || ERROR_TOUCH
+    
+    # 一時フォルダーに　送信データ作成
+    cat ${tbld}/SND_LIST/HANBAI.MEISAI.LIST                                     |
+    # 1.売上日 2.店舗CD 3.LV3作成日時
+    kuniq -k1,2                                                                 |
+    # 1.売上日 2.店舗CD
+    while read uredate branch; do
+        # 昨日と一昨日のデータだけ対象にする
+        #if ([ ${uredate} == ${yday} ] || [ ${uredate} == ${bfyday} ]); then
+            zcat ${lv3d}/DAILY_DAY_D/${uredate}/${branch}.gz      |
+            round -tC -c18.0                                      |
+            gzip -f                                               >> ${tmp}-HANBAI_MEISAI_TAR/${branch}.gz
+        #fi
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    #圧縮対象ファイルがある場合、送信データ作成；逆の場合　RCVファイルをクリアする
+    if [ $(ls ${tmp}-HANBAI_MEISAI_TAR/*.gz 2>/dev/null | tov | rowc ) -gt 0 ]; then   
+
+        # 無効データ削除(前回Gcsへ転送失敗防止)
+        rm -f ${sndd}/HANBAI_MEISAI_MODIFY/*
+        # 送信データ作成　一時フォルダーから送信データまで移動
+        mv ${tmp}-HANBAI_MEISAI_TAR/*.gz ${sndd}/HANBAI_MEISAI_MODIFY/
+        [ $? -eq 0 ] || ERROR_TOUCH
+        touch  ${sndd}/HANBAI_MEISAI_MODIFY/HANBAI_MEISAI_R.${sday}.${hhmmss}
+        [ $? -eq 0 ] || ERROR_TOUCH
+        # Gcsへ転送
+        rclone copy -v ${sndd}/HANBAI_MEISAI_MODIFY/ gs:${gcsd}/
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # 10142916 自動発注送信
+        rclone copy -v ${sndd}/HANBAI_MEISAI_MODIFY/ gs:${gcsd_common}/HANBAI/HANBAI_MEISAI_R/${sday}/${hhmmss}/
+        [ $? -eq 0 ] || ERROR_TOUCH
+        
+        #10142916 空白semapphore作成
+        :>${semd}/HANBAI_MEISAI_R.${sday}
+        rclone copy -v ${semd}/HANBAI_MEISAI_R.${sday} gs:${gcsd_common}/SEMAPHORE/
+        [ $? -ne 0 ] && ERROR_TOUCH
+        rm -f ${semd}/HANBAI_MEISAI_R.${sday}
+
+        # 転送後データ削除
+        rm -f ${sndd}/HANBAI_MEISAI_MODIFY/*
+        
+        cat ${tbld}/SND_LIST/HANBAI.MEISAI.LIST                                     |
+        # 1:売上日 2:店舗CD 3:LV3作成日時
+        awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                                  >> ${tbld}/SND_OVER/${sday}.HANBAI.MEISAI.LIST
+        # 1:売上日 2:店舗CD 3:LV3作成日時 4:SNDデータ作成日時
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    fi
+
+    # 未送信リストクリア
+    :>${tbld}/SND_LIST/HANBAI.MEISAI.LIST
+    [ $? -eq 0 ] || ERROR_TOUCH
+
+    unlock -f ${lockfile}
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

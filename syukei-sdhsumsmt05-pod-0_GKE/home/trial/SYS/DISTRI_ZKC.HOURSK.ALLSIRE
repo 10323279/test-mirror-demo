@@ -1,0 +1,239 @@
+#!/bin/bash -xv
+#
+# DISTRI_ZKC.HOURSK.ALLSIRE >>> ZKC01へ仕入データ転送
+# Usage : DISTRI_ZKC.HOURSK.ALLSIRE <YYYYMMDD> <HHMM>
+#
+# Written by Zhang.Chuanhua / Date : 20160218
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tblst=LIST.DISTRI_ZKC.HOURSK.ALLSIRE     # 送信リスト
+sday=$1                                  # 日付
+phhmm=$2                                 # 日時
+#hhmm=${phhmm:0:2}"00"                    # 時間
+hhmm=${phhmm}
+myjob=SYUKEI5
+shld=${HOME}/SYS
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hhmm}
+  rm -rf ${semd}/$(basename $0)_${sday}_${hhmm}.${HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hhmm}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}_${hhmm}.${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}_${hhmm}.${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+rm -f ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}_${hhmm}
+
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}_${hhmm}.${HOSTNAME}.LOCK
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#商品管理への仕入データ加工
+shelld=IFMAKE_ZKC.HOURSK.ALLSIRE
+${shld}/${shelld} ${sday} ${phhmm}
+[ $? -eq 0 ] || ERROR_EXIT
+
+:>${tmp}-FUKYU_DATA
+:>${tmp}-FUKYU_SEM
+shl=LOGIC.DISTRI_ZKC.HOURSK.ALLSIRE
+
+#ファイル送信リスト作成
+#1:ディレクトリ 2:ファイル名 3:配信先JOBGROUP 4:配信データ先 5:配信セマフォ(エンド)先 6:配信処理END先 7:配信優先FLG 8.配信FLG
+awk '$1!~/^#/{print $0}' ${tbld}/${tblst}  |
+#1:ディレクトリ 2:ファイル名 3:配信先JOBGROUP 4:配信データ先 5:配信セマフォ(エンド)先 6:配信処理END先 7.配信優先FLG 8.配信FLG
+sed -e 's/\${sday}/'${sday}'/g'            |
+#1:ディレクトリ 2:ファイル名 3:配信先JOBGROUP 4:配信データ先 5:配信セマフォ(エンド)先 6:配信処理END先 7.配信優先FLG 8.配信FLG
+sed -e 's/\${hour}/'${hhmm}'/g'            > ${tmp}-tbl
+#1:ディレクトリ 2:ファイル名 3:配信先JOBGROUP 4:配信データ先 5:配信セマフォ(エンド)先 6:配信処理END先 7.配信優先FLG 8.配信FLG
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#ファイル送信リスト作成
+kuniq -k3 ${tmp}-tbl                                                 |
+#1:配信先JOBGROUP
+while read job ; do
+  svctl   -ctrl C -job ${job} -print host                            |
+  awk '{print "'${job}'",$1}'                                        |
+  sort -k1                                                           |
+  crossjoin -k3 - <(sort -k3 ${tmp}-tbl)
+: ; done                                                             > ${tmp}-tbl_list
+#1:ディレクトリ 2:ファイル名 3:配信先JOBGROUP 4:配信先サーバー 5.配信データ先 
+#6:配信セマフォ(エンド)先 7:配信処理END先 8.配信優先FLG 9.配信FLG
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#送信優先処理
+kuniq -k4@8 ${tmp}-tbl_list    |
+#1.配信先サーバー 2.配信優先FLG
+kuniq -k1,2                    |
+fstrow -k1                     |
+ssort -k2                      > ${tmp}-svgp
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#正サーバー・送信
+if [ $(svctl   -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+
+  #初回送信
+  selcol -c1 ${tmp}-svgp                                            |
+  #1.配信先サーバー
+  awk '{print $1,"'${tmp}'-tbl_list","'${sday}'","'${hhmm}'",\
+              "'${tmp}'-FUKYU_DATA","'${tmp}'-FUKYU_SEM",\
+              "'$(basename $0)'"}'                                  |
+  sparallel -n3 ${shld}/${shl}:%1%2%3%4%5%6%7                       > $tmp-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$8=="ERROR"' $tmp-ret_info|rowc) -ne 0 ] && ERROR_EXIT
+
+  #一次送信失敗すれば、下記の処理で送信
+  while [ -s ${tmp}-FUKYU_DATA -o -s ${tmp}-FUKYU_SEM ] ; do
+
+    sleep 10s
+    # 日付が変わったら処理を終了する。
+    [ $(date +%Y%m%d) -ne "${sday}" ] && break    
+    
+    # 緊急終了フラグが存在する場合は停止する
+    if [ -e ${semd}/$(basename $0).${HOSTNAME}.STOP.${sday} ] ; then
+      touch ${semd}/$(basename $0).${HOSTNAME}.STOP_DONE.${sday}_$(date +%H%M%S)
+      break
+    fi
+
+    #エラーファイル削除
+    rm -f ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}_${hhmm}
+
+    #データの再転送 begin
+    if [ -s ${tmp}-FUKYU_DATA ];then
+      #復旧データ取得
+      awk '{print $1,$2,$3,$4,$5,$6,$7,$8}' ${tmp}-FUKYU_DATA    > ${tmp}-data
+      #1.ファイル名 2.配信先サーバー 3.配信データ先 4.ディレクトリ 5.配信セマフォ(エンド)先  
+      #6.配信先JOBGROUP 7.配信処理END先 8.配信FLG
+      [ $? -eq 0 ] || ERROR_EXIT
+      
+      #復旧用データ削除
+      :> ${tmp}-FUKYU_DATA
+      #空白semapphore作成
+      touch $tmp-semaphore
+
+      #送信優先順位で復旧
+      kuniq -k2 ${tmp}-data                                                 |
+      #1.配信先サーバー
+      while read hostwh ; do
+        awk '$2=="'${hostwh}'"{print $1,$2,$3,$4,$5,$6,$7,$8}' ${tmp}-data  |
+        #1.ファイル名 2.配信先サーバー 3.配信データ先 4.ディレクトリ 5.配信セマフォ(エンド)先  
+        #6.配信先JOBGROUP 7.配信処理END先 8.配信FLG
+        while read sndfile host recv dir semf job end flg ; do
+          #データ送信
+          scp -p ${dir}/${sndfile} ${host}:${recv}/${sndfile} </dev/null
+          if [ $? -eq 0 ];then
+            #データ処理エンドsemaphore
+            scp $tmp-semaphore ${host}:${semf}/${sndfile}${flg} </dev/null
+            if [ $? -ne 0 ];then
+              echo 0 ${host} ${semf} ${sndfile} ${flg}   >>${tmp}-FUKYU_SEM
+              touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}_${hhmm}
+            fi
+          else
+            echo ${sndfile} ${host} ${recv} ${dir} ${semf} ${job} ${end} ${flg} >> ${tmp}-FUKYU_DATA
+            touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}_${hhmm}
+          fi
+        : ; done
+      : ; done
+    fi
+    #データの再転送 end
+
+    #semaphoreの再転送 begin
+    if [ -s ${tmp}-FUKYU_SEM ];then
+      awk '{if($1==1){print $0 >"'${tmp}-semf_bash'"}
+            else print $1,$2,$3,$4,$5  >"'${tmp}-semf_data'"}' ${tmp}-FUKYU_SEM
+      #0 ${host} ${semf} ${sndfile} ${flg}
+      #1 ${end} ${host}
+      :>${tmp}-FUKYU_SEM
+      touch $tmp-semaphore
+
+      #データsemaphoreの再転送 begin
+      if [ -s ${tmp}-semf_data ];then
+        #0 ${host} ${semf} ${sndfile} ${flg}
+        awk '{print $2,$3,$4,$5}' ${tmp}-semf_data |
+        #1.配信先サーバー 2.配信セマフォ(エンド)先  3.ファイル名 4.flg
+        ssort -k1,3                                |
+        uniq                                       |
+        #1.配信先サーバー 2.配信セマフォ(エンド)先  3.ファイル名 4.flg
+        while read host semf sndfile flg ; do
+          scp $tmp-semaphore ${host}:${semf}/${sndfile}${flg}  </dev/null
+          if [ $? -ne 0 ];then
+            echo 0 ${host} ${semf} ${sndfile} ${flg}   >>${tmp}-FUKYU_SEM
+          fi
+        : ; done
+      fi
+      #データsemaphoreの再転送 end
+    fi
+    #semaphoreの再転送 end
+  : ; done
+fi
+
+#転送成功した後、sndファイル削除
+if [ -s ${tmp}-FUKYU_DATA -o -s ${tmp}-FUKYU_SEM ];then
+  #送信失敗
+  echo "失敗" >/dev/null
+else
+  #1:ディレクトリ 2:ファイル名 3:配信先JOBGROUP 4:配信データ先 5:配信セマフォ(エンド)先 
+  #6:配信処理END先 7.配信優先FLG 8.配信FLG
+  kuniq -k1,2 ${tmp}-tbl |
+  #1:ディレクトリ 2:ファイル名
+  while read dir sndfile ;do
+    #rm -rf ${dir}/${sndfile}
+  :;done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}_${hhmm}.${HOSTNAME}.LOCK
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hhmm}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

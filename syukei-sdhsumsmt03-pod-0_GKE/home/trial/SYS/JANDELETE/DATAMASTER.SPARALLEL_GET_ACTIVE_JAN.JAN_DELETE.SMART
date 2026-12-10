@@ -1,0 +1,194 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.SPARALLEL_GET_ACTIVE_JAN.JAN_DELETE.SMART >>> アクティブJANの照会
+#
+# Usage : /home/creat/SYS/JANDELETE/DATAMASTER.SPARALLEL_GET_ACTIVE_JAN.JAN_DELETE.SMART
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 4 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS/JANDELETE
+sday=$(date +%Y%m%d)  #対象日
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+flg=$1                # 1:ure 2:order 3:tanaorosi 4:sire
+smin=$2
+#作成期間
+stdate=$3             #開始日
+eddate=$4             #終了日
+
+#作成期間
+stmonth=${stdate:0:6}
+edmonth=${eddate:0:6}
+
+#期間月
+sdate -e ${stmonth}m ${edmonth}m                                               |
+tov                                                                            >$tmp-monthlist
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#cat $tmp-monthlist
+
+:>$tmp-calc-month
+cat $tmp-monthlist                                                             |
+#1.月
+while read month;do
+  #開始日付
+  firstday=${month}01
+  if [ ${stdate} -ge ${firstday} ];then
+    firstday=${stdate}
+  fi
+
+  #月+1
+  newday=$(sdate ${month}m/+1)01
+  #月の最後日
+  lastday=$(sdate ${newday}/-1)
+
+  if [ ${lastday} -le ${eddate} ];then
+    echo ${flg} ${firstday} ${lastday}                                        >>$tmp-calc-month
+    # 1.執行区分 2.開始日付 3.終了日付
+    [ $? -eq 0 ] || ERROR_EXIT
+  else
+    echo ${flg} ${firstday} ${eddate}                                         >>$tmp-calc-month
+    # 1.執行区分 2.開始日付 3.終了日付
+    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+:;done
+#cat $tmp-calc-month
+
+shl=CHUPDATE_CLOCKED.SPARALLEL_GET_ACTIVE_JAN.JAN_DELETE.SMART
+#並行実行
+cat $tmp-calc-month                                                            |
+# 1.執行区分 2.開始日付 3.終了日付
+sparallel -n18 ${shld}/${shl}:%1%2%3                                           >${tmp}-hose-ret
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ $(awk '$4=="ERROR"' ${tmp}-hose-ret | rowc) -eq 0 ] || ERROR_EXIT
+
+
+if [ ${flg} -eq 1 ];then
+  outd=/SYUKEI3/LV3/JANDELETE/OUTDATA
+  outd_ure=${outd}/URE
+
+  #統合
+  zcat ${outd_ure}/tmp_JAN_URE_OK_*.gz                                         |
+  # 1.jan 2.date
+  ssort -k1,2                                                                  |
+  lstrow -k1                                                                   |
+  gzip                                                                         >${outd}/JAN_URE_OK_${smin}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #一時ファイルの削除
+  rm -rf ${outd_ure}
+  [ $? -eq 0 ] || ERROR_EXIT
+  ##2年以前クリア
+  nowYear=${sday:0:4}
+  newYear=$((${nowYear}-2))
+  rm -rf ${outd}/JAN_URE_OK_${newYear}*.gz
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+if [ ${flg} -eq 2 ];then
+  outd=/SYUKEI2/LV3/JANDELETE/OUTDATA
+  outd_order=${outd}/ORDER
+  
+  #統合
+  zcat ${outd_order}/tmp_JAN_HACHU_OK_*.gz                                     |
+  # 1.jan 2.date
+  ssort -k1,2                                                                  |
+  lstrow -k1                                                                   |
+  gzip                                                                         >${outd}/JAN_HACHU_OK_${smin}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #一時ファイルの削除
+  rm -rf ${outd_order}
+  [ $? -eq 0 ] || ERROR_EXIT
+  ##2年以前クリア
+  nowYear=${sday:0:4}
+  newYear=$((${nowYear}-2))
+  rm -rf ${outd}/JAN_HACHU_OK_${newYear}*.gz
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+if [ ${flg} -eq 3 ];then
+  outd=/SYUKEI2/LV3/JANDELETE/OUTDATA
+  outd_tan=${outd}/TANAOROSI
+  
+  #統合
+  zcat ${outd_tan}/tmp_JAN_TANAOROSI_OK_*.gz                                   |
+  # 1.jan 2.date
+  ssort -k1,2                                                                  |
+  lstrow -k1                                                                   |
+  gzip                                                                         >${outd}/JAN_TANAOROSI_OK_${smin}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #一時ファイルの削除
+  rm -rf ${outd_tan}
+  [ $? -eq 0 ] || ERROR_EXIT
+  ##2年以前クリア
+  nowYear=${sday:0:4}
+  newYear=$((${nowYear}-2))
+  rm -rf ${outd}/JAN_TANAOROSI_OK_${newYear}*.gz
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+if [ ${flg} -eq 4 ];then
+  outd=/SYUKEI5/LV3/JANDELETE/OUTDATA
+  outd_sire=${outd}/SIRE
+  
+  #統合
+  zcat ${outd_sire}/tmp_JAN_SIRE_OK_*.gz                                       |
+  # 1.jan 2.date
+  ssort -k1,2                                                                  |
+  lstrow -k1                                                                   |
+  gzip                                                                         >${outd}/JAN_SIRE_OK_${smin}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #一時ファイルの削除
+  rm -rf ${outd_sire}
+  [ $? -eq 0 ] || ERROR_EXIT
+  ##2年以前クリア
+  nowYear=${sday:0:4}
+  newYear=$((${nowYear}-2))
+  rm -rf ${outd}/JAN_SIRE_OK_${newYear}*.gz
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

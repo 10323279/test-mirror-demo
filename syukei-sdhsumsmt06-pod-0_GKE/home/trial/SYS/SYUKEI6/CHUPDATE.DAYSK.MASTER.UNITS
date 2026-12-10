@@ -1,0 +1,118 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : CHUPDATE.DAYSK.MASTER.UNITS >>> ユニット種類マスタ作成_日次
+# Usage : CHUPDATE.DAYSK.MASTER.UNITS
+#
+# Author :Luo.Zhanxiao  Date :20170914
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_DIFFOOTHOLDS
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+#swait -f ${semd}/CHUPDATE.DAYSK.MASTER.UNITS_R.${HOSTNAME}.END.${sday}.1900 -T 2359 || exit 1
+
+[ ! -e ${lv3d}/MST/UNITS/SABUN ] && mkdir -p ${lv3d}/MST/UNITS/SABUN
+[ ! -e ${lv3d}/MST/UNITS/VALID ] && mkdir -p ${lv3d}/MST/UNITS/VALID
+[ ! -e ${lv3d}/MST/UNITS/RIREKI ] && mkdir -p ${lv3d}/MST/UNITS/RIREKI
+
+# 差分
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz                         |
+# 1.有効開始日 2.有効終了日 3.組織ID 4.組織コード 5.組織名称 6.組織名称カナ
+# 7.組織略称 8.組織区分 9.GLN 10.削除フラグ 11.組織体系コード 12.子組織階層番号
+# 13.上位組織コード１ 14.上位組織コード２ 15.上位組織コード３ 16.上位組織コード４ 17.上位組織コード５ 18.上位組織コード６
+# 19.上位組織コード７ 20.上位組織コード８ 21.上位組織コード９ 22.上位組織コード１０ 23.登録日 24.登録時分秒 25.登録者コード
+# 26.登録機能コード 27.登録操作コード 28.更新日 29.更新時分秒 30.更新者コード 31.更新機能コード 32.更新操作コード 33.店舗ストコンIP
+selrow -e '$8==99&&$11==11&&$12==3'                                  |
+awk '{print sprintf("%04d",$4=="_"?"0":$4),sprintf("%04d",$14=="_"?"0":$14),$5,\
+      $6,$7,$25,$30,length($24)<5?$23"00"$24:length($24)<6?$23"0"$24:$23$24,\
+      length($29)<5?$28"00"$29:length($29)<6?$28"0"$29:$28$29,$10}'  |
+# 1.ユニットコード 2.中分類コード 3.ニュット名（漢字） 4.ニュット名（カナ）
+# 5.ニュット名（略称） 6.登録担当者 7.更新担当者 8.登録日時 9.更新日時 10.削除フラグ
+substr -c3.1.64 -c4.1.32 -c5.1.40 -c6.1.128 -c7.1.128                |
+kuniq -k1,10                                                         |
+lstd -k1 <(zcat ${lv3d}/MST/UNITS/SABUN/${sday}_R.gz)                |
+tee ${tmp}-tvalid                                                    |
+gzip                                                                 >${lv3d}/MST/UNITS/SABUN/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 全件
+touchg ${lv3d}/MST/UNITS/VALID/${yday}.gz
+zcat ${lv3d}/MST/UNITS/VALID/${yday}.gz                              |
+# 1.ユニットコード 2.中分類コード 3.ニュット名（漢字） 4.ニュット名（カナ）
+# 5.ニュット名（略称） 6.登録担当者 7.更新担当者 8.登録日時 9.更新日時 10.削除フラグ
+substr -c3.1.64 -c4.1.32 -c5.1.40 -c6.1.128 -c7.1.128                |
+ejoin -v -k1 <(awk '$10=="1"' ${tmp}-tvalid) -                       |
+lstd -k1 -  <(awk '$10=="0"' ${tmp}-tvalid)                          |
+gzip                                                                 >${lv3d}/MST/UNITS/VALID/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 履歴
+touchg ${lv3d}/MST/UNITS/RIREKI/${yday}.gz 
+zcat ${lv3d}/MST/UNITS/RIREKI/${yday}.gz                             |
+# 1.ユニットコード 2.中分類コード 3.ニュット名（漢字） 4.ニュット名（カナ）
+# 5.ニュット名（略称） 6.登録担当者 7.更新担当者 8.登録日時 9.更新日時 10.削除フラグ
+cat ${tmp}-tvalid -                                                  |
+ssort -k1                                                            |
+gzip                                                                 >${lv3d}/MST/UNITS/RIREKI/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

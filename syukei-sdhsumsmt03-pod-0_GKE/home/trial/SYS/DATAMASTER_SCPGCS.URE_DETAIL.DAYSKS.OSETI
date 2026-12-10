@@ -1,0 +1,157 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.URE_DETAIL.DAYSKS.OSETI >>> 前受金本計上データ加工、転送
+#
+# Usage : DATAMASTER.URE_DETAIL.DAYSKS.OSETI
+#
+# Written by : 10004406 / Date : 20181216
+
+HOME=/home/creat
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv2d=/SYUKEI3/LV2
+tbld=/SYUKEI3/TBL                                  #販売JANマスタ
+tbld_trial=/home/trial/AP/EDISYSTEM/TBL            #売上日設定マスタ
+snd=/SND/FTP
+shld=${HOME}/SYS
+#yday=$(sdate ${sday}/-1) 
+yday=20201231
+updatetime=$(date +%Y%m%d%H%M%S)
+ins_date=$(date +%Y%m%d)
+ins_time=$(date +%H%M%S)
+count=4
+shl2=SUB.URE_DETAIL.DAYSKS.OSETI
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           #rm -rf ${tmp}-*
+           exit 1
+           }
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#予約JAN、販売JANのマスタ同期
+#shl=CHUPDATE_OSETI.GET.FROM_PACER
+#${shld}/${shl} ${sday}
+#[ $? -ne 0 ] && exit 1
+
+#GCSから、データ取得
+rclone copy -v gs:${gcsd}/SCPSEND/TBL/MST_CATALOGPRODUCTS ${tbld}/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone copy -v gs:${gcsd}/SCPSEND/TBL/MST_EVENTSTARTDATE ${tbld}/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone copy -v gs:${gcsd}/SCPSEND/TBL/MST_EVENTENDDATE ${tbld}/
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データパス確保
+[ -d ${snd}/OSETI ] || mkdir -p ${snd}/OSETI
+
+#売上日の期間開始日確定
+preday=$(cat ${tbld}/MST_EVENTSTARTDATE | ssort -k1 |head -n1)
+
+#売上日の期間終了日確定
+yday=$(cat ${tbld}/MST_EVENTENDDATE | ssort -k1 |tail -n1)
+
+
+cat ${tbld}/MST_CATALOGPRODUCTS                          |
+ssort -k1,4                                              |
+kuniq -k1,4                                              |
+#1.おせち・ケーキ種類 2.予約JAN 3.販売JAN 4.販売日
+selcol -c2,4                                             |     
+#2.予約JAN 3.販売JAN 4.販売日
+fmtfixed -w20 -c1                                        |
+ssort -k1                                               > ${tmp}-mstresult
+
+#cat ${tbld_trial}/LIST_OSETI                             > ${tmp}-mstoseti
+#1.番号CD 2.番号名前 3.販売日
+
+#crossjoin -k1 ${tmp}-mstpacer ${tmp}-mstoseti           |
+#1.番号CD 2.予約JAN 3.販売JAN 4.番号名前 5.販売日
+#awk '$5=="'${sday}'"{print}'                            |
+#fmtfixed -w20 -c2                                       |
+#selcol -c2,3 -c5                                        |
+#1.予約JAN 2.販売JAN 3.販売日
+#ssort -k1                                               > ${tmp}-mstresult
+
+:>${tmp}-osetidata
+if [ -s ${tmp}-mstresult ];then
+  sdate -e ${preday} ${yday}                                                     |
+  tov                                                                            |
+  awk '{print $1,"'${tmp}'-mstresult","'${sday}'","'${tmp}'-osetidata"}'         |
+  sparallel -n${count} ${shld}/${shl2}:%1%2%3%4                                  > $tmp-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$5=="ERROR"' $tmp-ret_info|rowc) -ne 0 ] && ERROR_EXIT
+fi
+
+if [ -s ${tmp}-osetidata ];then
+  cat ${tmp}-osetidata                                                           |
+  #1.売上日付 2.店舗コード 3.レジ番号 4.レシートNO 5.営業日 6.明細番号 7.レシートID 8.商品コード 9.本計上商品コード 10.本計上日付
+  selcol -c1,2 -c7 -c3,4 -c6 -c8 -c10 -c9                                        |
+  #1.売上日付 2.店舗コード 3.レシートID 4.レジ番号 5.レシートNO 6.明細番号 7.商品コード 8.本計上日付 9.本計上商品コード
+  fmtfloat -c2,7 -c9                                                             |
+  awk '{print $0,0,"'${ins_date}'","'${ins_time}'",0,0,"mdsl02401"}'             |
+  sed 's/ /\t/g'                                                              >${snd}/OSETI/TMASI0040_${updatetime}.txt
+  #1.売上日付 2.店舗コード 3.レシートID 4.レジ番号 5.レシートNO 6.明細番号 7.商品コード 8.本計上日付 9.本計上商品コード
+  #10.削除フラグ 11:登録日 12:登録時刻 13:登録者コード 14:登録機能コード  15:登録操作コード 
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+else
+  touch ${snd}/OSETI/TMASI0040_${updatetime}.txt
+fi
+
+
+#sendfile_name=TMASI0040_${updatetime}.txt
+#shl=OSETI.FTPSEND_SALEJAN
+#${shld}/${shl} ${sendfile_name} ${updatetime} ${sday}
+#[ $? -ne 0 ] && exit 1
+
+#GCSに転送
+echo TMASI0040_${updatetime}.txt ${updatetime} >/tmp/OSETI_FILE
+[ $? -ne 0 ] && exit 1
+
+rclone copy -v /tmp/OSETI_FILE gs:${gcsd}/OSETI/
+[ $? -ne 0 ] && exit 1
+
+rclone copy -v ${snd}/OSETI/TMASI0040_${updatetime}.txt gs:${gcsd}/OSETI/
+[ $? -ne 0 ] && exit 1
+
+
+#echo ${sday}   >>${tbld}/LIST_OSETI_UREDAY
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+exit 0

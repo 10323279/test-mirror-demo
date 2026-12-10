@@ -1,0 +1,74 @@
+#!/bin/bash -xv
+#
+# LOGIC.FILEKEEP.DAYSYUKEI.SYSTEM >>> サーバー上データ保管期間設定
+# Usage : LOGIC.FILEKEEP.DAYSYUKEI.SYSTEM
+#
+# Written by : You.Yuanbao / Date: 20161129
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+tbld=/SYUKEI3/TBL
+lv2d=/SYUKEI3/LV2
+lv3d=/SYUKEI3/LV3
+sday=$(sdate today)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+                        
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+                                                        
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# データタイプを定義する
+# 1.データパス 2.データ保存日数 3.注釈
+cat << FIN > ${tmp}-File
+/home/creat/LOG/      30     処理ログログ削除
+/tmp                  7      一時ファイル削除
+FIN
+
+#まとめ
+cat ${tmp}-File                                         |
+cln                                                     |
+selcol -c1,2                                            |
+# 1.データパス 2.データ保存日数
+while read fileName Range; do
+        find ${fileName} -mtime +${Range} -type f -exec rm {} \;
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/tmp 直近7日の一時ファイルとフォルダを保留する
+Range=7
+cd /tmp
+find . -mtime +${Range} -type f -exec rm -rf {} \;
+find . -mtime +${Range} -type d -exec rm -rf {} \;
+
+#/////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

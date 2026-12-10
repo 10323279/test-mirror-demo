@@ -1,0 +1,104 @@
+#!/usr/bin/python 
+# # coding: UTF-8
+# 
+#  kyori : 緯度・経度より距離計算
+#
+#  Usage : kyori <ido1> <keido1> <ido2> <keido2>  
+#
+#  written by : shou.kokuhou Date : 25 Aug. 2011
+import sys
+import re
+import math
+
+FINAL=6378137.0;
+def kyori(x1,y1,x2,y2):
+	#x　緯度 y 経度
+	flat=math.radians(float(x1))
+        flng=math.radians(float(y1))
+        tlat=math.radians(float(x2))
+        tlng=math.radians(float(y2))
+        result=math.sin(flat)*math.sin(tlat);
+        result+=math.cos(flat)*math.cos(tlat)*math.cos(flng-tlng);
+	if result > 1.0:
+		result = 1.0;
+        return math.acos(result)*FINAL;
+
+argvs = sys.argv    #引数リスト
+argc  = len(argvs)  #引数個数
+
+#引数個数チェック
+if(argc < 5):
+	print 'Usage: %s <ido1> <keido1> <ido2> <keido2>' % argvs[0]
+	print 'Version: Thu Jun 23 15:15:52 JST 2011'
+	sys.exit(1)
+
+#ﾌｧｲﾙ名チェック
+p = re.compile('^[0-9]+$')
+for arg in argvs[2:-1]:
+	if(None == p.match(arg)):
+		print 'Usage: %s <ido1> <keido1> <ido2> <keido2>' % argvs[0]
+		print 'Version: Thu Jun 23 15:15:52 JST 2011'
+		sys.exit(1)
+
+#number
+ido1   = int(argvs[1])
+keido1 = int(argvs[2])
+ido2   = int(argvs[3])
+keido2 = int(argvs[4])
+
+#ファイルからデータ受け取る
+if argc == 6:
+	file=""
+	if argvs[5] == "-":
+		file = sys.stdin
+	else:
+		file = open(argvs[5])
+
+	for line in file:
+		fieldlist = line[:-1].split(" ")
+		if( len(fieldlist) < ido1 ):
+			print '引数エラー1'
+		if( len(fieldlist) < keido1 ):
+			print '引数エラー2'
+		if( len(fieldlist) < ido2 ):
+			print '引数エラー3'
+		if( len(fieldlist) < keido2 ):
+			print '引数エラー4'
+		d = kyori(fieldlist[ido1-1],fieldlist[keido1-1],fieldlist[ido2-1],fieldlist[keido2-1])
+		if d >= 0:
+			fieldlist.insert(keido2, str(d))
+			#出力																																					
+			try:
+				print " ".join(fieldlist)
+			except IOError, e:
+				break
+		else:
+			sys.exit(1)
+
+if argc == 5:
+	#標準入力からデータ受け取る
+	for line in sys.stdin:
+		fieldlist = line[:-1].split(" ")
+		if( len(fieldlist)  < ido1 ):
+			print '引数エラー1'
+		if( len(fieldlist) < keido1 ):
+			print '引数エラー2'
+		if( len(fieldlist) < ido2 ):
+			print '引数エラー3'
+		if( len(fieldlist) < keido2 ):
+			print '引数エラー4'
+
+		d = kyori(fieldlist[ido1-1],fieldlist[keido1-1],fieldlist[ido2-1],fieldlist[keido2-1])
+		if d >= 0:
+			fieldlist.insert(keido2, str(d))
+		
+			#出力
+			try:
+				print " ".join(fieldlist)
+			except IOError, e:
+				break
+		else:
+			sys.exit(1)
+
+sys.exit(0)
+

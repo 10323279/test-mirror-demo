@@ -1,0 +1,154 @@
+#!/bin/bash -xv
+#
+# DISTRI_SEISENPC.HOURSK.ALLSIRE.SMART >>> SEISENPCへの仕入データ加工
+# Usage : DISTRI_SEISENPC.HOURSK.ALLSIRE.SMART <YYYYMMDD>
+#
+# Written by Zhang.Chuanhua / Date : 20160219
+# Altered by: Jiang.Lan /Date : 20230221
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL                          # 共通テーブルディレクトリ
+tmpd=/SYUKEI5/TMP                          # 一時データ保管ディレクトリ
+tblst=LIST.DISTRI_SEISENPC.HOURSK.ALLSIRE  # 送信リスト
+sday=$1                                    # 日付
+phhmm=$2                                   # 日時
+hhmm=${phhmm}                              # 日時
+hh=${phhmm:0:2}                            # 時間
+sndatd=/SYUKEI5/LV3/SEISEN/HOUR            # sndデータディレクトリ
+yyyyday=$(sdate ${sday}/-4)
+
+# 日付処理
+#日次処理後、リアル処理されたデータを翌日に置く
+if [ -e ${semd}/CHUPDATE_JOIN_RESULT.DAYSK.ALLSIRE.${HOSTNAME}.START.${sday} ]; then
+  yday=$(sdate ${sday}/+1)
+else
+  yday=${sday}
+fi
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+#date
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hhmm}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hhmm}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#---------------------------データ加工----------------------------
+if [ -s ${tmpd}/TMP/ALLSIRE/${yday} ] ;then
+  cat ${tmpd}/TMP/ALLSIRE/${yday}/${phhmm}             |
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+  # 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+  # 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+  # 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+  # 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+  # 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.削除フラグ 53.新伝票番号
+  selcol -c1,51 -c53                                   |
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+  # 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+  # 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+  # 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+  # 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+  # 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.新伝票番号
+  gzip -f                                 > ${sndatd}/ALLSIRE_TOSEISENPC.${sday}_${hhmm}.gz
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+  # 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+  # 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+  # 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+  # 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+  # 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.新伝票番号
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #---------------------------データ送信----------------------------
+  # 他サーバへの同期
+  cat ${tbld}/${tblst}                                 |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+  awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6}'              |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+  ssort -k6                                            |
+  delcol -c6                                           |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 
+  while read dir target job recv end ; do
+    for host in $(svctl   -job ${job} -ctrl C -print host) ; do
+    # 送信対象SV
+      for ((datacount=1;datacount<=3;datacount++)) ; do
+      # 送信回数
+        echo "${job} ${host} ${dir} ${target} ${recv} ${end}"
+        rsync -avzr -e ssh --delete ${dir}/${target}.${sday}_${hhmm}.gz ${host}:${recv}/ < /dev/null
+        if [ $? -eq 0 ] ; then
+          break
+        else
+          sleep 60s
+          # 待ち時間
+          [ ${datacount} -eq 3 ] && touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}_${hhmm}
+        fi
+      : ; done
+    : ; done
+  : ; done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  # 全て配信したら相手サーバにセマフォを送る
+  touch ${tmp}-sem
+  cat ${tbld}/${tblst}                                 |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+  awk '$1!~/^#/{print $2,$3,$5}'                       |
+  # 1:送信フォルダ名 2:配信先JOBGROUP 3:処理END配信先
+  while read data job end ; do
+    for host in $(svctl -job ${job} -ctrl C -print host) ; do
+    # 送信対象SV
+      for ((datacount=1;datacount<=3;datacount++)) ; do
+      # 送信回数
+        [ ! -e ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}_${hhmm} ] \
+        && scp ${tmp}-sem ${host}:${end}/${data}.${sday}_${hh}.gz < /dev/null
+        # データ送信
+        if [ $? -eq 0 ] ; then
+          break
+        else
+          sleep 60s
+          # 待ち時間
+        fi
+      : ; done
+    : ; done
+  : ; done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  rm -rf ${sndatd}/ALLSIRE_TOSEISENPC.${yyyyday}_*.gz
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hhmm}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

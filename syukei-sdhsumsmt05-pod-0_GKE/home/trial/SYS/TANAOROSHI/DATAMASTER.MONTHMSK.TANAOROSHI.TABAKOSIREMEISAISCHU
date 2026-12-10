@@ -1,0 +1,80 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.MONTHMSK.TANAOROSHI.TABAKOSIREMEISAISCHU >>> タバコ仕入明細作成スケジュール
+# Usage : DATAMASTER.MONTHMSK.TANAOROSHI.TABAKOSIREMEISAISCHU [YYYYMMDD]
+#
+# Written by liu.meijun / Date: 2018/04/25
+
+HOME=/home/creat
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+rsemd=/RCV/SEMAPHORE
+shld=${HOME}/SYS/TANAOROSHI                          # バッチシェルディレクトリ
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+   exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+swait -f ${rsemd}/TABAKO_SCHU.gz.END -T 2359 || ERROR_EXIT
+
+#タバコ仕入明細作成
+shl=CHUPDATE_TABAKO_SIREMEISAI.MONTHMSK.TANAOROSI
+${shld}/${shl} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -f $tmp-*
+echo "$(basename $0) exit 0"
+exit 0

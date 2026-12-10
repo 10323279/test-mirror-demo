@@ -1,0 +1,83 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.MST.LV3TODATA >>> 本番からLV3ファイル同期
+# Usage : DATAMASTER.DAYSK.MST.LV3TODATA
+#
+# Written by yang.guoqiang / Diate :20171030
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS
+yday=$(sdate ${sday}/-1)
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+# 起動時刻の記録
+#echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+
+#存在のファイル削除
+#ssh -n 10.100.1.99 "rm -f /SYUKEI6/LV3/MST/*/* "
+#[ $? -eq 0 ] || ERROR_EXIT "データ同期エラー発生"
+
+#ssh -n 10.100.1.99 mkdir -p /SYUKEI6/LV3/MST/*/*/${sday}/
+
+#データ整理
+#ls /RCV/STOCK/SKS/MST/${yday}/*             | 
+ls /SYUKEI6/LV3/MST/*/*/${yday}*             |
+tov                                         |
+while read filename; do
+    scp ${filename} creat@10.100.1.99:${filename}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#ls /SYUKEI6/LV3/MST/*/*/${sday}*             |
+#tov                                         |
+#while read filename; do
+#    scp ${filename} creat@10.100.1.99:${filename}
+#:;done
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

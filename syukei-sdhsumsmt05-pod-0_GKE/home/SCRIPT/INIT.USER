@@ -1,0 +1,36 @@
+#!/bin/bash
+# USER起動する際実行するスクリプトの設定が可能です
+#
+# 使い方:
+#
+# echo '/opt/tomcat7.0/startup.sh' >> INIT.USER
+export LANG=ja_JP.UTF-8
+
+#環境変数からJOBの設定(INIT.CRONは環境変数追加する）
+#ユーザはほかの方式で設定された場合、そっち優先される
+/usr/bin/env                        |
+grep  '^SMART_JOB[0-9][0-9]*='      |
+sed 's/^SMART_JOB[0-9][0-9]*=//g'   > /var/tmp/envjob
+#環境変数に存在する場合優先に設定される
+[ -s /var/tmp/envjob ] && crontab /var/tmp/envjob
+sudo mkdir -p /RCV/; sudo chown trial.trial /RCV/; 
+sudo mkdir -p /RCV/DATA/; sudo chown trial.trial /RCV/DATA/; 
+sudo mkdir -p /RCV/SEMAPHORE/; sudo chown trial.trial /RCV/SEMAPHORE/; 
+sudo mkdir -p /RCV/FTP/SKS/; sudo chown -R trial.trial /RCV/FTP/SKS/; 
+sudo mkdir -p /RCV/STOCK/; sudo chown -R trial.trial /RCV/STOCK/; 
+sudo mkdir -p /RCV/STOCK/SKS/; sudo chown -R trial.trial /RCV/STOCK/SKS/; 
+sudo mkdir -p /home/trial/APDATA/; sudo chown -R trial.trial /home/trial/APDATA/; 
+sudo mkdir -p /home/trial/AP/; sudo chown -R trial.trial /home/trial/AP/; 
+sudo mkdir -p /home/trial/AP/LOG/; sudo chown -R trial.trial /home/trial/AP/LOG/; 
+sudo mkdir -p /home/trial/AP/SEMAPHORE/; sudo chown -R trial.trial /home/trial/AP/SEMAPHORE/; 
+sudo mkdir -p /home/trial/SEMAPHORE/; sudo chown -R trial.trial /home/trial/SEMAPHORE/; 
+sudo mkdir -p /home/trial/SYS/; sudo chown -R trial.trial /home/trial/SYS/; 
+sudo mkdir -p /home/trial/LOG/; sudo chown -R trial.trial /home/trial/LOG/; 
+sudo mkdir -p /JOBGROUP/; sudo chown -R trial.trial /JOBGROUP/; 
+sudo mkdir -p /JOBGROUP/SYUKEI5/; sudo chown -R trial.trial /JOBGROUP/SYUKEI5/; 
+sudo mkdir -p /JOBGROUP/SYUKEI5/TBL; sudo chown -R trial.trial /JOBGROUP/SYUKEI5/TBL; 
+sudo mkdir -p /JOBGROUP/SYUKEI5/LV3/SEISEN/HOUR/; sudo chown -R trial.trial /JOBGROUP/SYUKEI5/LV3/; 
+sudo mkdir -p /SND/; sudo chown -R trial.trial /SND/; 
+sudo mkdir -p /SND/DATA/; sudo chown -R trial.trial /SND/DATA/; 
+sudo /usr/sbin/sshd -D &
+crontab /home/trial/SYS/cron

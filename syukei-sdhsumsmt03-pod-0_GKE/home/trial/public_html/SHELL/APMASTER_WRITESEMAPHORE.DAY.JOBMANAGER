@@ -1,0 +1,168 @@
+#!/bin/bash -xv
+#
+# APMASTER_WRITESEMAPHORE.DAY.JOBMANAGER >> SEMAPHOREをまとめ
+# Usage : APMASTER_WRITESEMAPHORE.DAY.JOBMANAGER YYYYMMDD
+# 
+# 毎5分钟 実行する
+
+# 走行ログの記録
+#echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d).$(date +%H%M%S)" &> /dev/null
+#exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d).$(date +%H%M%S)
+
+#////////////////////////////////////////////////////////////////
+# 初期設定
+#////////////////////////////////////////////////////////////////
+
+# パス/LANGの設定
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+
+# 変数の定義
+yday=$(sdate ${sday}/-1)        # 昨日
+logd=${HOME}/LOG                # ログディレクトリ
+semd=${HOME}/SEMAPHORE          # セマフォディレクトリ
+tmp=/tmp/$(date +%Y%m%d%H%M)
+datad=/home/trial/APDATA/GET_SEMAPHORE/POMPA/DATA
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#////////////////////////////////////////////////////////////////
+# クリア処理
+#////////////////////////////////////////////////////////////////
+
+# フォルダー整備
+[ ! -d ${datad}/SEM_LIST ] && mkdir -p ${datad}/SEM_LIST
+
+# ------------------------------------------------------------------
+# 01 今日と昨日のsem対象リスト収集
+# ------------------------------------------------------------------
+### Loop対象リスト事前準備
+# 1.種類 2.PATH
+cat <<FIN | awk '$1!~/^#/{print $1,$2}' >${tmp}-list
+creat   /home/creat/SEMAPHORE           # creatユーザーのSEM
+trial   /home/trial/SEMAPHORE           # trialユーザーのSEM
+triap   /home/trial/AP/SEMAPHORE        # trial_apのSEM
+FIN
+
+:>${tmp}-yday
+:>${tmp}-sday
+cat ${tmp}-list                                                         |
+# 1.種類 2.PATH
+while read dataflg pathd ; do
+
+    ### 例:/home/creat/SEMAPHORE
+    if [ -d ${pathd} ] ; then
+        ls ${pathd}/*${yday}* 2>/dev/null                               |
+        sed 's/\// /g'          |selcol -cNF                            |
+        # SEM 例: APMASTER_SEM.DAY.SYSTEMMENTE.smart1.END.20220126
+        crossjoin <(echo ${dataflg}) -                                  >>${tmp}-yday
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        ls ${pathd}/*${sday}* 2>/dev/null                               |
+        sed 's/\// /g'          |selcol -cNF                            |
+        # SEM 例: APMASTER_SEM.DAY.SYSTEMMENTE.smart1.END.20220126
+        crossjoin <(echo ${dataflg}) -                                  >>${tmp}-sday
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+
+:;done
+
+# ------------------------------------------------------------------
+# 02 5分毎実行するとき 当前実行と前次実行と比較で UPLOAD対象計算
+# ------------------------------------------------------------------
+y_rowc=$(rowc ${tmp}-yday)      # 昨日sem数
+s_rowc=$(rowc ${tmp}-sday)      # 今日sem数
+
+:>>${tmp}-yday_sem
+### 昨日分処理
+if [ ${y_rowc} -gt 0 ] ; then
+
+    cat ${tmp}-yday             |kuniq -k1,2                            >${tmp}-yday_sem
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### semリスト存在する場合
+    if [ -e ${datad}/SEM_LIST/${yday} ] ; then
+        hejoin -k1,2 -v ${datad}/SEM_LIST/${yday} ${tmp}-yday_sem       >${tmp}-yday_sem_upload
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+   ### semリスト存在しない場合
+   else
+        cat ${tmp}-yday_sem                                             >${tmp}-yday_sem_upload
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+fi
+
+:>${tmp}-sday_sem
+### 今日分処理
+if [ ${s_rowc} -gt 0 ] ; then
+
+    cat ${tmp}-sday             |kuniq -k1,2                            >${tmp}-sday_sem
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### semリスト存在する場合
+    if [ -e ${datad}/SEM_LIST/${sday} ] ; then
+        hejoin -k1,2 -v ${datad}/SEM_LIST/${sday} ${tmp}-sday_sem       >${tmp}-sday_sem_upload
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+   ### semリスト存在しない場合
+   else
+        cat ${tmp}-sday_sem                                             >${tmp}-sday_sem_upload
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+fi
+
+if [ -s ${tmp}-sday_sem_upload ] ; then
+    cat ${tmp}-sday_sem_upload                                          |
+    selcol -c2                        |kuniq -k1                        |
+    while read sema ; do
+        writesema -s ${sema} -d "getsema"
+    :;done
+fi
+
+# 今回入手した全てのSEMAPHOREを既存位置に置く
+cat ${tmp}-sday_sem                                                     >${datad}/SEM_LIST/${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-yday_sem_upload ] ; then
+    cat ${tmp}-yday_sem_upload                                          |
+    selcol -c2                        |kuniq -k1                        |
+    while read sema ; do
+        writesema -s ${sema} -d "getsema"
+    :;done
+fi
+
+# 今回入手した全てのSEMAPHOREを既存位置に置く
+cat ${tmp}-yday_sem                                                     >${datad}/SEM_LIST/${yday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 既存の履歴ファイルの削除
+if [ -e ${datad}/SEM_LIST ] ; then
+  cd ${datad}/SEM_LIST
+  find . -ctime +14 -type f -exec rm -rf {} \;
+fi
+
+#cat ${tmp}-sday_sem_upload
+
+#////////////////////////////////////////////////////////////////////////////
+# 終了
+#////////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+exit 0

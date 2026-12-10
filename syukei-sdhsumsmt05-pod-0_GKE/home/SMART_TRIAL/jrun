@@ -1,0 +1,3 @@
+#!/bin/bash
+
+java -jar /home/SMART_TRIAL/jrun.jar $@ 

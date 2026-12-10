@@ -1,0 +1,110 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_SYSTEMROSU.DAYSK.ALLSIRE >>> 仕入データ 作成（システムロス)
+#   入力パラメータYYYYMMDDの日単位で、仕入明細履歴 から
+#  
+# Usage : CHUPDATE_SYSTEMROSU.DAYSK.ALLSIRE YYYYMMDD
+#
+# Written by Xu.Kailing /Date: 20160628
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+hhmm=$2
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tmpd=/SYUKEI5/TMP                         # 一時データ保管ディレクトリ
+upday=$(date +%Y%m%d)
+shld=${HOME}/SYS
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT_${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+shelld=LOGIC.CHUPDATE_SYSTEM_ROSU.DAYSK.ALLSIRE
+
+
+#目標ディレクトリの確認・作成
+mkdir -p ${lv3d}/HAIKI/TANPIN_SYSTEM_ROSU
+mkdir -p ${lv3d}/HAIKI/TANPIN_SYSTEM_ROSU_DAYLIST
+
+:>${tmp}-new
+zcat ${lv2d}/HAIKI/HAIKI_TRAN/${sday}/${hhmm}.gz         |
+# 1.値上下日 2.伝票ID 3.伝票履歴先頭ID 4.伝票区分 5.伝票番号 6.店舗コード 7.部門コード 8.値上下区分
+# 9.合計旧売価金額 10.合計新売価金額 11.計上日 12.削除フラグ 13.登録日 14.登録時刻 15.登録者コード 16.登録機能ID
+# 17.登録操作ID 18.行番号 19.数量（1000倍小数） 20.原単価（1000倍小数） 21.旧売単価 22.新売単価 23.商品コード 24.理由区分
+# 25.同一伝票枝番 26.売価金額 27.ベンダーCD 28.ラインCD 29.販売開始日
+selrow -e '$8==4'                                        |
+selrow -e '$1>20070101'                                  |
+selcol -c1 -c6 -c23 -c28 -c7 -c19 -c21,22 -c9,10         |
+# 1.値上下日  2.店舗コード 3.商品コード 4.ラインCD 5.部門コード 6.数量（1000倍小数）
+# 7.旧売単価 8.新売単価 9.合計旧売価金額 10.合計新売価金額
+fmtfixed -w4 -c2 -c4,5                                   |
+fmtfixed -w20 -c3                                        |
+awk '{print $1,$2,$3,$4,$5,$6/1000,$7,$8,($8-$7)*$6/1000,"'${sday}'""'${hhmm}'""00"}'  |
+# 1.値上下日  2.店舗コード 3.商品コード 4.ラインCD 5.部門コード 6.数量
+# 7.旧売単価 8.新売単価 9.システムロス金額 10.更新日時
+ssort -k1,3                                              >${tmp}-new
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+kuniq -k1 ${tmp}-new > ${tmp}-days-new
+[ $? -eq 0 ] || ERROR_EXIT
+
+#既存対象日取得
+:>${tmp}-days-old
+
+if [ -s ${lv3d}/HAIKI/TANPIN_SYSTEM_ROSU_DAYLIST/${sday}.gz ]; then
+  zcat ${lv3d}/HAIKI/TANPIN_SYSTEM_ROSU_DAYLIST/${sday}.gz    > ${tmp}-days-old
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+cat ${tmp}-days-old ${tmp}-days-new                        |
+kuniq -k1                                                  |
+awk '{print "'${sday}'",$1,"'${tmp}-new'"}'                |
+sparallel -n5 ${shld}/${shelld}:%1%2%3                     >$tmp-ret_info
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ $(awk '$4=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+
+# 対象日
+cat ${tmp}-days-old ${tmp}-days-new                        |
+kuniq -k1                                                  |
+gzip -cf -                      > ${lv3d}/HAIKI/TANPIN_SYSTEM_ROSU_DAYLIST/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT_${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

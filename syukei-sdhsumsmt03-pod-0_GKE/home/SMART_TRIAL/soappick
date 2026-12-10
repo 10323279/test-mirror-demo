@@ -1,0 +1,67 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+
+# Wirtten by Ma.Guicheng 2013/07/23
+# Usage soappick -n<nodename> [filename]
+# node名前として、nodeの内容をもらう	
+# Version 1.0
+
+
+from xml.dom.minidom import parse, parseString
+import sys, re, getopt
+pattern = "None"
+soapStr = ""
+def usage():
+    print 'Usage: soappick -n<nodename> [filename]'
+    print 'パラメーター:-nは指定必要です.'
+try:
+    opts, args = getopt.getopt(sys.argv[1:], 'n:', ["help"])
+    # オプションのチェック
+    if(len(sys.argv) == 1):
+        print '-h or --help for detail'
+        sys.exit()
+    if(len(opts) == 0):
+	usage()
+	sys.exit()
+    for opt, val in opts:
+	if opt in ('-h', '--help'):
+	    usage()
+            sys.exit()
+	else:
+	    pattern = val
+except getopt.GetoptError:
+    usage();
+    sys.exit()
+if args:
+    for line in open(args[0]):
+	# remove leading and trailing whitespace
+        line = line.strip();
+        soapStr += line + "\n";
+else:
+    for line in sys.stdin:
+        # remove leading and trailing whitespace
+        line = line.strip()
+        soapStr += line + "\n"
+
+#soapメッセージのdomオブジェクト作成
+soapStr = soapStr[ 0:len(soapStr) - 1 ]
+dom = parseString(soapStr)
+silde = dom.firstChild
+cnds = silde.childNodes
+contents = []
+
+def getText(cnds) :
+    for nd in cnds :
+        if (nd.nodeType == nd.TEXT_NODE):
+            continue
+        elif (nd.nodeType == nd.ELEMENT_NODE and nd.nodeName == pattern):
+	    contents.append(nd.firstChild.data)
+        if nd.hasChildNodes():
+            getText(nd.childNodes)
+        else :
+            break
+#nodeの内容を取る
+getText(cnds)
+
+if (len(contents) > 0):
+    print ''.join(contents)

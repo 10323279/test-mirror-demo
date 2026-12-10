@@ -1,0 +1,104 @@
+#!/bin/bash -xv
+#
+# EDI_FORM_OUTPUT.SEARCH :電子マネー・ビール券帳票作成
+# sday: 処理日付
+# Author :YUHAITENG Date 20171110
+
+#ログディレクトリ定義
+logd=/home/trial/AP/EDISYSTEM/LOG
+
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+sday=$(date +%Y%m%d)
+money=$1
+beer=$2
+gold=$3
+start_date=$4
+end_date=$5
+buy_date=$6
+business_date=$7
+
+# 変数定義
+#tbl_in=WK_PURCHASE_DETAIL
+lv3=/SYUKEI3/LV3/
+day_h=/SYUKEI3/LV3/DAILY_DAY_H
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+HOME=/home/trial
+semd=${HOME}/SEMAPHORE
+FMT=${HOME}/AP/EDISYSTEM/FMT
+download=${HOME}/AP/EDISYSTEM/DOWNLOAD
+downloadtime=$(date +%Y%m%d)_$(date +%H%M%S)
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#EXCEL出力↓
+#sheet1電子マネー
+#1:売上日付 2:店舗コード 3:営業日 4:チャージ金額
+if [ ${money} -eq 1 ];then
+  sdate -e ${start_date} ${end_date} |tov | 
+  while read a ; do 
+  zcat ${lv3}/DENSIMONEY/$a.gz |
+  selcol -c1,2 -c13,14 >> ${tmp}-money
+  :;done
+  ssort -k1,3 ${tmp}-money | sumup -k1,3 -c4 > ${tmp}-money-list
+  echo FILLDATA 1 A2 ${tmp}-money-list >> $tmp-script
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#sheet2ビール券
+#1:売上日 2:拠点CD 3:レジ番号 4:取引番号 5:営業日 6:財務計上日 7:売上日時 8:レジ担当CD 9:取消区分
+#10:返品区分 11:取引区分 12:入金種別 13:入金金額 14:出金種別 15:出金金額 16:支払金額01 17:支払金額02
+#18:支払金額03 19:支払金額04 20:支払金額05 21:支払金額06 22:支払金額07 23:支払金額08 24:支払金額09
+#25:支払金額10 26:外税対象金額 27:外税金額 28:内税対象金額 29:内税金額 30:非課税金額 31:顧客CD
+#32:今回発生ポイント 33:今回発生エコポイント 34:単品ポイント 35:部門倍率ポイント 36:レジ通過客数 37:更新日時
+if [ ${beer} -eq 1 ];then
+	if [ ${business_date} -eq 0 ];then
+		zcat ${day_h}/${buy_date}/* | awk '$22!=0' > ${tmp}-beer-list
+	else
+		zcat ${day_h}/${buy_date}/* | awk '$5=="'${business_date}'"&&$22!=0' > ${tmp}-beer-list
+	fi
+echo FILLDATA 2 A2 ${tmp}-beer-list >> $tmp-script
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#sheet3金券
+#1:売上日 2:拠点CD 3:レジ番号 4:取引番号 5:営業日 6:財務計上日 7:売上日時 8:レジ担当CD 9:取消区分
+#10:返品区分 11:取引区分 12:入金種別 13:入金金額 14:出金種別 15:出金金額 16:支払金額01 17:支払金額02
+#18:支払金額03 19:支払金額04 20:支払金額05 21:支払金額06 22:支払金額07 23:支払金額08 24:支払金額09
+#25:支払金額10 26:外税対象金額 27:外税金額 28:内税対象金額 29:内税金額 30:非課税金額 31:顧客CD
+#32:今回発生ポイント 33:今回発生エコポイント 34:単品ポイント 35:部門倍率ポイント 36:レジ通過客数 37:更新日時
+if [ ${gold} -eq 1 ];then
+	if [ ${business_date} -eq 0 ];then
+		zcat ${day_h}/${buy_date}/* | awk '$20!=0' > ${tmp}-gold-list
+	else
+		zcat ${day_h}/${buy_date}/* | awk '$5=="'${business_date}'"&&$20!=0' > ${tmp}-gold-list
+	fi	
+echo FILLDATA 3 A2 ${tmp}-gold-list >> $tmp-script
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+mkExcel -t${FMT}/EDI_FORM_OUTPUT.xlsx -o${download}/EDI_FORM_OUTPUT_${downloadtime}.xls -S$tmp-script
+echo "/EDISYSTEM3/DOWNLOAD/EDI_FORM_OUTPUT_${downloadtime}.xls"
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >>${logd}/EDI_FORM_OUTPUT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

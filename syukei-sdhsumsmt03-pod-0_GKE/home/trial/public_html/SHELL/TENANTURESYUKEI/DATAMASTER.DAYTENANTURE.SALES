@@ -1,0 +1,132 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYTENANTURE.SALES >>> テナント売上加工
+# Usage : TENANTURE_KAKOU.SEARCH　[filename1]　[filename2]
+# Written by weiyongmei 20201021 
+# Modified by weiyongmei 20201125 過去修正分対応
+#////////////////////////////////////////////////////////////////////
+# 初期設定
+#///////////////////////////////////////////////////////////////////
+#環境変数設定
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+#ログディレクトリ定義
+logd=/home/trial/AP/TENANTURESYUKEI/LOG
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+tbld=/SYUKEI3/TBL              # 共通テーブルディレクトリ
+lv3d=/SYUKEI3/LV3                               # LV3ディレクトリ
+jbgrop=${lv3d}/TENANTURESYUKEI                  # 日々テナント売上
+trnd=${lv3d}/DAILY_DAY_D                        # 日別売上集計
+mstd=${jbgrop}/MST                              #　マスタディレクトリ                      
+shld=/home/trial/AP/SHELL/TENANTURESYUKEI       #シェールディレクトリ
+pompd=/home/trial/APDATA/TENANTURESYUKEI/POMPA/DATA #日々売上データ
+kakoflg=0                                      #過去分売上修正対応
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/TENJANTAX
+
+if [ $# -eq 2 ] ; then
+    saleday=$1
+    branch=$2                                   #店別復旧用
+    kakoflg=1                                   #過去分売上修正対応
+elif [ $# -eq 1 ] ; then
+ saleday=$1
+ branch=0                                      #全店復旧
+ kakoflg=1                                    #過去分売上修正対応
+elif [ $# -eq 0 ] ; then
+ sday=$(date +%Y%m%d)
+ saleday=$(sdate ${sday}d/-1)
+ branch=0                                      #通常パターン
+ minsaleday=$(sdate ${sday}d/-15)              #履歴分データ処理のため最小売上日
+else
+    exit 1
+fi
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  exit -1
+}
+
+######### GcsからTENJANTAXデータ取得
+[ -d ${mstd}/TENJANTAX ] || mkdir -p ${mstd}/TENJANTAX
+rclone copy -v gs:${gcsd}/ ${mstd}/TENJANTAX/
+
+#########売上日
+[ ! -e ${trnd}/${saleday} ] && exit 0
+if [ ${branch} -eq 0 ] ; then 
+ ### ---------売上情報加工----------------------------------
+ cat ${mstd}/MSTTENPOTENANT                                                            |
+ #1．テナントCD 2.店CD　3.部門
+ selcol -c2                                                                            |
+ kuniq -k1                                                                             |
+ while read branch;do
+  if [ -e ${mstd}/TENJANTAX/${branch}.gz ] ; then 
+   shl=CHUPDATE.DAYTENANTURE.TECTAXSYORI
+   ${shld}/${shl} ${branch} ${saleday}
+   [ $? -ne 0 ] && ERROR_EXIT
+  else
+   shl=CHUPDATE.DAYTENANTURE.AZURETAXSYORI
+   ${shld}/${shl} ${branch} ${saleday}
+   [ $? -ne 0 ] && ERROR_EXIT
+  fi
+ done 
+ #過去分売上データ修正(通常のパターンのみ)
+ if [ ${kakoflg} -eq 0 ]; then 
+ cat ${tbld}/SND_OVER/${sday}.DAILY.DAY.D.LIST                                       |
+ #1.売上日 2.店CD 3.更新日時 4.転送日時
+ selrow -e '$1<"'${saleday}'"&&$1>="'${minsaleday}'"'                                 |
+ #1.売上日 2.店CD 3.更新日時 4.転送日時
+ selcol -c1,3                                                                        |
+ #1.売上日 2.店CD 3.更新日時
+ hejoin  -k2 <(cat ${mstd}/MSTTENPOTENANT|selcol -c2|kuniq -k1)                      |
+ #1.売上日 2.店CD 3.更新日時
+ ssort -k1,2                                                                         |
+ while read re_saleday re_branch re_update;do
+ zcat ${trnd}/${re_saleday}/${re_branch}.gz                                          |
+  #1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.取引明細番号  7.財務計上日 
+ #8.計上会社CD 9.売上日時 10.JAN 11.税区分 12.ラインCD 13.部門CD  14.ミニ部門CD 15.品種CD  
+ #16.品目CD 17.原単価 18.売単価 19.原価額 20.売上数量 21.売上金額 22.税金額 23.売価変更タイプ 
+ #24.値割数量 25.値割金額  26.システムロス金額 27.レジラインCD 28.レジ部門CD 29.レジ原単価 
+ #30.レジ売単価 31.ベンダーCD 32.単品ポイント 33.部門倍率ポイント 34.更新日時  
+ selcol -c2 -c13 -c34                                                                |
+ # 1.拠点CD（店CD）　2.部門　3.更新日時
+ hejoin -k1,2 <(cat ${mstd}/MSTTENPOTENANT|selcol -c2,3|kuniq -k1,2|ssort -k1,2) -   |
+ # 1.拠点CD（店CD）　2.部門　3.更新日時
+ selrow -e '$3>="'${re_update}'"'                                                    >${tmp}-modified
+ if [ -s ${tmp}-modified ];then 
+  if [ -e ${mstd}/TENJANTAX/${re_branch}.gz ] ; then 
+   shl=CHUPDATE.DAYTENANTURE.TECTAXSYORI
+   ${shld}/${shl} ${re_branch} ${re_saleday}
+   [ $? -ne 0 ] && ERROR_EXIT
+  else
+   shl=CHUPDATE.DAYTENANTURE.AZURETAXSYORI
+   ${shld}/${shl} ${re_branch} ${re_saleday}
+   [ $? -ne 0 ] && ERROR_EXIT
+  fi
+ fi
+ done 
+fi
+#------店別分
+else
+  if [ -e ${mstd}/TENJANTAX/${branch}.gz ] ; then 
+   shl=CHUPDATE.DAYTENANTURE.TECTAXSYORI
+   ${shld}/${shl} ${branch} ${saleday}
+   [ $? -ne 0 ] && ERROR_EXIT
+  else
+   shl=CHUPDATE.DAYTENANTURE.AZURETAXSYORI
+   ${shld}/${shl} ${branch} ${saleday}
+   [ $? -ne 0 ] && ERROR_EXIT
+  fi
+fi
+##データ削除
+sday=$(date +%Y%m%d)
+rm_day=$(sdate ${sday}d/-31)
+if [ -e ${pompd}/${rm_day} ] ;then
+    rm -rf ${pompd}/${rm_day}
+fi   
+#/////////////////////////////////////////////////////////////////////////
+##終了
+rm -f $tmp-*
+exit 0

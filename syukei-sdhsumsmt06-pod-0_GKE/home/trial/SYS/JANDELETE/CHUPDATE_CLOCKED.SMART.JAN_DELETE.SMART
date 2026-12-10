@@ -1,0 +1,110 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.SMART.JAN_DELETE.SMART >>> (SMART)JAN対象削除
+#
+# Usage : CHUPDATE_CLOCKED.SMART.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-21
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 4 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+shld=/home/creat/SYS/JANDELETE
+sday=$(date +%Y%m%d)
+yday=$(sdate ${sday}d/-1)                 # 処理日昨日
+yyday=$(sdate ${sday}d/-2)                # 処理日先先日
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+syukei=$1
+address=$2
+filename=$3
+col=$4
+outd=/${syukei}/LV3/JANDELETE/OUTDATA
+backupd=/${syukei}/LV3/JANDELETE/BACKUP
+getd=/${syukei}/LV3/JANDELETE/GETDATA/TODO
+mkdir -p ${outd}
+mkdir -p ${backupd}
+mkdir -p ${getd}
+
+if [ -s ${address}/${filename} ];then
+  zcat ${getd}/todo.gz                                                         |
+  fmtfixed -w20 -c1                                                            |
+  ssort -k1                                                                    >${tmp}-todo
+  [ -s ${getd}/todo.gz ] || ERROR_EXIT
+
+  #バックアップのアドレス
+  if echo ${address}/${filename} | grep -q "\.gz"; then
+    echo ${filename}                                                           |
+    sed 's/'${yday}'.*\.gz//g'                                                 |
+    sed 's/'${sday}'.*\.gz//g'                                                 >${tmp}-backup_address
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  else
+    echo ${filename}                                                           |
+    sed 's/'${yday}'.*//g'                                                     |
+    sed 's/'${sday}'.*//g'                                                     >${tmp}-backup_address
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+
+  backupAddress=$(cat ${tmp}-backup_address|selcol -c1)
+  mkdir -p ${backupd}/${backupAddress}
+  ##2年以前クリア
+  nowYear=${sday:0:4}
+  newYear=$((${nowYear}-3))
+  rm -rf ${backupd}/${backupAddress}/${newYear}*
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  
+  if [ -e ${address}/${filename} ] ; then
+      ##1.バックアップ
+      cp ${address}/${filename} ${backupd}/${backupAddress}
+
+      ##2.削除処理
+      if echo ${address}/${filename} | grep -q "\.gz"; then
+        zcat ${backupd}/${filename}                                            |
+        hejoin -v -k${col} ${tmp}-todo -                                       |
+        gzip                                                                   >${address}/${filename}
+      else
+        cat ${backupd}/${filename}                                             |
+        hejoin -v -k${col} ${tmp}-todo -                                       >${address}/${filename}
+      fi
+  fi
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

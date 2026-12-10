@@ -1,0 +1,334 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+
+# Written by frank.jiao
+# Usage: dbget -C,--conn <Connection Name> 
+#             -S,--sql <SQL statement> 
+#             -f, --format <format file> (PIPE不可)
+#	      [-d, --database <database name>]
+#	      [SQLFILE]
+
+import os, sys, re, getopt
+import signal
+import tempfile
+from datetime import datetime
+import subprocess
+
+#全体関数
+def show_help_and_exit():
+	print >>sys.stderr, 'Usage:  dbget [options] [SQLFILE]'
+
+	print >>sys.stderr, '引数一覧:'
+	print >>sys.stderr, '\t-C 接続名'
+	print >>sys.stderr, '\t-d データベース'
+	print >>sys.stderr, '\t-S SQL直接指定'
+	print >>sys.stderr, '\t-F 出力レイアウト設定文字列'
+	print >>sys.stderr, '\t-f 出力レイアウト設定ファイル'
+
+
+	print >>sys.stderr, '説明:'
+	print >>sys.stderr, '\t1.-C [接続名]は/home/DB/SQLSVR_CONNに設定する必要があります'
+	print >>sys.stderr, '\t2.-S [SQL直接指定]が指定されてない場合[SQLFILE]からデータ抽出SQL分を読み出す'
+	print >>sys.stderr, '\t3.-F [出力レイアウト設定文字列]:'
+	print >>sys.stderr, '\t\t[列番号]:[列タイプ]:[出力設定]:[NULL文字];'
+	print >>sys.stderr, ''
+	print >>sys.stderr, '\t\t[列タイプ]-> DT(日付)/CD(コード)/-(通常)'
+	print >>sys.stderr, '\t\t[DT]:[出力設定]-> '
+	print >>sys.stderr, '\t\t\tYYYYmmdd '
+	print >>sys.stderr, '\t\t\tYYYYmmddHHMM '
+	print >>sys.stderr, '\t\t\tYYYYmmddHHMMSS '
+	print >>sys.stderr, '\t\t\tYYYYmmddHHMMSSFFF '
+	print >>sys.stderr, '\t\t[CD]:[出力設定]-> '
+	print >>sys.stderr, '\t\t\t桁数（左側0詰め) '
+	print >>sys.stderr, '\t\t[-]:[出力設定]-> '
+	print >>sys.stderr, '\t\t\t- 固定 '
+	print >>sys.stderr, '\t\t[NULL文字]-> '
+	print >>sys.stderr, '\t\t\tnullをユーザー指定文字に変換 '
+	print >>sys.stderr, '\t4.-f [出力レイアウト設定ファイル]が指定の場合-Fが無効になります'
+	
+	
+	
+
+	print >>sys.stderr, 'Version: 1.0'
+	
+	sys.exit(1)
+
+#conn info
+# /home/FMT/SQLSVR_CONN
+# 1.名前 2.Server/ip 3.uid 4.pwd
+def read_conninfo(cname):
+	path = '/home/DB/SQLSVR_CONN'
+	result = []
+	try:
+		f = open(path)
+		line = f.readline()
+		while line:
+			li = re.split('[ ]+', line[:-1])
+			if len(li) < 4:
+				continue
+			if li[0] == cname:
+				result.append((li[1],(li[2], li[3])))
+				break
+			line = f.readline()
+	except IOError, (errno, strerror):
+		print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, path)
+	if len(result) == 0:
+		print >>sys.stderr, '%s 接続名が存在しません' % __cname
+        	print >>sys.stderr, 'システム管理者と連絡してください'	
+		return None
+	else:
+		return result[0]
+
+
+#format string
+def call_format(formatstr):
+	dic = {'DT':[], 'CD':[], '-':[]}
+	dt_list = {"YYYYmmdd":None, "YYYYmmddHHMM":None, "YYYYmmddHHMMSS":None, "YYYYmmddHHMMSSFFF":None}
+
+	formatstr = formatstr.replace('\n','').replace(' ','')
+	rows = re.split(';', formatstr)
+	for line in rows:
+		items = re.split(':',line)
+		if len(items) == 1 and items[0] == '':
+			continue
+		if len(items) != 4:
+			print >>sys.stderr, 'dbget:無効なFORMAT表現: %s' % line
+			print >>sys.stderr, '例： 列番号:列タイプ:出力タイプ:NULL値;'
+			return None
+		if not items[0].isdigit():
+			print >>sys.stderr, 'dbget:無効なFORMAT表現: %s, 列番号指定が間違っている' % line
+			print >>sys.stderr, '例： 列番号:列タイプ:出力タイプ:NULL値;'
+			return None
+		if items[3] == "":
+			print >>sys.stderr, 'dbget:無効なFORMAT表現: %s, NULLの時のディフォルト値指定が必要です' % line
+			print >>sys.stderr, '例： 列番号:列タイプ:出力タイプ:NULL値;'
+			return None
+		if items[1] == "DT":
+			if not dt_list.has_key(items[2]):
+				print >>sys.stderr, 'dbget:無効なFORMAT表現: %s, 出力タイプ指定が限定されています ' % line
+				print >>sys.stderr, "指定可能：YYYYmmdd/YYYYmmddHHMM/YYYYmmddHHMMSS/YYYYmmddHHMMSSFFF"
+				return None
+			dic['DT'].append([items[0], items[2], items[3]])
+		elif items[1] == "CD":
+			if not items[2].isdigit():
+				print >>sys.stderr, 'dbget:無効なFORMAT表現: %s, 出力タイプ指定が限定されています ' % line
+				print >>sys.stderr, '指定可能：数字'
+				return None
+			dic['CD'].append([items[0], items[2], items[3]])
+		elif items[1] == "-":
+			dic['-'].append([items[0], items[2], items[3]])
+		else:
+			print >>sys.stderr, 'dbget:無効なFORMAT表現: %s, 列タイプ%s指定識別できない' % (line, items[1])
+			print >>sys.stderr, '例： 列番号:列タイプ:出力タイプ:NULL値;'
+			return None
+	#print >>sys.stderr, dic
+	return dic
+#cleaning call
+def call_cleaning(tempfile, formatdic):
+	bash = []
+	#cat tempfile
+	bash.extend(['cat', tempfile])
+	#文字列にある改行コード(\r\n)をなくす
+	bash.extend(['|', 'tr', '-d', '\'\\n\'' ])
+	bash.extend(['|', 'tr', '-d', '\'\\r\'' ])
+
+	#スペースを_へ変更
+	bash.extend(['|', 'tr', '\' \'', '_'])
+	#TABを_へ変更
+	bash.extend(['|', 'tr', '\'\\t\'', '_'])
+	#'\0'を_へ変換
+	bash.extend(['|', 'tr', '\'\\000\'', '_'])
+		
+	#列区切りをスペースへ変更
+	bash.extend(['|', 'tr', '\'\\001\'', '\' \''])
+
+	#行区切りを\nへ変更
+	bash.extend(['|', 'tr', '\'\\002\'', '\'\\n\''])
+
+	#DTの追加
+	dt_items = formatdic['DT']
+	for item in dt_items:
+		bash.extend(['|', 'dbget_datetime', '-c', item[0], '-e', item[1], '-n', item[2]])
+
+	#CDの追加
+	cd_items = formatdic['CD']
+	for item in cd_items:
+		bash.extend(['|', 'dbget_code', '-c', item[0], '-e', item[1], '-n', item[2]])
+	
+
+	#normal
+	nor_items = formatdic['-']
+	for item in nor_items:
+		bash.extend(['|', 'dbget_normal', '-c', item[0], '-n', item[2]])
+
+	#全体null
+	bash.extend(['|', 'dbget_null'])
+
+
+	#エラーチェック
+        bash.extend([';'])
+        bash.extend(['exit', '$(errchk ${PIPESTATUS[@]})'])
+
+	#print >>sys.stderr, " ".join(bash)
+	#サブプロセス
+	child = 0       
+        try:
+                #サブプロセス起動＆終了待ち
+                child = subprocess.call(" ".join(bash), shell=True)
+        except OSError, (errno, strerror):
+                print >>sys.stderr, "bcp error(%s):%s" % (errno, strerror)
+                return errno	
+	return child
+
+#bcp call
+def call_bcp(tempfile, sqlstr, conninfo, database):
+	#SQL起動
+	# 1. 列区切り：0x01 行区切り: 0x02
+	print >>sys.stderr, 'dbget: bcp queryout 起動開始...'
+	print >>sys.stderr, 'dbget: 一時ファイル：%s　へデータ出力...' % __tempfile
+
+	
+	#database 指定の場合
+	bcp_args = ['bcp', '\"'+sqlstr+'\"', 'queryout', tempfile, '-c', '-t0x01', '-r0x02',  \
+		'-S',conninfo[0], '-U', conninfo[1][0], '-P', conninfo[1][1], '-d', database, '-a', '65535']
+	#print >>sys.stderr, " ".join(bcp_args)
+
+	child = 0	
+	try:
+		#サブプロセス起動＆終了待ち
+		child = subprocess.call(" ".join(bcp_args), shell=True, stdout = sys.stderr)
+	except OSError, (errno, strerror):
+		print >>sys.stderr, "bcp error(%s):%s" % (errno, strerror)
+		return errno
+
+	print >>sys.stderr, 'dbget: bpc queryout 実行終了, 終了状態: %d' % child
+	return child 
+
+#全体変数
+__cname = ""
+__sqlstr = ""
+__sqlfile = None
+__format = ""
+__formatfile = ""
+__tempfile = ""
+__database = ""
+
+
+#ユーザーより終了の場合
+def allterm(num, frame) :
+	try:
+		os.remove(__tempfile)
+	except:
+		pass
+        sys.exit(1)
+
+signal.signal(signal.SIGINT, allterm)
+signal.signal(signal.SIGTERM, allterm)
+
+#オプションチェック
+try:
+	opts, args = getopt.getopt(sys.argv[1:], 'C:S:F:f:d:h')
+	if len(opts) == 0 :
+		show_help_and_exit()
+	#オプションチェック
+	for x, y in opts:
+		if x == '-C':
+			__cname = y
+		elif x == '-S':
+			__sqlstr = y
+		elif x == '-F':
+			__format  = y
+		elif x == '-f':
+			__formatfile = y
+		elif x == '-d':
+			__database = y
+		elif x == '-h':
+        		show_help_and_exit()
+except getopt.GetoptError, (errno, strerror):
+	print >>sys.stderr, "Option処理エラー(%s):%s" % (errno, strerror ) 
+	print >>sys.stderr, "dbget -h ヘルプご参照ください" 
+	sys.exit(1)
+
+
+#必須OPT
+if __cname == "":
+	print >>sys.stderr, '-C 接続名 の指定が必要です'
+	print >>sys.stderr, "dbget -h ヘルプご参照ください" 
+	sys.exit(1)
+
+if __database == "":
+	print >>sys.stderr, '-d データベース名　の指定が必要です'
+	print >>sys.stderr, "dbget -h ヘルプご参照ください" 
+	sys.exit(1)
+
+if __sqlstr == "":
+	#引数チェック
+	try:
+		if args:
+			__sqlfile = open(args[0])
+		else:
+			__sqlfile = sys.stdin
+		
+		line = __sqlfile.readline()
+		while line:
+			__sqlstr = __sqlstr + line
+			line = __sqlfile.readline()
+		__sqlfile.close()
+	except IOError, (errno, strerror):
+		print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, args[0])
+		sys.exit(1)
+
+if __sqlstr == "":
+	print >>sys.stderr, '-S SQL直接指定 もしくは [SQLFILE] でデータ抽出SQLを指定ください'
+	print >>sys.stderr, '[SQLFILE] は空白ファイルの指定は禁止です'
+	sys.exit(1)
+
+#format情報
+if __formatfile != "":
+        try:
+		__format = ""
+		f = open(__formatfile)
+		line = f.readline()
+		while line:
+			__format = __format + line
+			line = f.readline()
+		f.close()
+        except IOError, (errno, strerror):
+                print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, __formatfile)
+                sys.exit(1)
+
+
+#一時ファイル作成
+tstr = datetime.now().strftime('%Y%m%d%H%M%S')
+fd, __tempfile = tempfile.mkstemp('.dat','dbget.'+tstr,'/tmp')
+os.close(fd)
+
+#接続情報取得
+conninfo = read_conninfo(__cname)
+if conninfo == None:
+	os.remove(__tempfile)
+	sys.exit(1)
+
+
+#FORMAT分解
+formatdic = call_format(__format)
+if formatdic == None:
+	os.remove(__tempfile)
+	sys.exit(1)
+
+#SQL起動
+rt = call_bcp(__tempfile, __sqlstr, conninfo, __database)
+if rt != 0:
+	os.remove(__tempfile)
+	sys.exit(1)
+
+#データcleaning
+rt = call_cleaning(__tempfile, formatdic)
+if rt != 0:
+	os.remove(__tempfile)
+        sys.exit(1)
+
+
+#一時ファイル削除
+os.remove(__tempfile)
+sys.exit(0)

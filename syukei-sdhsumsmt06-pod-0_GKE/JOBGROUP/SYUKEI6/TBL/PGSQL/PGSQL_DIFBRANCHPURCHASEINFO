@@ -1,0 +1,109 @@
+CREATE TABLE if not exists SCHEMA.branchpurchaseinfo_XXXX 
+     (
+                      branchcd integer NOT NULL,
+                      productcd character varying(13) NOT NULL,
+                      suppliercd integer NOT NULL,
+                      orderstartdate timestamp(3) without time zone NOT NULL,
+                      orderenddate timestamp(3) without time zone NOT NULL,
+                      shippingtype smallint NOT NULL,
+                      storehousecd integer NOT NULL,
+                      costprice numeric NOT NULL,
+                      salesprice numeric NOT NULL,
+                      mdcd integer NOT NULL,
+                      isrebated smallint NOT NULL,
+                      returntype smallint NOT NULL,
+                      sortslipno integer,
+                      minorderqty integer NOT NULL,
+                      maxorderqty integer NOT NULL,
+                      orderunit smallint NOT NULL,
+                      orderunitqty integer NOT NULL,
+                      isstoporder smallint NOT NULL,
+                      ismultisupplier smallint NOT NULL,
+                      conditiontype integer NOT NULL,
+                      purchasegroupcd integer NOT NULL,
+                      uppercd integer NOT NULL,
+                      commonsuppliercd integer,
+                      commonorderstartdate timestamp(3) without time zone,
+                      commonorderenddate timestamp(3) without time zone,
+                      commonshippingtype smallint,
+                      commonstorehousecd integer,
+                      commoncostprice numeric,
+                      commonsalesprice numeric,
+                      commonmdcd integer,
+                      commonisrebated smallint,
+                      commonsortslipno integer,
+                      commonminorderqty integer,
+                      commonmaxorderqty integer,
+                      commonorderunit smallint,
+                      commonorderunitqty integer,
+                      commonismultisupplier smallint,
+                      commonpurchasegroupcd integer,
+                      commonuppercd integer,
+                      author character varying(64) NOT NULL,
+                      maintainer character varying(64) NOT NULL,
+                      registered timestamp(6) without time zone NOT NULL,
+                      modified timestamp(6) without time zone NOT NULL,
+                      CONSTRAINT pk_branchpurchaseinfo_XXXX PRIMARY KEY (branchcd, productcd)
+                      )
+                      WITH (
+                      OIDS=FALSE
+     ) ;
+
+DELETE FROM SCHEMA.branchpurchaseinfo_XXXX AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_difbranchpurchaseinfo  wdi
+                      WHERE bpi.ProductCD = wdi.ProductCD 
+                      AND bpi.BranchCD = wdi.BranchCD 
+                      AND wdi.BranchCD = XXXX_INT
+);
+INSERT INTO SCHEMA.branchpurchaseinfo_XXXX
+              SELECT 
+                  wdi.BranchCD
+                  ,wdi.ProductCD
+                  ,wdi.SupplierCD
+                  ,wdi.OrderStartDate
+                  ,wdi.OrderEndDate
+                  ,wdi.ShippingType
+                  ,wdi.StoreHouseCD
+                  ,wdi.CostPrice
+                  ,wdi.SalesPrice
+                  ,wdi.MdCD
+                  ,wdi.IsRebated
+                  ,wdi.ReturnType
+                  ,wdi.SortSlipNo
+                  ,wdi.MinOrderQty
+                  ,wdi.MaxOrderQty
+                  ,wdi.OrderUnit
+                  ,wdi.OrderUnitQty
+                  ,wdi.IsStopOrder
+                  ,wdi.IsMultiSupplier
+                  ,wdi.ConditionType
+                  ,wdi.PurchaseGroupCD
+                  ,wdi.UpperCD
+                  ,wdi.CommonSupplierCD
+                  ,wdi.CommonOrderStartDate
+                  ,wdi.CommonOrderEndDate
+                  ,wdi.CommonShippingType
+                  ,wdi.CommonStoreHouseCD
+                  ,wdi.CommonCostPrice
+                  ,wdi.CommonSalesPrice
+                  ,wdi.CommonMdCD
+                  ,wdi.CommonIsRebated
+                  ,wdi.CommonSortSlipNo
+                  ,wdi.CommonMinOrderQty
+                  ,wdi.CommonMaxOrderQty
+                  ,wdi.CommonOrderUnit
+                  ,wdi.CommonOrderUnitQty
+                  ,wdi.CommonIsMultiSupplier
+                  ,wdi.CommonPurchaseGroupCD
+                  ,wdi.CommonUpperCD
+                  ,wdi.author
+                  ,wdi.maintainer
+                  ,wdi.registered
+                  ,wdi.modified
+              FROM
+                  rcv_coresaver.wrk_difbranchpurchaseinfo AS wdi
+              WHERE 
+                  wdi.BranchCD = XXXX_INT ;
+
