@@ -1,0 +1,11 @@
+#///////////////////////////////////////////////////////////////////
+#
+# DISTRI_ZKC.HOURSK.ALLSIRE  用配信リスト
+# 1:ディレクトリ 2:データ名 3:配信先JOBGROUP 4:配信データ先 
+# 5:配信セマフォ(エンド)先 6:配信処理END先 7:配信優先FLG
+# 8:配信FLG
+# 注意:USP送信の場合　配信FLGの設定なし　SMARTの場合　配信FLGを「.END」に設定
+#///////////////////////////////////////////////////////////////////
+/SYUKEI5/LV3/SEISEN/HOUR SIRE_MEISAI.${sday}_${hour}.gz ZKC01 /RCV/DATA /RCV/SEMAPHORE /home/creat/SEMAPHORE 1
+/SYUKEI5/LV3/SEISEN/HOUR SIRE_MEISAI.${sday}_${hour}.gz SKCUPDM /RCV/SCP/SIRE /RCV/SEMAPHORE /home/creat/SEMAPHORE 1
+/SYUKEI5/LV3/SEISEN/HOUR SIRE_MEISAI.${sday}_${hour}.gz STOCKINOUTMAKEDATA /RCV/DATA /RCV/SEMAPHORE /home/creat/SEMAPHORE 1

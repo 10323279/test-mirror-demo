@@ -1,0 +1,11 @@
+SELECT convert(varchar(8),optime,112)+replace(convert(varchar(8),optime,114),':','')  as optime
+      ,rtrim(operater)
+      ,rtrim(operatetype)
+      ,rtrim(program)
+      ,rtrim(storecd)
+      ,rtrim(macid)
+      ,rtrim(mobileip)
+      ,rtrim(url)
+  FROM [dbCyber].[dbo].[LogOperates_201903] with (nolock)  
+ where optime<'2019/03/18'
+  order by optime

@@ -1,0 +1,7 @@
+SELECT
+    RIGHT(REPLICATE('0',4)+CAST(Purchase_Group_CD AS VARCHAR),4) AS Purchase_Group_CD
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(_Purchase_Group_Name,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(_Purchase_Group_Name,' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS _Purchase_Group_Name
+    ,RIGHT(REPLICATE('0',4)+CAST(M_Purchase_Group_CD AS VARCHAR),4) AS M_Purchase_Group_CD
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(M_Purchase_Group_Name,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(M_Purchase_Group_Name,' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS M_Purchase_Group_Name
+FROM 
+    MasterUpdate.dbo.PurchaseGroupDiver

@@ -1,0 +1,2 @@
+select db_schema, db_table, db_column, backupflag ,db_id,db_ip
+from deletedb.backup_config_list;

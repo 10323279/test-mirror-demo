@@ -1,0 +1,11 @@
+SELECT convert(varchar(8),optime,112)+replace(convert(varchar(8),optime,114),':','')  as optime
+      ,rtrim(operater)
+      ,rtrim(operatetype)
+      ,rtrim(program)
+      ,rtrim(storecd)
+      ,rtrim(macid)
+      ,rtrim(mobileip)
+      ,rtrim(url)
+  FROM [dbCyber].[dbo].[LogOperates_${yyyymm}]
+where  optime>convert(varchar,dateadd(day,-1,'${YYYYMMDD}'),111) 
+ AND 	optime<convert(varchar,'${YYYYMMDD}',111)

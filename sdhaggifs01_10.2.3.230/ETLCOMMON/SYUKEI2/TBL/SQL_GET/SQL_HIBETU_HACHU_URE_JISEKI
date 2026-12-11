@@ -1,0 +1,11 @@
+SELECT
+        RIGHT( '0000'+convert (varchar,BRANCH),4 ) as 店舗CD
+        ,case when REPLACE(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(REPLACE(LTRIM(RTRIM(PROD_CD)),'?',''))),CHAR(9),''),CHAR(10),''),CHAR(13),'') )),' ','_')=''  then '00000000000000000000' else RIGHT('00000000000000000000'+   convert(varchar,REPLACE(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(REPLACE(LTRIM(RTRIM(PROD_CD)),'?',' '))),CHAR(9),''),CHAR(10),''),CHAR(13),''))),' ','_' )   ),20) end as JAN
+        ,convert(varchar,DateCode,112) as 日付
+        ,ISNULL(convert (varchar,SALES_NUM),0) as 売数
+        ,ISNULL(convert (varchar,ORDER_NUM),0) as 発注数
+        ,RIGHT( '00'+isnull(convert (varchar,ORDER_FLG),0),2 ) as 発注フラグ
+        ,RIGHT( '00'+isnull(convert (varchar,PREV_FLG),0),2 ) as 過去フラグ
+        ,ISNULL(convert (varchar,DELIVERY_NUM),0) as 納品予定数
+        ,ISNULL(convert (varchar,DISC_NUM),0) as 値引き数
+FROM OrderDataOnToday_ALLSTORE

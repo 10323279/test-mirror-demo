@@ -1,0 +1,12 @@
+SELECT
+    right(replicate('0',10)+cast(BizTalksID as varchar),10) AS 処理ID
+    ,right(replicate('0',6)+cast(DetailID as varchar),6) AS 処理明細ID
+    ,right(replicate('0',4)+cast(BranchCD as varchar),4) AS 店舗CD
+    ,right(replicate('0',20)+cast(ProductCD as varchar),20) AS 商品CD
+    ,CONVERT(VARCHAR,ExcepStartDate,112) AS 除外開始日
+    ,CONVERT(VARCHAR,ExcepEndDate,112) AS 除外終了日
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified
+FROM  
+    BizTalkShelf.dbo.SpecialSalesTempExcept
+where
+    modified >= CONVERT(VARCHAR(10),GETDATE(),111)

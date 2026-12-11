@@ -1,0 +1,15 @@
+#!/bin/bash
+
+#smartcache作成されたキャッシュを定期的にクリアする
+
+dird=$SMART_CACHE_DIR
+[ -z ${dird} ] && dird=/tmp/smartcache
+[ -d ${dird} ] || exit 0
+
+
+#3日以内アクセスなしのファイルを探し出す
+find ${dird} -type f -atime +3       |
+grep -E -e '[0-9a-z]{32}$'           |
+xargs rm -rf
+
+exit 0

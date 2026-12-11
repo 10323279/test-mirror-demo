@@ -1,0 +1,101 @@
+#!/bin/bash -xv
+#
+# DISTRI_STAFFCOST.DAY23.TB_PL_LINESALESINFOR :集計からSDHTCMDBS01サーバーまで売上部門データ転送
+#
+# Usage : DISTRI_STAFFCOST.DAY23.TB_PL_LINESALESINFOR <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Song.Yinging Date :20180719
+# Author :Sha.Sha Date :20211230 UPDATE
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI3/TBL
+lv3d=/SYUKEI3/LV3
+file=DAILY_DAY_DP
+upday=$(date +%Y%m%d)
+gcs=$(selcol -c1 ${tbld}/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#swait  -f ${semd}/DATAMASTER.DAYSK.ALLSIRE.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+echo "truncate table StaffCostsPL.dbo.WK_PL_LineSalesInfor" >$tmp-sqlscript
+
+smonth=$(echo ${sday} | substr -c1.1.6)
+smonth=$(sdate ${smonth}m/-1) #スケジュール変更のため、当月25日⇒来月５日実行
+
+#データ抽出
+sdate -d ${smonth}m                                                  |
+tov                                                                  |
+while read day ; do
+  if [ -e ${lv3d}/${file}/${day} ];then
+    zcat ${lv3d}/${file}/${day}/*.gz                                 |
+    # 1.売上日 2.拠点CD 3.計上会社CD 4.部門CD 5.ラインCD 6.原価額 7.売上数量 8.売上金額
+    # 9.売上税抜金額 10.値割数量 11.値割金額 12.システムロス金額 13.部門別客数 14.年
+    # 15.年月 16.年週 17.更新日時
+    selcol -c2 -c5 -c8 -c11                                          |
+    # 1.拠点CD 2.ラインCD 3.売上金額 4.値割金額
+    ssort -k1,2                                                      |
+    sumup -k1,2 -c3,4                                                |
+    # 1.拠点CD 2.ラインCD 3.売上金額 4.値割金額
+    fmtfloat -c1,2                                                   |
+    awk '{print "'${smonth}'",$0,"'${upday}'",0}'                    >>$tmp-data
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "DMからデータ取得失敗"
+[ -s ${tmp}-data ] || ERROR_EXIT "対象データがない"
+
+if [ -s $tmp-data ];then
+
+  #smart-cloud rclone
+  rclone copy -v ${tmp}-sqlscript gs:${gcsd}/DBSEND/MDLINK_HACHU/
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  rclone copy -v ${tmp}-data gs:${gcsd}/DBSEND/MDLINK_HACHU/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

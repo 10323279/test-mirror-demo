@@ -1,0 +1,16 @@
+#///////////////////////////////////////////////////////////////////
+#
+# LIST.SPACECLEAR_SYUKEI5.DAY.FILEDEL  ファイル保管期間管理マスタ
+# 1.データパス 2.データ保存日数 3.ユーザー 4.備考 5.FLG 
+#
+#///////////////////////////////////////////////////////////////////
+/SYUKEI5/TMP/FURIKAE                     360   trial    振替明細lv3作成中間データ(90日前)          2
+/SYUKEI5/TMP/HAIKI                       360   trial    廃棄明細lv3作成中間データ(90日前)          2
+/SYUKEI5/TMP/SIRE                        605   trial    仕入JOIN関連明細(90日前)                2
+/SYUKEI5/TMP/SIRE/JOIN_DAYLIST.*         605   trial    仕入JOIN対象日リスト(90日前)              1
+/SYUKEI5/TMP/SIRE/JOIN_ZAIMU_DAYLIST.*   360   trial    財務計上日別仕入JOIN対象日リスト(90日前)    1
+/SYUKEI5/TMP/TMP/ALLSIRE                 330   trial    全仕入明細作成一時データ(90日前)           2
+/SYUKEI5/TMP/TMP/FURIKAE                 330   trial    振替明細作成一時データ(90日前)             2
+/SYUKEI5/TMP/TMP/HAIKI                   330   trial    廃棄明細作成一時データ(90日前)             2
+/SYUKEI5/TMP/TMP/RIBETO                  330   trial    リベート明細作成一時データ(90日前)           2
+/SYUKEI5/TMP/TMP/SIRE                    330   trial    仕入明細作成一時データ(90日前)             2

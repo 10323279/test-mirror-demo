@@ -1,0 +1,107 @@
+#!/bin/bash -xv
+#
+#//DBGET_MSSQL.DAYJHX.IF_SHW_ORDERQTY >>> SHW_ORDERQTY DBGET取得
+#//Usage : DBGET_MSSQL.DAYJHX.IF_SHW_ORDERQTY
+#
+#/作成課題：週間発注
+#/作成時間：20190926
+#/作成者　：10121841xiexiaodan
+#/作成内容：SHW_ORDERQTY DBGET取得
+#/-----------------------------------------------------
+
+#/走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#------------------------------------------------------------------------
+#初期設定
+#------------------------------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 1 ];then
+sday=$1
+elif [ $# -eq 0 ];then
+sday=$(date +%Y%m%d)
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG                  # ログディレクトリ
+sysd=${HOME}/SYS
+tbld=/${jobcon}/TBL              # 共通テーブルディレクトリ
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/LIST.DBGET_MSSQL.DAYJHX.IF
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+swaitflg=0
+
+while [ ${swaitflg} -eq 0 ] ; do
+
+    ${sysd}/DBGET_MSSQL.DAYJHX.IF LIST.DBGET_MSSQL.DAYJHX.IF 0500 SHW_ORDERQTY_SWAITFLG ${sday}
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    swaitflg=$(zcat ${rcvdata}/SHW_ORDERQTY_SWAITFLG.${sday}.gz)
+
+    if [ ${swaitflg} -eq 0 -a $(date +%H%M) -lt 0600 ] ; then
+        sleep 60
+    else
+        swaitflg=1
+        [ $(date +%H%M) -ge 0600 ] && echo "生鮮の発注実績JOB失敗"
+        ${sysd}/DBGET_MSSQL.DAYJHX.IF LIST.DBGET_MSSQL.DAYJHX.IF 0500 SHW_ORDERQTY ${sday}
+        break
+    fi
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH 
+
+zcat ${rcvdata}/SHW_ORDERQTY_SWAITFLG.${sday}.gz |awk '$1==1' >${tmp}-flg
+if [ -s ${tmp}-flg ];then
+  echo "${yday} _ 02 04 0 発注_生鮮発注実績 〇 _ _ $(date +%Y%m%d%H%M%S)"  | gzip -f >>${lv3d}/UPDATEFLAG/${sday}.gz
+else
+  echo "${yday} _ 02 04 1 発注_生鮮発注実績 × 要 発注_生鮮発注実績欠落 $(date +%Y%m%d%H%M%S)"  | gzip -f >>${lv3d}/UPDATEFLAG/${sday}.gz
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

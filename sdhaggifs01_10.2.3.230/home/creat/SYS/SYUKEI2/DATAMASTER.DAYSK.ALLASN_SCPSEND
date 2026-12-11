@@ -1,0 +1,78 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLASN_SCPSEND
+# Usage : DATAMASTER.DAYSK.ALLASN_SCPSEND
+#
+# Written by Tang.NaiKun /Date: 20180313
+# Altered by: Jiang.Lan Date :20220129 集計Serverｸﾗｳﾄﾞ化
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M)
+else
+   smin=$1
+fi
+
+sday=${smin:0:8}
+hhmm=${smin:8:4}
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS/SYUKEI2
+errorFlg=0
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${smin}
+
+ERROR_EXIT()
+{
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${smin}
+  exit 1
+}
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${smin} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${smin}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+##LV3データ作成
+#shelld=CHUPDATE_MEISAI.DAYSK.ASN
+#${shld}/${shelld} ${smin}
+#[ $? -eq 0 ] || ERROR_EXIT
+
+#データ転送
+shelld=DISTRI_SCP_JIHA.DAYSK.ASN_DATA
+${shld}/${shelld} ${smin}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${smin}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

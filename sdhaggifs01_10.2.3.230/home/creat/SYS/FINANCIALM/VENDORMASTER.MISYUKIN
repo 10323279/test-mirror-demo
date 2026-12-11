@@ -1,0 +1,62 @@
+#!/bin/bash -xv
+#
+# VENDORMASTER.MISYUKIN >>>  取引先マスタ生成と転送
+# Usage : VENDORMASTER.MISYUKIN
+#
+# Written by wanghao /Date : 2021-06-07
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+tmpd=/SYUKEI1/TMP
+logd=${HOME}/LOG                               # ログディレクトリ
+semd=${HOME}/SEMAPHORE                         # セマフォディレクトリ
+
+cloudshld=${HOME}/SYS/FINANCIALM                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#Cloud Shell実行
+shl=VENDORMASTER.MISYUKIN
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+
+echo "$(basename $0) exit 0"
+exit 0
+

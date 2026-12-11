@@ -1,0 +1,20 @@
+#!/bin/bash
+#
+# ac_touch_g :touch gzip file
+#
+# Usage :    ac_touch_g  <file>
+#
+# Author: Frank Jiao Date: 16 Jan. 2012
+
+#引数判断
+if [ $# -ne 1 ]; then
+	echo "Usage: ac_touch_g  <file>" >&2
+	exit 1
+fi
+
+if [ ! -s "$1" ]; then
+	awk 'BEGIN{printf("")}' | gzip > "$1"
+fi
+
+exit 0
+

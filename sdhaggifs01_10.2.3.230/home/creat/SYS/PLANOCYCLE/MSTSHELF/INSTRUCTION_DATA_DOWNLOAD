@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# 処理名   : INSTRUCTION_DATA_DOWNLOAD >>> INSTRUCTION_DATA_DOWNLOAD
+# Usage    : INSTRUCTION_DATA_DOWNLOAD <YYYYMMDDHHMMSS> INSTRUCTION_DATA_DOWNLOAD
+#
+# Author   : written by lhl  alter by djx / Date : 2025-10-31
+# Comment  : 集計６クラウド化対応
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ; then
+    sday=$1
+fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+jobgroup=TANAWARI
+gz_all=/home/creat/SYS/PlanoCycle/INSTRUCTIONDATA/ALL
+insemd=/home/creat/SYS/PlanoCycle/INSTRUCTIONDATA/SEMAPHORE
+gcs_sema_dir=gs://snd-trc-dwh-prd/PlanoCycle/SEMAPHORE
+gcs_data_dir=gs://snd-trc-dwh-prd/PlanoCycle/INSTRUCTIONDATA
+res_data=/home/creat/SYS/PlanoCycle/INSTRUCTIONDATA/RESULT
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+#rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+#       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+#       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S) ${smin}_${lv}_${data}_${mst}" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#rm -rf ${gz_all}/${sday}
+#rm -rf ${insemd}
+#rm -rf ${res_data}/${sday}
+
+mkdir -p ${gz_all}/${sday}/
+mkdir -p ${insemd}/
+mkdir -p ${res_data}/${sday}/
+
+for index in $(seq 1 60 |tov); do
+
+ rclone copy -v gs://snd-trc-dwh-prd/PlanoCycle/SEMAPHORE/INSTRUCTIONDATAOUT.END.${sday} ${insemd}/
+ #rclone copy -v gs://snd-trc-dwh-prd/PlanoCycle/SEMAPHORE/PlanoCycle_SEMAPHORE_INSTRUCTIONDATAOUT.END.${sday} ${insemd}/
+  
+ if [ -f ${insemd}/INSTRUCTIONDATAOUT.END.${sday} ]; then
+    break
+ fi
+
+ if [ $index -lt 60 ]; then
+    sleep 60
+ fi
+
+done
+
+
+if [ -f ${insemd}/INSTRUCTIONDATAOUT.END.${sday} ];then
+  rclone copy -v ${gcs_data_dir}  ${gz_all}/${sday}/
+  [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+else
+  exit 1
+fi
+
+ls ${gz_all}/${sday}/           |
+selcol -c1 -c1                  |
+sed 's/_/ /1'                   |
+sed 's/.gz//1'                  |
+ssort -k1,2                     |
+lstrow -k1                      |
+selcol -c3                      >${tmp}-new_filelist
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+
+cat ${tmp}-new_filelist|
+while read file;do
+  mv ${gz_all}/${sday}/${file} ${res_data}/${sday}/
+  [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+:;done
+ [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+scp -rp ${res_data}/${sday} creat@10.2.7.187:/TANAWARI/PLANOCYCEL/LV2/
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+rm -r ${gz_all}/${sday}
+rm -r ${res_data}/${sday}
+rm -r ${insemd}
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S) ${smin}_${lv}_${data}_${mst}" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-* &>/dev/null
+exit 0

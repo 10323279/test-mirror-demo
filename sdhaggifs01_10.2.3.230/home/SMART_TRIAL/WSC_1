@@ -1,0 +1,52 @@
+#!/bin/bash  -xv
+#
+#wsc >>>>>>WSDLファイル作成命令(帳票系)
+#
+#Usage : WSC_2 ファイルアドレス
+#Written by wang.jun date:2011/5/5
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+#変数定義
+tmp=/tmp/$$-wsc22
+input_file=$1
+#////////////////////////////////////////////////////////
+#初期処理
+#///////////////////////////////////////////////////////
+exec 2>/home/creat/bbb
+cat ${input_file} 					|\
+sed '/^$/d' 						|\
+sed 's/\t/ /g'						|\
+sed 's/_/@@@@/g' >$tmp-input_file
+[ -e $tmp-input_file ] || exit 1
+#ヘッダファイル作成
+selcol -c1 -c2 -c8 $tmp-input_file | uniq >$tmp-head_file
+#インプットファイルを作成
+awk '$4=="IN"' $tmp-input_file | selcol -c3 -c6,7  >$tmp-in_param
+#outputファイル作成
+awk '$4=="OUT"' $tmp-input_file | selcol -c3 -c6,7  >$tmp-out_result
+#オペレーション一覧ファイルを作成
+selcol -c3 $tmp-input_file | uniq >$tmp-methods
+
+[ -e $tmp-head_file ] || exit 1
+[ -e $tmp-in_param ] || exit 1
+[ -e $tmp-out_result ] || exit 1
+[ -e $tmp-methods ] || exit 1
+#/////////////////////////////////////////////////////////
+#処理開始
+#////////////////////////////////////////////////////////
+mojihame -hXIN_COMX /home/UTL/TMPL/xxxx.wsdl $tmp-in_param 	|\
+mojihame -hXELEMENTX - $tmp-out_result 		   		|\
+mojihame -hXOUT_COMX - $tmp-methods 				|\
+mojihame -lXMESSAGEX - $tmp-methods 				|\
+mojihame -lXOPERATIONX - $tmp-methods				|\
+mojihame -lXBOPEAATIONX - $tmp-methods				|\
+mojihame - $tmp-head_file					|\
+sed 's/@@@@/_/g'
+#/////////////////////////////////////////////////////////
+#処理終了
+#/////////////////////////////////////////////////////////
+#一時ファイルを削除
+rm -f $tmp-*
+exit 0

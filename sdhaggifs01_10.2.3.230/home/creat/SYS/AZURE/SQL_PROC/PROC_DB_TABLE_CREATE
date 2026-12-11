@@ -1,0 +1,9 @@
+CREATE TABLE BuyingDB.dbo.{TABLE_NAME} (
+        ItemCode varchar(13) NOT NULL,
+        StoreCode int NOT NULL,
+        Description nvarchar(32) NOT NULL,
+        DescriptionShort nvarchar(32) NOT NULL,
+        UnitPrice money NOT NULL,
+        LastUpdateDate datetime NOT NULL,
+        CONSTRAINT PK_{TABLE_NAME} PRIMARY KEY (ItemCode)
+);

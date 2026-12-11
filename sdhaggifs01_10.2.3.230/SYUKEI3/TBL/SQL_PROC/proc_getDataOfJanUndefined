@@ -1,0 +1,13 @@
+SELECT
+        RIGHT('0000'+CONVERT(varchar,XXX),4) AS '店舗CD'
+        ,RIGHT('00000000000000000000'+CONVERT(varchar,CONVERT(decimal,LNK_JAN_COD)),20) AS 'JAN'
+	,LNK_CLS_COD as 'リンクコード'
+	,JMS_KAN_NAM as '商品名'
+	,JMS_POS_NAM as '商品名読み'
+	,JMS_STD_NAM as '規格'
+        ,case when LEN(LNK_CLS_COD)<4 then 0
+		else substring(convert(varchar,LNK_CLS_COD),1,len(LNK_CLS_COD)-4) end as '部門'
+FROM 
+	[BuyingDB].[dbo].[TEC_POS_XXX] with(nolock)
+WHERE
+	LNK_JAN_COD in ( ##STR## )

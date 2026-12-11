@@ -1,0 +1,128 @@
+#!/bin/bash -xv
+#
+#//DISTRI.DAYJHX.TRAN_JIHAX >>> データ転送(集計SVから、業務サーバへ転送)_JIHAX
+#//Usage : DISTRI.DAYJHX.TRAN_JIHAX <filelist> <jobgroup> <svname> <msflg> <YYYYMMDD> <HHMM>
+#//filelist:転送リスト (${tmp}-tranlist-new)
+#//jobgroup:配信先JOBGROUP (JIHAX101)
+#//svname:サーバ名 (jiha11)
+#//msflg:正副flg (M S)
+#//YYYYMMDD: (sday)
+#//HHMM: (0300)
+#
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190203
+#/作成者　：10004415Shaojiancheng
+#/作成内容：データ転送(集計SVから、業務サーバへ転送)_JIHAX
+#/-----------------------------------------------------
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$2_$3.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$2_$3.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/-----------------------------------------------------
+# 初期設定
+#/-----------------------------------------------------
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 6 ] && exit 1
+filelist=$1
+jobgroup_to=$2
+svname_to=$3
+msflg_to=$4
+sday=$5
+exectime=$6
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${exectime}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${exectime}_${jobgroup_to}_${svname_to}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${exectime}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+:>${tmp}-fukyu-data
+
+#//各転送先サーバの転送リストを取得する
+cat ${filelist}                                                      |
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.サーバ名 8.正副(M:正S:副) 9.配信データ先
+#10.時間点 11.待ちファイル 12.SEMファイル 13.同期の種類(0ファイル1:フォルダ) 14.ファイル最新日期 15.待ち時間点
+#16.同期方式(0:保留旧データ1:完全一致) 17.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+awk '$6=="'${jobgroup_to}'"&&$7=="'${svname_to}'"&&$8=="'${msflg_to}'"{print}' |
+kuniq -k1,17                                                         >${tmp}-tbl-list
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.サーバ名 8.正副(M:正S:副) 9.配信データ先
+#10.時間点 11.待ちファイル 12.SEMファイル 13.同期の種類(0ファイル1:フォルダ) 14.ファイル最新日期 15.待ち時間点
+#16.同期方式(0:保留旧データ1:完全一致) 17.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//初回送信
+cat ${tmp}-tbl-list     |
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.サーバ名 8.正副(M:正S:副) 9.配信データ先
+#10.時間点 11.待ちファイル 12.SEMファイル 13.同期の種類(0ファイル1:フォルダ) 14.ファイル最新日期 15.待ち時間点
+#16.同期方式(0:保留旧データ1:完全一致) 17.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+kuniq -k2               |
+#1.ファイル
+awk '{print $1,"'${tmp}'-tbl-list","'${jobgroup_to}'","'${svname_to}'","'${msflg_to}'","'${sday}'","'${exectime}'","'${tmp}'-fukyu-data"}' |
+#1.ファイル 2.転送リストファイル 3.配信先JOBGROUP 4.サーバ名 5.正副(M:正S:副) 6.処理日 7.時間点 8.実行結果
+sparallel -n3 ${sysd}/DISTRI_LOGIC.DAYJHX.TRAN_JIHAX:%1%2%3%4%5%6%7%8          >${tmp}-ret-info
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送リストより、すべて転送の後で、最新の転送状態を転送LOGへ更新する
+zcat ${lv3d}/TRANLOG/${jobgroup_to}_${svname_to}_${msflg_to}/${sday}_${exectime}.gz   |
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.サーバ名 8.正副(M:正S:副) 9.配信データ先
+#10.時間点 11.待ちファイル 12.SEMファイル 13.同期の種類(0ファイル1:フォルダ) 14.ファイル最新日期 15.待ち時間点
+#16.同期方式(0:保留旧データ1:完全一致) 17.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+ssort -k1,17                                                           >${tmp}-tranlog-old
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-fukyu-data                                                  |
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.サーバ名 8.正副(M:正S:副) 9.配信データ先
+#10.時間点 11.待ちファイル 12.SEMファイル 13.同期の種類(0ファイル1:フォルダ) 14.ファイル最新日期 15.待ち時間点
+#16.同期方式(0:保留旧データ1:完全一致) 17.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+ssort -k1,17                                                           |
+lstd -k1,16 ${tmp}-tranlog-old -                                       |
+gzip -f                                     >${lv3d}/TRANLOG/${jobgroup_to}_${svname_to}_${msflg_to}/${sday}_${exectime}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//すべてOK場合、業務サーバへ、転送完了SEMを作成する
+ngflg=$(zcat ${lv3d}/TRANLOG/${jobgroup_to}_${svname_to}_${msflg_to}/${sday}_${exectime}.gz|awk '$17=="_"||$17=="NG"'|rowc)
+okflg=$(zcat ${lv3d}/TRANLOG/${jobgroup_to}_${svname_to}_${msflg_to}/${sday}_${exectime}.gz|awk '$17=="OK"'|rowc)
+if [ ${okflg} -gt 0  -a ${ngflg} -eq 0 -a ! -e ${lv3d}/TRANLOG/${jobgroup_to}_${svname_to}_${msflg_to}/${sday}_${exectime}.gz.END ];then
+   ssh -q creat@${svname_to} ":>${rcvsemd}/TRAN_${jobgroup}.${jobgroup_to}.${svname_to}.${sday}_${exectime}.gz" </dev/null
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && touch ${lv3d}/TRANLOG/${jobgroup_to}_${svname_to}_${msflg_to}/${sday}_${exectime}.gz.END
+fi
+
+#//失敗のプロセスがあれば、全体失敗状態になる
+#//:sparallel  処理のパラメータ個数と関係があります。ERROR列が変更可能です。
+[ $(awk '$9=="ERROR"' ${tmp}-ret-info|rowc) -ne 0 ] && ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${exectime}_${jobgroup_to}_${svname_to}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${exectime}_${jobgroup_to}_${svname_to}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

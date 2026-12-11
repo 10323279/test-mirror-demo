@@ -1,0 +1,90 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_POSTGRES_DIFBAIHENSIJI:集計から売変指示マスタデータPostgres（売変サーバー）へ転送
+#
+# Usage :DISTRI_MST.DAYSK.WK_POSTGRES_DIFMTITEMRANKPRICE <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Sun.Yanjun  Date :20171003
+# updater:taroura  Date :20180503  [f_target],[seq]列を追加
+														
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+														
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+														
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="BAIHENPGSV"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="BAIHENPGSV"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="BAIHENPGSV"'|selcol -c4)
+db=pricealterdb
+tbl_in=public.tb_mdtmmso0470
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sndd=/RCV/FTP/BAIHEN
+	
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+														
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+														
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+														
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+[ -s ${sndd}/TMMSO0470_${smin}.CSV ] || ERROR_EXIT
+
+cat ${sndd}/TMMSO0470_${smin}.CSV                   |
+# 1.売変指示ID 2.店舗コード 3.商品コード 4.当初指示予定日 5.指示日
+# 6.旧売価 7.新売価 8.特売指示フラグ 9.商談ID 10.指示確定日 11.削除フラグ
+# 12.creator 13.createdate
+csv_text                                            |
+# text
+substr -c12.1.20                                    |
+# 12.creator(最大20桁)
+awk '{$4=substr($4,0,4)"/"substr($4,5,2)"/"substr($4,7,2);\
+      $5=substr($5,0,4)"/"substr($5,5,2)"/"substr($5,7,2);\
+      if(length($10)<8){$10="_";}else{$10=substr($10,0,4)"/"substr($10,5,2)"/"substr($10,7,2);}\
+      $13=substr($13,0,4)"/"substr($13,5,2)"/"substr($13,7,2)"T"substr($13,9,2)":"substr($13,11,2)":"substr($13,13,2);\
+      print}'                                        |
+#日付列加工
+sed 's/ /\|/g;s/T/ /g;s/_//g'                        > ${tmp}-data
+#同期データ
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+echo " truncate table ${tbl_in} ; " >$tmp-sql-truncate
+
+#テーブルクリア
+jrun_pg.jar -P -s${server}:${db}:${user}:${pawd} -q$tmp-sql-truncate
+[ $? -eq 0 ]|| ERROR_EXIT "テーブルクリアが失敗しました。"
+
+#データ挿入(public.tb_mdtmmso0470)
+if [ -s ${tmp}-data ] ;then
+  psql -d ${db} -h ${server} -U ${user} -t -A -c '\copy '${tbl_in}' from '\'${tmp}-data\'' with CSV DELIMITER '\''|'\'''
+  [ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+fi
+#///////////////////////////////////////////////////////////////////////////////////////////////
+														
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

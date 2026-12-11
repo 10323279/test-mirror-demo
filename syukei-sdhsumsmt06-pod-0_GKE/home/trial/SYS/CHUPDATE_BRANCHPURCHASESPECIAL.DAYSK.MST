@@ -1,0 +1,94 @@
+#!/bin/sh -xv
+#
+# CHUPDATE_BRANCHPURCHASESPECIAL.DAYSK.MST:集計販売特売差分データ作成
+#
+# Usage :CHUPDATE_BRANCHPURCHASESPECIAL.DAYSK.MST  <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Xu.Kailing  Date :20160425
+														
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+														
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+														
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_PROD_BRANCHPS
+														
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+														
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+														
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+														
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz                   |
+#1.企画コード 2.商品コード 3.店舗コード 4.発注開始日 5.発注終了日 6.納品開始日
+#7.納品終了日 8.仕入先コード 9.入数 10.入数単位 11.リードタイム 12.便区分コード
+#13.物流区分コード 14.納品先センターコード 15.発注停止区分ID 16.原価(税抜) 17.原価(税込) 18.通常発注時自動採用OFFフラグ
+#19.発注反映フラグ 20.商談ID 21.削除フラグ 22.特売区分コード 23.限定契約数 24.納品数
+#25.数量特売停止フラグ 26.数量特売終了日 27.登録日 28.登録時分秒 29.登録者コード 30.登録機能コード
+#31.登録操作コード 32.更新日 33.更新時分秒 34.更新者コード 35.更新機能コード 36.更新操作コード
+fmtfixed -w10 -c1        |
+fmtfixed -w4 -c3         |
+fmtfixed -w20 -c2        |
+ssort -k1,3              >${tmp}-new
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+:>${tmp}-old
+if [ -e ${lv3d}/MST/BRANCH_PURCHASE_SPECIAL.gz ] ;then
+  zcat ${lv3d}/MST/BRANCH_PURCHASE_SPECIAL.gz |
+  #1.企画コード 2.商品コード 3.店舗コード 4.発注開始日 5.発注終了日 6.納品開始日
+  #7.納品終了日 8.仕入先コード 9.入数 10.入数単位 11.リードタイム 12.便区分コード
+  #13.物流区分コード 14.納品先センターコード 15.発注停止区分ID 16.原価(税抜) 17.原価(税込) 18.通常発注時自動採用OFFフラグ
+  #19.発注反映フラグ 20.商談ID 21.削除フラグ 22.特売区分コード 23.限定契約数 24.納品数
+  #25.数量特売停止フラグ 26.数量特売終了日 27.登録日 28.登録時分秒 29.登録者コード 30.登録機能コード
+  #31.登録操作コード 32.更新日 33.更新時分秒 34.更新者コード 35.更新機能コード 36.更新操作コード
+  ejoin -v -k1,3  ${tmp}-new                 >${tmp}-old
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+cat ${tmp}-old ${tmp}-new          |
+#1.企画コード 2.商品コード 3.店舗コード 4.発注開始日 5.発注終了日 6.納品開始日
+#7.納品終了日 8.仕入先コード 9.入数 10.入数単位 11.リードタイム 12.便区分コード
+#13.物流区分コード 14.納品先センターコード 15.発注停止区分ID 16.原価(税抜) 17.原価(税込) 18.通常発注時自動採用OFFフラグ
+#19.発注反映フラグ 20.商談ID 21.削除フラグ 22.特売区分コード 23.限定契約数 24.納品数
+#25.数量特売停止フラグ 26.数量特売終了日 27.登録日 28.登録時分秒 29.登録者コード 30.登録機能コード
+#31.登録操作コード 32.更新日 33.更新時分秒 34.更新者コード 35.更新機能コード 36.更新操作コード
+ssort -k1,3                        |
+gzip -cf                           >${lv3d}/MST/BRANCH_PURCHASE_SPECIAL.gz 
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+														
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

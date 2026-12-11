@@ -1,0 +1,172 @@
+#!/bin/bash -xv
+#
+# LOGIC.DISTRI_DAILY_DAY_DP.TIPKG.SYSTEM >>> 日次売上明細転送
+# Usage : LOGIC.DISTRI_DAILY_DAY_DP.TIPKG.SYSTEM
+#
+# Author: Jiang.Lan /Date : 2022-04-15
+
+HOME=/home/creat
+# 走行ログの記録
+echo "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+ sday=$(date +%Y%m%d)
+else
+ sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG         # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI3/TBL
+lv3d=/SYUKEI3/LV3
+snnd=/SND/TIPKG
+stime=$(date +%Y%m%d%H%M%S)
+fday=$(echo ${stime}|substr -c1.1.8)
+fhour=$(echo ${stime}|substr -c1.9.6)
+fyday=$(sdate ${fday}/-1)
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/TIPKG
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+ touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+ echo "$1"
+ exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#転送店舗リスト
+[ -s ${tbld}/TIPKG_TENLIST ] || ERROR_EXIT
+awk '$1!~/^#/' ${tbld}/TIPKG_TENLIST | ssort -k1           > ${tmp}-ten
+[ -s ${tmp}-ten ] || ERROR_EXIT
+
+:>${tmp}-data
+:>${tmp}-bumondata
+cat ${tbld}/SND_OVER/${sday}.DAILY.DAY.D.LIST             |
+# 1:売上日 2:店舗CD 3:LV3作成日時 4:SNDデータ作成日時
+hejoin -k2 ${tmp}-ten -                                   |
+kuniq -k1,2                                               |
+# 1:売上日 2:店舗CD
+while read uredate tencode ; do
+  # 転送データ存在するかどうかチェックする
+  if [ -e ${lv3d}/DAILY_DAY_DP/${uredate}/${tencode}.gz ];then
+    zcat ${lv3d}/DAILY_DAY_DP/${uredate}/${tencode}.gz       |
+    #1:売上日 2:拠点CD 3:計上会社CD 4:部門CD 5:ラインCD 6:原価額 7:売上数量 8:売上金額
+    #9:売上税抜金額 10:値割数量 11:値割金額 12:システムロス金額 13:部門別客数
+    #14:年 15:年月 16:年週 17:更新日時
+    awk '$4=="0241"'                                         |
+    selcol -c2 -c1 -c3 -c4 -c13                              |
+    #1:拠点CD 2:売上日 3:計上会社CD 4:部門CD 5:部門別客数
+    ssort -k1,4                                               >${tmp}-bumondata
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+  # 転送データ存在するかどうかチェックする
+  if [ -e ${lv3d}/DAILY_DAY_D/${uredate}/${tencode}.gz ];then 
+    zcat ${lv3d}/DAILY_DAY_D/${uredate}/${tencode}.gz        |
+    #1:売上日 2:拠点CD 3:レジ番号 4:取引番号 5:営業日 6:取引明細番号 7:財務計上日
+    #8:計上会社CD 9:売上日時 10:JAN 11:税区分 12:ラインCD 13:部門CD 14:ミニ部門CD
+    #15:品種CD 16:品目CD 17:原単価 18:売単価 19:原価額 20:売上数量 21:売上金額
+    #22:税金額 23:売価変更タイプ 24:値割数量 25:値割金額 26:システムロス金額 27:レジラインCD
+    #28:レジ部門CD 29:レジ原単価 30:レジ売単価 31:ベンダーCD 32:単品ポイント 33:部門倍率ポイント
+    #34:更新日時
+    awk '$13=="0241"'                                        |
+    #1:売上日 2:拠点CD 3:レジ番号 4:取引番号 5:営業日 6:取引明細番号 7:財務計上日
+    #8:計上会社CD 9:売上日時 10:JAN 11:税区分 12:ラインCD 13:部門CD 14:ミニ部門CD
+    #15:品種CD 16:品目CD 17:原単価 18:売単価 19:原価額 20:売上数量 21:売上金額
+    #22:税金額 23:売価変更タイプ 24:値割数量 25:値割金額 26:システムロス金額 27:レジラインCD
+    #28:レジ部門CD 29:レジ原単価 30:レジ売単価 31:ベンダーCD 32:単品ポイント 33:部門倍率ポイント
+    #34:更新日時
+    selcol -c2 -c1 -c8 -c13 -c10 -c21 -c25 -c20 -c22         |
+    #1:拠点CD 2:売上日 3:計上会社CD 4:部門CD 5:JAN 6:売上金額 7:値割金額 8:売上数量 9:税金額
+    hrjoin_default -k5 -i"0" -M2 ${tbld}/JAN_ZEIRITU -       |
+    #1:店舗コード 2:計上日付 3:計上会社CD 4:部門コード 5:商品コード 6:消費税率 7:売上金額
+    #8:売上値引 9:売上点数 10:売価消費税額
+    hrjoin_default -k1,4 -i"　" -M5 ${tmp}-bumondata -        |
+    #1:店舗コード 2:計上日付 3:計上会社CD 4:部門コード 5:部門別客数 6:商品コード 7:消費税率
+    #8:売上金額 9:売上値引 10:売上点数 11:売価消費税額
+    selcol -c1,2 -c4,5 -c7,11                                |
+    #1:店舗コード 2:計上日付 3:部門コード 4:部門別客数 5:消費税率 6:売上金額 7:売上値引
+    #8:売上点数 9:売価消費税額
+    ssort -k1,5                                              |
+    sumup -k1,5 -c6,9                                        |
+    #1:店舗コード 2:計上日付 3:部門コード 4:部門別客数 5:消費税率 6:売上金額 7:売上値引
+    #8:売上点数 9:売価消費税額
+    hrjoin_default -k1 -i"　" -M3 ${tbld}/BRANCH -            |
+    #1:店舗コード 2:店舗名 3:POSタイプ 4:計上日付 5:部門コード 6:客数 7:消費税率 8:売上金額
+    #9:売上値引 10:売上点数 11:売価消費税額
+    hrjoin_default -k5 -i"　" -M2 ${tbld}/BUMON_NAME -        |
+    #1:店舗コード 2:店舗名 3:POSタイプ 4:計上日付 5:部門コード 6:部門名 7:客数 8:消費税率
+    #9:売上金額 10:売上値引 11:売上点数 12:売価消費税額
+    insseq -k1                                               |
+    #1:順番 2:店舗コード 3:店舗名 4:POSタイプ 5:計上日付 6:部門コード 7:部門名 8:客数 9:消費税率
+    #10:売上金額 11:売上値引 12:売上点数 13:売価消費税額
+    awk '{print $2,$3,$5,$1,$6,$7,$10,$11*-1,$12,"2",$13,$8,$9,"'${stime}'"}'|
+    #1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+    #9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+    awk '{$3=substr($3,0,4)"/"substr($3,5,2)"/"substr($3,7,2);$14=substr($14,0,4)"/"substr($14,5,2)"/"substr($14,7,2)"@"substr($14,9,2)":"substr($14,11,2)":"substr($14,13,2);print $0}'  |
+    #1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+    #9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+    fmtfloat -c1 -c5                                         >>${tmp}-data
+    #1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+    #9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "転送データ取得失敗"
+
+echo '店舗コード 店舗名 計上日付 行No 部門コード 部門名 売上金額 売上値引 売上点数 売価消費税区分 売価消費税額 客数 消費税率 データ作成日時' >${tmp}-header
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-header ${tmp}-data                              |
+#1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+#9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+#nkf -sxLw                                                  |
+sed 's/,/_/g'                                              |
+#1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+#9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+sed 's/ /,/g'                                              |
+#1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+#9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+sed 's/@/ /g'                                              |
+#1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+#9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+nkf -sxLw                                                  >${snnd}/${fday}_${fhour}_TDSZ.csv
+#1:店舗コード 2:店舗名 3:計上日付 4:行No 5:部門コード 6:部門名 7:売上金額 8:売上値引
+#9:売上点数 10:売価消費税区分 11:売価消費税額 12:客数 13:消費税率 14:データ作成日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "転送データ作成失敗"
+
+# GCSに転送
+rclone copy -v ${snnd}/${fday}_${fhour}_TDSZ.csv gs:${gcsd}/
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rm -rf ${snnd}/${fday}_${fhour}_TDSZ.csv
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

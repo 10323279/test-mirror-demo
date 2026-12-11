@@ -1,0 +1,69 @@
+DELETE FROM SCHEMA.products AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_DifProducts  wdi
+                      WHERE bpi.ProductCD = wdi.ProductCD
+);
+
+INSERT INTO SCHEMA.products
+SELECT
+      productcd
+      , itf
+      , case when productname is null then '_' else substr(replace(replace(productname,'""','"'),' ','_'),0,32) end
+      , case when productname_read is null then '_' else substr(replace(replace(productname_read,'""','"'),' ','_'),0,32) end
+      , case when productname_abbr is null then '_' else substr(replace(replace(productname_abbr,'""','"'),' ','_'),0,32) end
+      , case when posprodname is null then '_' else substr(replace(replace(posprodname,'""','"'),' ','_'),0,28) end
+      , case when posprodname_read is null then '_' else substr(replace(replace(posprodname_read,'""','"'),' ','_'),0,14) end
+      , substr(replace(replace(specname,'""','"'),' ','_'),0,32)
+      , substr(replace(replace(specname_read,'""','"'),' ','_'),0,32)
+      , makercd 
+      , case when makerprodcd is null then '_' else substr(replace(replace(makerprodcd,'""','"'),' ','_'),0,20) end
+      , departmentcd
+      , subdeptcd
+      , varietycd
+      , itemcd
+      , fixedprice
+      , taxtype
+      , brandname
+      , colorcd
+      , sizecd
+      , isbundled
+      , origincd
+      , tempzonecd
+      , stockcontroltype
+      , prioritytype
+      , productcontroltype
+      , developtype 
+      , seasontype
+      , producthandletype
+      , materialtype
+      , lifetime
+      , lifeterm 
+      , volume
+      , volumeunit
+      , casetype
+      , height
+      , width
+      , depth
+      , innercaseheight
+      , innercasewidth
+      , innercasedepth
+      , innercaseqty
+      , innercaseweight
+      , outercaseheight
+      , outercasewidth
+      , outercasedepth
+      , outercaseqty
+      , outercaseweight
+      , customattrgropcd
+      , isstopproduction
+      , memo
+      , activestatus
+      , author
+      , maintainer
+      , registered
+      , modified
+FROM
+    rcv_coresaver.wrk_DifProducts as wk
+where  wk.delflag = 0 
+;

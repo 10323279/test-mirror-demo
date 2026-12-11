@@ -1,0 +1,42 @@
+DELETE FROM SCHEMA.sn_instruction AS bpi                                
+WHERE EXISTS(                           
+             SELECT *   
+             FROM rcv_coresaver.wrk_sn_instruction  wdi
+             WHERE bpi.instruction_id = wdi.instructionid  
+             AND bpi.branch_cd = wdi.branchcd  
+);      
+                                
+INSERT INTO SCHEMA.sn_instruction                               
+SELECT                          
+        instructionid
+	   , applicationcd
+	   , divisioncd
+	   , linecd
+	   , title
+	   , branchcd
+	   , systemtype
+	   , daystart
+	   , dayend
+	   , timestart
+	   , timeend
+	   , orderdate
+	   , deliverydate
+	   , shelfnums
+	   , actualizeddate
+	   , operationhours
+	   , orderflag
+	   , centeroutportflag
+	   , actualizedflag
+	   , ireturnflag
+	   , icountflag
+	   , isignflag
+	   , icount
+	   , author
+	   , maintainer
+	   , registered
+	   , modified
+	   , updateflag                              
+FROM
+    rcv_coresaver.wrk_sn_instruction                    
+WHERE                           
+    delflag = 0 ;

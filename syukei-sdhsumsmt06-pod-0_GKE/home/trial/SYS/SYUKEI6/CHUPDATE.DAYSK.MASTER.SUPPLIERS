@@ -1,0 +1,218 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : CHUPDATE.DAYSK.MASTER.SUPPLIERS >>> 仕入ベンダーマスタ作成
+# Usage : CHUPDATE.DAYSK.MASTER.SUPPLIERS
+# コメント： 取引先及びベンダーの桁数を９桁に変更対応
+# Modify  :  You.yuanbao AI / 2026-06-02
+#
+# Author :ZhangYan  Date :20170801
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+sday=${smin:0:8}
+yday=$(sdate ${sday}/-1)        # 昨日日付
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+[ ! -d ${lv3d}/MST/SUPPLIERS/VALID ] && mkdir -p ${lv3d}/MST/SUPPLIERS/VALID
+[ ! -d ${lv3d}/MST/SUPPLIERS/SABUN ] && mkdir -p ${lv3d}/MST/SUPPLIERS/SABUN
+[ ! -d ${lv3d}/MST/SUPPLIERS/RIREKI ] && mkdir -p ${lv3d}/MST/SUPPLIERS/RIREKI
+
+zcat ${lv3d}/MST/T_D_BASIC/VALID/${sday}.gz                          |
+# 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+# 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+# 14.ReceiptDate 15.登録日 16.登録操作コード 17.更新日 18.更新者コード 19.削除フラグ
+awk '$2=="1"{print sprintf("%09d",$3),$4,$5,$4,$6,$7,$8,$10,$11,$12,$13,$15,$16,$17,$18}'|
+# 1.仕入先コード 2.仕入先名 3.仕入先名（カナ） 4.仕入先名 5.本社コード 6.グループコード 7.集計コード
+# 8.取引状態区分ID 9.リベート 10.物流フィーフラグ 11.備考 12.登録日 13.登録操作コード
+# 14.更新日 15.更新者コード
+ssort -k1                                                            > ${tmp}-basic
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${lv3d}/MST/T_D_ADDRESS/VALID/${sday}.gz                        |
+# 1.住所区分 2.取引先コード 3.郵便番号 4.都道府県コード 5.住所1(市町村) 6.住所2(番地) 7.電話番号 8.FAX番号
+# 9.取引先コード 10.担当者部署名 11.担当者氏名 12.備考 13.削除フラグ 14.更新日時
+awk '$1=="3"{print sprintf("%09d",$2),$3,$4,$4=="_"?"_":($5=="_"?"_":$4$5),$6,$7,$8}' |
+# 1.仕入先コード 2.郵便番号 3.市(漢字) 4.町村 5.番地(漢字) 6.電話番号 7.FAX番号
+ssort -k1                                                            >${tmp}-address
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${lv3d}/MST/STATES/VALID/${sday}.gz                             |
+# 1.都道府県コード 2.都道府県名（漢字） 3.都道府県名（カナ） 4.都道府県名（略称）
+# 5.登録担当者 6.登録日時 7.更新担当者 8.更新日時
+awk '{print $2,$1,sprintf("%04d",$1=="0099"?"_":1)}'                 |
+# 1.都道府県名（漢字） 2.都道府県コード 3.国コード
+ssort -k1                                                            > ${tmp}-states
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+## hrjoin異常防止
+if [ ! -s ${tmp}-states ]; then
+    echo "* * *"        > ${tmp}-states
+fi
+
+zcat ${lv3d}/MST/T_D_ORDER/VALID/${sday}.gz                          |
+# 1.取引先コード 2.伝票種別区分 3.EOSファイル区分 4.EOS先付け 5.複数便対応フラグ 6.EDI区分 7.ファイル名
+# 8.削除フラグ 9.更新日時
+awk '{print sprintf("%09d",$1),$2,$3=="00"?"_":$3,$4,$5,$6,$7,sprintf("%02d",$3=="00"?"00":01)}'|
+# 1.仕入先コード 2.伝票種別 3.EOSファイルレイアウト 4.EOS先付け 5.便対応 6.EDI対応 7.EDIファイル名
+# 8.発注方法
+rjoin -i"_" -k1 - ${tmp}-basic                                       |
+# 1.仕入先コード 2.伝票種別 3.EOSファイルレイアウト 4.EOS先付け 5.便対応 6.EDI対応 7.EDIファイル名
+# 8.発注方法 9.仕入先名 10.仕入先名（カナ） 11.仕入先名 12.本社コード 13.グループコード 14.集計コード
+# 15.取引状態区分ID 16.リベート 17.物流フィーフラグ 18.備考 19.登録日 20.登録操作コード
+# 21.更新日 22.更新者コード
+rjoin -i"_" -k1 ${tmp}-address -                                     |
+# 1.仕入先コード 2.郵便番号 3.市(漢字) 4.町村 5.番地(漢字) 6.電話番号 7.FAX番号 8.伝票種別
+# 9.EOSファイルレイアウト 10.EOS先付け 11.便対応 12.EDI対応 13.EDIファイル名 14.発注方法 15.仕入先名
+# 16.仕入先名（カナ） 17.仕入先名 18.本社コード 19.グループコード 20.集計コード
+# 21.取引状態区分ID 22.リベート 23.物流フィーフラグ 24.備考 25.登録日 26.登録操作コード
+# 27.更新日 28.更新者コード
+hrjoin -i"_" -k3 ${tmp}-states -                                     |
+# 1.仕入先コード 2.郵便番号 3.都道府県名（漢字） 4.都道府県コード 5.国コード 6.町村 7.番地(漢字)
+# 8.電話番号 9.FAX番号 10.伝票種別 11.EOSファイルレイアウト 12.EOS先付け 13.便対応 14.EDI対応
+# 15.EDIファイル名 16.発注方法 17.仕入先名 18.仕入先名（カナ） 19.仕入先名 20.本社コード 21.グループコード
+# 22.集計コード 23.取引状態区分ID 24.リベート 25.物流フィーフラグ 26.備考 27.登録日 28.登録操作コード
+# 29.更新日 30.更新者コード
+awk '{print $1,$17,$18,$19,$3=="0099"?"_":"0001",$4,$2,$6,"_",$7,"_",$8,$9,$20,$21,$22,\
+        $26,$23,$10,$16,$13,$12,$24,$11,$14,$15,$25,$28,$30,$27,$29,"0"}'|
+tee ${tmp}-tvalid                                                    |
+gzip                                                                 >${lv3d}/MST/SUPPLIERS/VALID/${sday}.gz
+# 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+# 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+# 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+# 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+# 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ(0:新規・更新 1:削除)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 全件データが空きの場合、差分に削除データ作成の件防止対応
+if [ $(zcat ${lv3d}/MST/SUPPLIERS/VALID/${sday}.gz | rowc) -eq 0 ]; then
+    # 差分
+    touchg ${lv3d}/MST/SUPPLIERS/SABUN/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+    # 履歴
+    touchg ${lv3d}/MST/SUPPLIERS/RIREKI/${yday}.gz
+    cp ${lv3d}/MST/SUPPLIERS/RIREKI/${yday}.gz ${lv3d}/MST/SUPPLIERS/RIREKI/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+
+else
+    #差分
+    if [ -e ${lv3d}/MST/SUPPLIERS/VALID/${sday}_R.gz ]; then
+        zcat ${lv3d}/MST/SUPPLIERS/VALID/${sday}_R.gz                           |
+        ssort -k1                                                               > ${tmp}-yvalid
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    else
+        touchg ${lv3d}/MST/SUPPLIERS/VALID/${yday}.gz
+        zcat ${lv3d}/MST/SUPPLIERS/VALID/${yday}.gz                             |
+        ssort -k1                                                               > ${tmp}-yvalid
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+
+    cat $tmp-yvalid                                                             |
+    # 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+    # 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+    # 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+    # 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+    # 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ
+    diff - ${tmp}-tvalid                                                        |
+    selrow -e '$1==">"'                                                         |
+    delcol -c1                                                                  |
+    ejoin -k1 - ${tmp}-tvalid                                                   > ${tmp}-tsabun_update
+    # 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+    # 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+    # 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+    # 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+    # 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ
+
+    ejoin -v -k1 ${tmp}-tvalid ${tmp}-yvalid                                    |
+    # 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+    # 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+    # 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+    # 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+    # 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ
+    awk '{print $0,"1"}'                                                        |
+    delcol -c32                                                                 |
+    # 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+    # 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+    # 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+    # 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+    # 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ
+    cat ${tmp}-tsabun_update -                                                  |
+    ssort -k1                                                                   |
+    tee ${tmp}-tsabun                                                           |
+    gzip                                                                        > ${lv3d}/MST/SUPPLIERS/SABUN/${sday}.gz
+    # 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+    # 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+    # 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+    # 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+    # 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    # 履歴
+    touchg ${lv3d}/MST/SUPPLIERS/RIREKI/${yday}.gz
+    zcat ${lv3d}/MST/SUPPLIERS/RIREKI/${yday}.gz                                |
+    # 1.仕入先コード 2.仕入先名（漢字） 3.仕入先名（カナ） 4.仕入先名（略称） 5.国コード 6.都道府県コード
+    # 7.郵便番号 8.市町村(漢字) 9.市町村(カナ) 10.番地(漢字) 11.番地(カナ) 12.電話番号 13.FAX番号
+    # 14.本社コード 15.グループコード 16.集計コード 17.備考 18.取引区分 19.伝票種別 20.発注方法 21.便対応
+    # 22.EOS先付け区分 23.リベート区分 24.EOSファイルレイアウト 25.EDI対応区分 26.EDIファイル名
+    # 27.物流フィーフラグ 28.登録担当者 29.更新担当者 30.登録日時 31.更新日時 32.削除フラグ
+    cat - ${tmp}-tsabun                                                         |
+    gzip                                                                        > ${lv3d}/MST/SUPPLIERS/RIREKI/${sday}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,136 @@
+#!/bin/bash -xv
+#
+# 店別商品ﾏｽﾀsv統廃合
+# DATAMASTER.DAYSK.MASTER.DIFPROD_TENPO >>> 店舗商品マスタ_日次_作成処理
+# Usage : DATAMASTER.DAYSK.MASTER.DIFPROD_TENPO
+#
+# Written by Yin.Xuemei / Date :20170823
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+# Alter by : Ma.Xiaoni  / Date : 2020/06/25
+# Comment  : 調達基準作成追加
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tbld=/SYUKEI6/TBL
+
+# 起動日時修得
+if [ -e ${tbld}/DISTRI_DATE_DAILY ];then
+    sday=$(substr -c1.1.8 ${tbld}/DISTRI_DATE_DAILY)
+else
+    sday=$(date +%Y%m%d)
+fi
+#sday=${smin:0:8}
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+shld=/home/creat/SYS/SYUKEI6
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+##EOBマスタデータ取得  2022-02-21 集計6クラウド化対応：該当処理注釈する updated by lv.xuanxuan
+#shl=GETDATA.DAYSK.MASTER.EOBBRANCHESERVER
+#${shld}/${shl} ${smin}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+#EOBマスタのLV2データ作成
+shl=DATKOSIN.DAYSK.MST.EOBBRANCHESERVER
+${shld}/${shl} ${smin}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#店舗商品マスタLV2 作成
+shl=DATKOSIN.DAYSK.MST.DIFPRODTENPO
+${shld}/${shl} ${smin}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////////
+
+# 調達、販売送信用TBL作成
+shl=CHUPDATE.DAYSK.MASTER.EOBBRANCHESERVER
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#店別販売差分データ作成
+shl=CHUPDATE.DAYSK.MASTER.DIFBRANCHSALESINFO
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#店別調達差分データ作成
+shl=CHUPDATE.DAYSK.MASTER.DIFBRANCHPURCHASEINFO
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#店別調達から4次調達基準データ 作成
+shl=CHUPDATE.DAYSK.MASTER.PURCHASEGROUPPRODUCTS
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#4次調達基準から3次調達基準データ 作成
+shl=CHUPDATE.DAYSK.MASTER.DIFPURCHASEGROUPINFO
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#4次調達基準からマスタ４次発注停止理由マスタ 作成
+shl=CHUPDATE.DAYSK.MASTER.MSTGROUPSTOPORDERINFO
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#4　INUNAKIデータ転送調達
+shl=CHUPDATE.DAYSK.MASTER.MST_PROD_DIFTENPOPURCHASE
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#4　INUNAKIデータ転送販売
+shl=CHUPDATE.DAYSK.MASTER.MST_PROD_DIFTENPOSALES
+${shld}/${shl} ${smin} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

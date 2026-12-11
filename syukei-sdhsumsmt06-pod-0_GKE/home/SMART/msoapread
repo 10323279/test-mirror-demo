@@ -1,0 +1,99 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+# Create by wangjun 2010/8/20
+# fileName scgSoap
+# 複雑のSOAPメーセージを解析、パラメータ名無し	
+# Version 1.0
+from xml.dom.minidom import parse, parseString
+import sys, re, getopt
+pattern1 = "None"
+pattern2 = "None"
+soapStr = "None"
+try:
+        opts, args = getopt.getopt(sys.argv[1:], 'i:d:')
+        # オプションのチェック
+        for x, y in opts:
+                if x == '-i':
+                        pattern1 =y
+                elif x == '-d':
+                        pattern2=y
+except getopt.GetoptError:
+        print 'Usage: msoapread [-i<string>-d<c>] <filename>'
+        sys.exit()
+if args:
+	for line in open(args[0]):
+                # remove leading and trailing whitespace
+                line = line.strip()
+                # split the line into words
+                words = line.split("\n")
+                # increase counters
+                for word in words:
+                        soapStr=word
+else:
+	for line in sys.stdin:
+    		# remove leading and trailing whitespace
+    		line = line.strip()
+    		# split the line into words
+    		words = line.split("\n")
+    		# increase counters
+    		for word in words:
+        		soapStr=word
+#soapメッセージのdomオブジェクト作成
+dom = parseString(soapStr)
+#関数getTextの定義
+#text nodeの場合、内容を戻す
+def getText(nodelist):
+    rc = []
+    for node in nodelist:
+        if node.nodeType == node.TEXT_NODE:
+            rc.append(node.data)
+    return ''.join(rc)
+
+#関数チェックNODEのタイプ
+def checkNodeType(node):
+        if node.nodeType == node.TEXT_NODE:
+                return False
+        else:
+                return True
+#soapメッセージ解析開始
+#
+#key-value
+#
+slides = dom.firstChild.childNodes[0].childNodes[0]
+#最後のnodeTypeはTEXT_NODEではない場合、次のNODEに指向
+#if  slides.childNodes[0].hasChildNodes():
+#        if slides.childNodes[0].childNodes[0].nodeType != 3:
+#                slides = slides.childNodes[0]
+f=slides.childNodes.length
+outValue=""
+m=1
+for k in range(0,f):
+	fnodes=slides.childNodes[k]
+	if fnodes.hasChildNodes():
+		if fnodes.childNodes[0].nodeType != 3:
+			n=fnodes.childNodes.length
+			for i in range(0,n):
+        			#パラメータのname＆valueを戻る
+				if pattern1 != 'None' and getText(fnodes.childNodes[i].childNodes) == '':
+        				outValue=pattern1
+				else:	
+					outValue=getText(fnodes.childNodes[i].childNodes)
+				if pattern2 != 'None':
+					outValue=outValue.replace(" ",str(pattern2))
+				print fnodes.childNodes[i].localName+"_00"+str(m),outValue
+			m=m+1
+		else:
+			#パラメータのname＆valueを戻る
+                	if pattern1 != 'None' and getText(fnodes.childNodes) == '':
+                        	outValue=pattern1
+                	else:
+                        	outValue=getText(fnodes.childNodes)
+                	if pattern2 != 'None':
+                        	outValue=outValue.replace(" ",str(pattern2))
+			print fnodes.localName,getText(fnodes.childNodes)
+	else:
+		if pattern1 != 'None' and getText(fnodes.childNodes) == '':
+                        outValue=pattern1
+		print fnodes.localName,outValue
+#命名スペースのURLを戻る
+#print "9999 NSURL %s" % dom.firstChild.childNodes[0].childNodes[0].namespaceURI;

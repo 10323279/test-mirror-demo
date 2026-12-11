@@ -1,0 +1,83 @@
+#!/bin/bash -xv
+#
+# DATKOSIN.DAYPCRDATA.PACER
+# Usage : DATKOSIN.DAYPCRDATA.PACER <YYYYMMDD>
+#
+# Written by Lin.Xue  Date :20181224
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+  hhmm=$(date +%H%M)
+else
+  sday=$1
+  hhmm=${sday:8:4}
+fi
+sday=${sday:0:8}
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv2d=/SYUKEI6/LV2/MST
+rcvd=/RCV/DATA
+tbld=/ETLCOMMON/SYUKEI6/TBL
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+awk '$1!~/#/' ${tbld}/LIST.DISTRILIST.DAYSK.PG_GET_CONFIG  |
+cln                                                        |
+awk '$1=="_"{print $2}'                                    |
+  # 1:ディレクトリ(RCV/LV3)
+while read folder ; do
+  mkdir -p ${lv2d}/${folder}/${sday}
+
+  lst3day=$(sdate ${sday}d/-3d)
+  rm -rf ${lv2d}/${folder}/${lst3day}
+
+  if [ -e ${rcvd}/${folder}/${folder}.${sday}.gz ];then
+    cp ${rcvd}/${folder}/${folder}.${sday}.gz ${lv2d}/${folder}/${sday}/${hhmm}.gz 
+    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

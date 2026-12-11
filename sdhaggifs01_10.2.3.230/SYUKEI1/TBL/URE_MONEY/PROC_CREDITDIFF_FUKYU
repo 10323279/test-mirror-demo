@@ -1,0 +1,13 @@
+SELECT 	
+	convert(char(10),BusinessDate,112)  as BusinessDate
+	,BranchCode
+	,PosNumber
+	,SaleQty
+	,ISNULL(SaleSum,0) SaleSum
+	,ISNULL(DiffSaleSum,0) DiffSaleSum
+	FROM MoneyManage.dbo.T_D_CreditDiff
+	WHERE 
+      BusinessDate = dateadd(d,-DD,convert(char(10),getdate(),120))	
+     AND 
+        CompanyCode = 1
+

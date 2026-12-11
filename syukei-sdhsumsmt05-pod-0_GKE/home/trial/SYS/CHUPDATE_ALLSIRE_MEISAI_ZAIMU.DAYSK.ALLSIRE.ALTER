@@ -1,0 +1,84 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_ALLSIRE_MEISAIZ_ZAIMU.DAYSK.ALLSIRE >>> 仕入データ 作成（財務計上日わけ)
+#  
+# Usage : CHUPDATE_ALLSIRE_MEISAIZ_ZAIMU.DAYDM.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+yday=$(sdate   ${sday}/-1)
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tmpd=/SYUKEI5/TMP                         # 一時データ保管ディレクトリ
+upday=$(date +%Y%m%d)		     #更新日
+shld=${HOME}/SYS
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+shelld=LOGIC.CHUPDATE_ALLSIRE_MEISAI_ZAIMU.DAYSK.ALLSIRE
+
+#目標ディレクトリの確認・作成
+mkdir -p ${lv3d}/SIRE/ALLSIRE_MEISAI_ZAIMU
+mkdir -p ${lv3d}/SIRE/ALLSIRE_ZAIMU_DAYLIST
+mkdir -p ${lv3d}/SIRE/ALLSIRE_ZAIMU_DAYLIST_PART
+
+#データソース確認
+[ -e ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday} ]                   || ERROR_EXIT
+
+
+
+cat ${tmpd}/SIRE/JOIN_ZAIMU_DAYLIST.${sday}              |
+awk '{print "'${sday}'",$1}'                             |
+sparallel -n2 ${shld}/${shelld}:%1%2                     >$tmp-ret_info
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ $(awk '$3=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+
+#-------------------対象日リスト保管-----------
+gzip -cf ${tmpd}/SIRE/JOIN_ZAIMU_DAYLIST.${sday}     > ${lv3d}/SIRE/ALLSIRE_ZAIMU_DAYLIST/${sday}.gz
+[ $? -eq 0 ] || ERROR_EXIT
+
+gzip -cf ${tmpd}/SIRE/JOIN_ZAIMU_DAYLIST.${sday}    > ${lv3d}/SIRE/ALLSIRE_ZAIMU_DAYLIST_PART/${sday}.gz
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

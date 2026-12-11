@@ -1,0 +1,146 @@
+#!/bin/bash -xv
+#
+# TRPAYMENT.MISYUKIN >>>  リベート生成
+# Usage :TRPAYMENT.MISYUKIN <file>
+#
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+tmpd=/SYUKEI1/TMP
+logd=${HOME}/LOG                               # ログディレクトリ
+semd=${HOME}/SEMAPHORE                         # セマフォディレクトリ
+shld=/SYUKEI1/LV3/FINANCIALM/TRPAYMENT          # シェルパス
+daylist=/SYUKEI1/LV3/FINANCIALM/TRPAYMENT_DAYLIST       # セマフォディレクトリ
+
+sday=20211107
+#sday=$(date +%Y%m%d)                # 今日
+yday=$(date -d "1 day ago" +%Y%m%d)
+smonth=$(date +%Y%m)                # 今月
+smonthday=$(date -d"$(date -d "+1 month" +%Y%m01) last day" +%Y%m%d)    # 今月月末
+lmonth=$(date -d "last month" +%Y%m)  # 前月
+lmonthday=$(date -d"`date +%Y%m01` last day" +%Y%m%d)  # 前月月末
+
+dataip=10.2.1.180
+# dataip=10.100.2.195
+shld1=/DWHPRD01/LV3/MDSYS/TRPAYMENT
+daylist1=/DWHPRD01/LV3/MDSYS/TRPAYMENT_DAYLIST
+sem=/RCV/SEMAPHORE
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  unlock -f ${tmpd}/LOCK/TRPAYMENT.MISYUKIN.lock
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+rm -rf ${shld}/*.gz
+# rm -rf ${daylist}/*.gz
+
+# ロクをつける
+lock -f ${tmpd}/LOCK/TRPAYMENT.MISYUKIN.lock
+
+#day=$(date +%d)
+day=07
+if [ $day -eq 01 ];then
+    echo $lmonth'05' $lmonth'10' $lmonth'15' $lmonth'20' $lmonth'25' $lmonthday $smonth'05' $smonth'10' $smonth'15' $smonth'20' $smonth'25' $smonthday  |
+    tov           |
+    gzip          >${daylist}/${sday}.gz
+elif [ $day -eq 07 ]; then
+    echo $smonth'10' $smonth'15' $smonth'20' $smonth'25' $smonthday    |
+    tov           |
+    gzip          >${daylist}/${sday}.gz
+elif [ $day -eq 18 ]; then
+    echo $smonth'20' $smonth'25' $smonthday   |
+    tov           |
+    gzip          >${daylist}/${sday}.gz
+fi
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 数理対象取得
+# 获取认证信息
+curl https://auth.trial-net.co.jp/Apps/authentication/authenticate -X POST -H 'Content-Type: application/json' \
+-d '{"account": "10015131","password": "4ee9742f13ba3be43ac47f792aa24b02","systemid": "aaea588e-7b27-4089-95a0-6b665391468f","clientid": "2117638102"}'   >${tmp}-opendate
+
+cat ${tmp}-opendate | jq '.certificate'    | sed s/\"//g    >${tmp}-certificate
+cat ${tmp}-opendate | jq '.certificatekey' | sed s/\"//g    >${tmp}-certificatekey
+cat ${tmp}-opendate | jq '.user.account'   | sed s/\"//g    >${tmp}-user
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 获取Cookie
+echo 'cs_auth_token='$(cat ${tmp}-certificate)';cs_auth_key='$(cat ${tmp}-certificatekey)';cs_auth_client=2117638102;cs_auth_user='$(cat ${tmp}-user)  >${tmp}-Cookie
+
+zcat ${daylist}/$sday.gz  |
+while read payday;do
+    # 获取支付数据
+    curl http://10.2.3.80/system/api/TMACS0020 -X POST -H 'Content-Type: application/json' -b $(cat ${tmp}-Cookie) -d '{"reqHead":{"opeTypeId":101},"getReq":{"srch_ymd": '${payday}',"ymd_type":2}}' >${tmp}-jieguo
+
+    cat ${tmp}-jieguo  |
+    jq '.getRsp' |
+    jq '.[] | {close_ymd:.close_ymd,status:.status,pay_am:.pay_am,prepay_am:.prepay_am,name:.accpay.name,code:.accpay.code}'   >${tmp}-getRsp
+
+    cat ${tmp}-getRsp                   | 
+    sed ':label;N;s/\n / /;b label'     |
+    sed 's/}//g'                        |
+    sed 's/{//g'                        |
+    sed 's/ //g'                        |
+    sed 's/　//g'                        |
+    sed '/^$/d'                         |
+    sed 's/,/ /g'                       |
+    sed 's/:/ /g'                       |
+    #selcol -c2 -c4 -c6 -c8 -c10 -c12    |
+    selcol -c12 -c10 -c8 -c6 -c4 -c2    |
+    sed 's/\"//g'                       |
+    fmtfixed -w8 -c1                    |
+    sed 's/　//g'                        |
+    gzip                                >${shld}/${payday}.gz
+    # 1.支払先 2.支払先名 3.前回支払金額 4.支払金額 5.確定状態 6.締日
+done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+scp -r ${shld}/*.gz creat@${dataip}:${shld1}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+scp -r ${daylist}/$sday.gz creat@${dataip}:${daylist1}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+scp ${semd}/$(basename $0).${HOSTNAME}.END.${sday} creat@${dataip}:${sem}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+# ロック
+unlock -f ${tmpd}/LOCK/TRPAYMENT.MISYUKIN.lock
+
+echo "$(basename $0) exit 0"
+exit 0
+

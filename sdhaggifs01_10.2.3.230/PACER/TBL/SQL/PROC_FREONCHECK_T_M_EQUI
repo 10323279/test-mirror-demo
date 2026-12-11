@@ -1,0 +1,10 @@
+SELECT equicd,
+        replace(equiname,' ','　'), 
+        equiimg,
+        equiimgo,
+        equiimgx,
+         replace(remark,' ','　'), 
+        replace(checkmemo,' ','　'), 
+        maxpicnum, 
+        hitflag
+FROM t_m_equi;

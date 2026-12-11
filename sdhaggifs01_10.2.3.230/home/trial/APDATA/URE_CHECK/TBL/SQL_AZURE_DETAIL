@@ -1,0 +1,17 @@
+SELECT 
+ CONVERT(VARCHAR,GenerateDateTime,112) AS UreDay
+  ,StoreCode
+  ,TerminalNo
+  ,BusinessDate
+  ,GenerateDateTime
+  ,TransactionNo
+  ,ReceiptNo
+  ,case when EJournalType=101 then TotalAmountWithTaxes
+   else TotalAmountWithTaxes*(-1) end as TotalAmountWithTaxes
+FROM 
+  dbo.EJournal WITH(NOLOCK)
+WHERE 
+  EJournalType IN (101,105,121)
+and
+  TotalAmountWithTaxes!=0
+and (

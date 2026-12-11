@@ -1,0 +1,10 @@
+SELECT
+  ISNULL(CONVERT(VARCHAR,InventoryDate,112),REPLICATE('9',8)) AS [棚卸日]
+  ,ISNULL(CONVERT(VARCHAR,BeginningDate,112),REPLICATE('9',8)) AS [棚卸開始日]
+  ,IsClosed AS [無効FLG]
+  ,author AS [登録者]
+  ,maintainer AS [更新者]
+  ,ISNULL(CONVERT(VARCHAR,registered,112),REPLICATE('9',8)) AS [登録日]
+  ,ISNULL(CONVERT(VARCHAR,modified,112),REPLICATE('9',8)) AS [更新日]
+FROM
+InventoryDB.dbo.SpecialBeginningDate

@@ -1,0 +1,6 @@
+SELECT periodcd,
+        replace(periodname,' ','　'), 
+        to_char(startdate, 'yyyymmdd') as startdate,
+        to_char(enddate, 'yyyymmdd') as enddate,
+        hitflag
+FROM t_m_period;

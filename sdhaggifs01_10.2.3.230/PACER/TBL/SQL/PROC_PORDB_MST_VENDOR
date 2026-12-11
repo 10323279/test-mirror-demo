@@ -1,0 +1,14 @@
+SELECT vendorcd,
+        branchcd,
+        checktype,
+        samplecheckflag,
+        starttime,
+        endtime, 
+        intervaltime, 
+        to_char(releasetime, 'yyyymmddHH24MISS') as releasetime, 
+        to_char(stoptime, 'yyyymmddHH24MISS') as stoptime,
+        creater,
+        to_char(createtime, 'yyyymmddHH24MISS') as createtime,
+        updater, 
+        to_char(updatetime, 'yyyymmddHH24MISS') as updatetime   
+FROM mst_vendor;

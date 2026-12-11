@@ -1,0 +1,26 @@
+SELECT SIC.InstructionID
+      ,SIC.BranchCD
+      ,SIC.ProductCD
+      ,SIC.ProductName
+      ,SIC.SpecName
+      ,SIC.BrandName
+      ,SIC.DepartmentCD
+      ,SIC.SubDeptCD
+       ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.OrderDate,120),' ',''),'-',''),':','') OrderDate
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.ShipmentDate,120),' ',''),'-',''),':','') ShipmentDate
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.ReceiptDate,120),' ',''),'-',''),':','') ReceiptDate
+      ,SIC.OrderUserType
+      ,SIC.SupplierCD
+      ,SIC.ImportQty
+      ,SIC.LabelVarietyCD
+      ,SIC.Author
+      ,SIC.Maintainer
+       ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.Registered,120),' ',''),'-',''),':','') Registered
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.Modified,120),' ',''),'-',''),':','') Modified
+      , 0 as delFlag
+  FROM ShelfDB.dbo.SN_InstructionNewProInfo SIC WITH(NOLOCK)                                  
+INNER JOIN ShelfDB.dbo.SN_Instruction SIT WITH(NOLOCK)                                        
+ON SIC.InstructionID = SIT.InstructionID  
+and SIC.BranchCD = SIT.BranchCD
+where DayStart >=convert(varchar,dateadd(day,-14,'${YYYYMMDD}'),111) 
+ OR CONVERT(varchar,SIT.Modified,111) >= convert(varchar,dateadd(day,-14,'${YYYYMMDD}'),111)

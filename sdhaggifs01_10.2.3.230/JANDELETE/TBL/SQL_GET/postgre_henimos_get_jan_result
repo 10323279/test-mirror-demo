@@ -1,0 +1,1 @@
+select product_cd,organization_cd,year_type from deletedb.jan_delete_result;

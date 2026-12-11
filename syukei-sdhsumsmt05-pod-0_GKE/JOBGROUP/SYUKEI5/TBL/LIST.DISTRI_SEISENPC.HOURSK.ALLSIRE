@@ -1,0 +1,7 @@
+#///////////////////////////////////////////////////////////////////
+#
+#LIST.DISTRI_SEISENPC.HOURSK.ALLSIRE  用配信リスト
+# 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP
+# 4:データ配信先 5:処理END配信先 6:送信優先FLG(数字が小さければ小さいほど、優先度が高い)
+#///////////////////////////////////////////////////////////////////
+/SYUKEI5/LV3/SEISEN/HOUR      ALLSIRE_TOSEISENPC    SEISENPC    /RCV/DATA    /RCV/SEMAPHORE   1

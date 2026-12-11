@@ -1,0 +1,1 @@
+EXEC ETL_db.dbo.sp_ETL_ExecFreshProcedure 'Proc_Fresh_Products_Update',null

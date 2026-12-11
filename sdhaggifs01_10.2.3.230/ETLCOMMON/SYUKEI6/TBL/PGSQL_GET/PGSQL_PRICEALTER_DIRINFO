@@ -1,0 +1,51 @@
+select 
+pacerdirno
+,Lpad(branchcd::varchar,4,'0') as branchcd
+,dircontrolno
+,dircontroldetailno
+,workcd
+,prtypecd
+,prtypename_abbr
+,prreasoncd 
+,reason
+,taskstatustype
+,Lpad(linecd::varchar,4,'0') as linecd
+,linename_abbr
+,Lpad(departmentcd::varchar,4,'0') as departmentcd
+,departmentname
+,Lpad(subdeptcd::varchar,4,'0') as subdeptcd
+,subdeptname
+,Lpad(varietycd::varchar,4,'0') as varietycd
+,varietyname
+,salesstartdate
+,salesenddate
+,oldsalesprice
+,newsalesprice
+,pricealtertype
+,Lpad(productcd::varchar(20),20,'0') as productcd
+,productname_read
+,brandname
+,specname_read
+,shelfno
+,shelfnoa
+,face
+,stockqty
+,seasontype
+,seasontypename
+,suppliercd
+,suppliername
+,makername
+,branchname_abbr
+,isspepriceflag
+,orderunit
+,shippingtype
+,register 
+,registered 
+,maintainer
+,modified
+,labelflg
+,popflg
+,workflg
+,cyplateflag
+,0 as flg
+from pricealter_pacer.tb_pacer_pricealter_dirinfo

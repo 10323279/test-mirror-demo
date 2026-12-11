@@ -1,0 +1,6 @@
+insert into tmpTrnMstProductItem 
+select 
+ID,ProductItemCD,ProductItemName,ProductItemName_read,DepartmentCD,SubDeptCD,
+VarietyCD,Memo,ManageCD,SellPlanCD,SeasonCD,SalePrice,LabelMark,ActiveStatus,
+SystemID,UpdateFlag,DelType,author,maintainer,registered,modified
+from TrnMstProductItem where DelType=0

@@ -1,0 +1,7 @@
+#///////////////////////////////////////////////////////////////////
+#
+# 1:シリーズ名 2:送信データ 3送信リスト4:配信先JOBGROUP
+# 5:データ配信先 6:処理終了セマフォー配信先 7:バッチセマフォー配信先 8:送信優先FLG(数字が 小さければ小さいほど、優先度が高い)
+#///////////////////////////////////////////////////////////////////
+LV3/CUSTOMER CUSTOMERORDERDETAIL CUSTOMERORDERDETAIL JIHAXM LV3/HACHU /RCV/SEMAPHORE /home/creat/SEMAPHORE 1
+LV3/CUSTOMER CUSTOMERORDERHEAD CUSTOMERORDERHEAD JIHAXM LV3/HACHU /RCV/SEMAPHORE /home/creat/SEMAPHORE 1

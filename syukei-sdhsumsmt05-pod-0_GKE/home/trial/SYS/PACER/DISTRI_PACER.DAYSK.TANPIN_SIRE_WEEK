@@ -1,0 +1,117 @@
+#!/bin/sh -xv
+#
+# DISTRI_PACER.DAYSK.TANPIN_SIRE_WEEK :集計からPACERサーバーまで週別仕入単品データ転送
+#
+# Usage : DISTRI_PACER.DAYSK.TANPIN_SIRE_WEEK
+# sday: 処理日付
+#
+# Author :zhangqiang Date :20180425
+# Alter by : Zhang.Yunfeng Date:20211231 集計Serverｸﾗｳﾄﾞ化
+
+# 引き数の確認
+#当日日付
+sday=$(date +%Y%m%d)
+
+
+
+#走行ログの記録
+HOME=/home/creat
+
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+#当週
+tweek=$(sdate -w $sday)
+#前周
+yweek=$(sdate ${tweek}w/-1)
+#tbl_in=trial_md.sire_w_store
+
+# sqld=/home/DB
+# server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="MINICENTRA" {print $2}')
+# user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="MINICENTRA" {print $3}')
+# pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="MINICENTRA" {print $4}')
+
+#server=10.2.4.89
+#user=mddatasender
+#pawd=__REDACTED__
+#server=10.100.2.90
+#user=postgres
+#pawd=__REDACTED__
+#db=pacer
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI5/LV3/SIRE/TANPIN_SIRE
+gcsd=$(selcol -c1 /SYUKEI5/TBL/GCS_PATH)
+upday=$(date +%Y%m%d)
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#前周の日付
+sdate -d ${yweek}w > $tmp-mstdate
+
+#echo "truncate table trial_md.sire_w_store" >$tmp-sqlscript
+
+:>$tmp-tmpdata
+cat $tmp-mstdate          |
+tov                       |
+while read day ; do
+if [ -e ${lv3d}/${day}.gz ] ; then
+zcat ${lv3d}/${day}.gz    |
+selcol -c2 -c1 -c6        |
+fmtfloat -c2              |
+#1店舗 2 jan 3仕入数量
+#ssort -k1,2               |
+#sumup -k1,2 -c3           |
+awk '{print "'${yweek}'",$0}' >>$tmp-tmpdata
+fi;done
+
+
+cat $tmp-tmpdata|
+#1週　2店舗 3 jan 4仕入数量
+ssort -k1,3     |
+sumup -k1,3 -c4 |
+#1週　2店舗 3 jan 4仕入数量 5更新時間
+awk '{print$0,"'${upday}'000000"}' >$tmp-data
+
+#一時テーブルデータ消す
+# jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+#jrun_pg.jar -P  -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+#[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+# dbset -C MINICENTRA -d ${db} -t ${tbl_in} ${tmp}-data
+#jdfs_pg.jar -P -s${server}:${db}:${tbl_in}:${user}:${pawd} -f$tmp-data
+#[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+#smart-cloud rclone
+rclone copy -v $tmp-data gs:${gcsd}/DBSEND/PG_PACERDB/
+[ $? -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

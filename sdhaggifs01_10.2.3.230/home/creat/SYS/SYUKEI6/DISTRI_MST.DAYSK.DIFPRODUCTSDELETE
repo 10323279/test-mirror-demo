@@ -1,0 +1,81 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.DIFPRODUCTSDELETE:日別商品関連ＲＣＶファイル削除
+#
+# Written by lv.xuanxuan / Date :2022-02-21
+# Comment : 集計６クラウド化対応
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#実行前RCVディレクトリクリア
+#1.クラウドの処理起動
+shl=DISTRI_MST.DAYSK.DIFPRODUCTSDELETE
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+##日別商品関連マスタ
+#MST_PROD_DIFPURCHASE 調達マスタ
+#MST_PROD_DIFSALES 販売マスタ
+#MST_PROD_DIFBRANCHPS 本部企画商品発注情報
+#MST_PROD_DIFBRANCHSS 本部企画商品販売情報
+#MST_PROD_DIFTENPO 店舗商品情報
+#MST_PROD_DIFPRODUCTS 商品共通マスタ
+#MAST_PROD_TENKABUTU 商品添加物
+#MAST_PROD_ZAIRYOU 材料商品単位換算
+#MAST_PROD_RESIPI 商品レシピ
+#MST_PROD_DIFDISBRANCHPS 本部企画商品発注情報(未来)
+#MST_PROD_DIFDISBRANCHSS 本部企画商品販売情報(未来)
+#MST_PROD_DIFPURCHFUTURE 調達マスタ未来
+#MST_PROD_DIFGROUPBRANCHES 調達店舗グループマスタ
+#MST_PROD_DIFMTREBATE リベートヘッダー
+#MST_PROD_DIFMTREBATEITEM リベート商品分類
+#MST_PROD_DIFMTREBATEORG リベート店舗分類
+#MST_PROD_DIFOGROUPSOBJECT 調達グループマスタ対象コード
+#MAST_PROD_DIFMTITEMPOSATTR 商品POS用属性マスタ
+
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

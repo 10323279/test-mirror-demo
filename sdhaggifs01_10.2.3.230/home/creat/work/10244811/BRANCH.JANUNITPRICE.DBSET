@@ -1,0 +1,150 @@
+#!/bin/bash
+#
+# BRANCH.JANUNITPRICE.DBSET >> 店舗別データDB登録
+# Usage : BRANCH.JANUNITPRICE.DBSET [FilePath]
+# Written by zhaijiayuan Date : 2026/01/16
+
+# === 【追加】処理開始時間の計測 ===
+phase_start_time=$(date +%s)
+
+# 環境変数設定
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#///////////////////////////////////////////////////////////
+# 変数定義 & 設定
+#///////////////////////////////////////////////////////////
+
+# 一時ファイル
+tmp=/tmp/$$-$(basename $0).$(date +%Y%m%d%H%M%S)
+
+# 入力ファイル
+INPUT_FILE="$1"
+
+# DB接続情報
+file_config_set="SDHDBSMST03"
+db_buying="BuyingDB"
+db_base_tbl="JISHA_POS"
+
+# ログファイルパス (スクリプト名入り)
+script_name=$(basename $0)
+LOG_FILE="/tmp/LOG.${script_name}.SUMMARY.$(date +%Y%m%d).log"
+
+# エラー処理関数
+ERROR_EXIT() {
+  phase_end_time=$(date +%s)
+  duration=$((phase_end_time - phase_start_time))
+  echo "エラー: $1" >&2
+  # エラー時もログに失敗を記録
+  if [ -n "$log_msg_base" ]; then
+      echo "${log_msg_base} | 実行時間:${duration}秒 | 結果:異常終了 ($1)" >> "$LOG_FILE"
+  fi
+  rm -rf "${tmp}"* &>/dev/null
+  exit 1
+}
+
+#///////////////////////////////////////////////////////////
+# 1. 事前チェック & テーブル名決定
+#///////////////////////////////////////////////////////////
+
+# 入力ファイル存在チェック
+if [ -z "${INPUT_FILE}" ] || [ ! -s "${INPUT_FILE}" ]; then
+    echo "情報: 入力ファイルが空または存在しません。スキップします。" >&2
+    exit 0
+fi
+
+fname=$(basename "${INPUT_FILE}")
+
+# 2. 最後のアンダースコアの後ろを取得 (例: ..._split_00027 -> 00027)
+full_store_code="${fname##*_}"
+
+# 3. 後ろから3桁を取得 (例: 00027 -> 027)
+table_suffix="${full_store_code: -3}"
+
+# 4. 数字3桁かチェック
+if [[ ! "${table_suffix}" =~ ^[0-9]{3}$ ]]; then
+    ERROR_EXIT "不正な接尾辞です '${table_suffix}' (ファイル: ${fname})"
+fi
+
+# ターゲットテーブル名 (JISHA_POS_027)
+target_table="${db_base_tbl}_${table_suffix}"
+
+echo "情報: ターゲットテーブル -> ${target_table}" >&2
+
+#///////////////////////////////////////////////////////////
+# 2. 差分抽出 (新規レコードのみ抽出)
+#///////////////////////////////////////////////////////////
+
+# 入力ファイルをソート
+# 1.ItemCode(13) 2.StoreCode 3.Description 4.DescriptionShort 5.UnitPrice 6.LastUpdateDate
+ssort -k1 "${INPUT_FILE}" > "${tmp}_input_sorted"
+
+# === 【ログ用】入力件数取得 ===
+input_count=$(cat "${tmp}_input_sorted" | rowc)
+
+# DBから既存のItemCodeを取得
+fetch_sql="SELECT ItemCode FROM ${target_table}"
+
+dbget -C "${file_config_set}" -d "${db_buying}" -S "${fetch_sql}" | 
+awk '{print $1}' | ssort -k1 | kuniq -k1 > "${tmp}_db_master"
+
+if [ $? -ne 0 ]; then
+    ERROR_EXIT "DBからのキー取得に失敗しました。"
+fi
+
+# 差分抽出 (InputにあってDBにないもの = 新規)
+hejoin -v -k1 "${tmp}_db_master" "${tmp}_input_sorted" > "${tmp}_final_insert_data"
+# 1.ItemCode(13) 2.StoreCode 3.Description 4.DescriptionShort 5.UnitPrice 6.LastUpdateDate
+
+# === 【ログ用】挿入件数取得 & メッセージ作成 ===
+insert_count=$(cat "${tmp}_final_insert_data" | rowc)
+exist_count=$((input_count - insert_count))
+current_time=$(date +%H:%M:%S)
+
+# ログの共通部分を作成 (すべて日本語ラベル)
+log_msg_base="[${current_time}] DB:${db_buying} | テーブル:${target_table} | 入力件数:${input_count} | 既登録:${exist_count} | 新規登録:${insert_count}"
+
+# 件数チェック
+if [ "${insert_count}" -eq 0 ]; then
+    echo "情報: 新規登録対象がありません（全データ登録済み）。" >&2
+    
+    # 処理時間の計算
+    phase_end_time=$(date +%s)
+    duration=$((phase_end_time - phase_start_time))
+    
+    # ログ出力: スキップ (実行時間付き)
+    echo "${log_msg_base} | 実行時間:${duration}秒 | 結果:スキップ" >> "$LOG_FILE"
+    
+    rm -rf "${tmp}"* &>/dev/null
+    exit 0
+fi
+
+#///////////////////////////////////////////////////////////
+# 3. DB登録 (dbset)
+#///////////////////////////////////////////////////////////
+
+echo "情報: ${insert_count} 件のレコードを ${target_table} に登録中..." >&2
+
+# DB登録実行
+dbset -C "${file_config_set}" -d "${db_buying}" -t "${target_table}" "${tmp}_final_insert_data"
+
+if [ $? -ne 0 ]; then
+    # 失敗時: 時間を計算してエラーログ追記
+    phase_end_time=$(date +%s)
+    duration=$((phase_end_time - phase_start_time))
+    echo "${log_msg_base} | 実行時間:${duration}秒 | 結果:異常終了 (dbset失敗)" >> "$LOG_FILE"
+    ERROR_EXIT "dbset登録に失敗しました: ${target_table}"
+else
+    # 成功時: 時間を計算して成功ログ追記
+    phase_end_time=$(date +%s)
+    duration=$((phase_end_time - phase_start_time))
+    echo "${log_msg_base} | 実行時間:${duration}秒 | 結果:成功" >> "$LOG_FILE"
+fi
+
+echo "情報: 登録成功！" >&2
+
+#///////////////////////////////////////////////////////////
+# 終了処理
+#///////////////////////////////////////////////////////////
+rm -rf "${tmp}"* &>/dev/null
+exit 0

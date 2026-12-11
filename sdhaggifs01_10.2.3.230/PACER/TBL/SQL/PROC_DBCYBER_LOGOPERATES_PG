@@ -1,0 +1,11 @@
+SELECT  to_char(optime, 'yyyymmddHH24MISS') as optime,
+        btrim(operater::text, ' '::text),
+        btrim(operatetype::text, ' '::text),
+        btrim(program::text, ' '::text),
+        btrim(storecd::text, ' '::text),
+        btrim(macid::text, ' '::text),
+        btrim(mobileip::text, ' '::text) ,
+        btrim(url::text, ' '::text) 
+  FROM logoperates_${yyyymm}
+    where optime>=to_date(to_char(('${YYYYMMDD}'::timestamp +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')
+ AND 	optime<to_date(to_char('${YYYYMMDD}'::timestamp,'yyyy-mm-dd'),'yyyy-mm-dd');

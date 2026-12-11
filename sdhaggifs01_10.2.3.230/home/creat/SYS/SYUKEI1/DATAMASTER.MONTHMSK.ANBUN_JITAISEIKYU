@@ -1,0 +1,70 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.MONTHMSK.ANBUN_JITAISEIKYU 実態請求按分処理
+# Usage : DATAMASTER.MONTHMSK.ANBUN_JITAISEIKYU 
+#
+# Written by Sugar /Date: 20181009
+# Moddify by Xuejiao /Date: 20200417 ABM請求書送信
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS/SYUKEI1
+cloudshld=${HOME}/SYS/SYUKEI1                        #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+
+if [ $# -eq 0 ] ;then
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ;then    
+   sday=$1
+   ! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit -1 ; }
+fi
+
+month=$(sdate -m $sday | sdate -c1m/-1 | delcol -c1)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit -1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 開始処理
+#/////////////////////////////////////////////////////////////////////////
+
+#データ獲得
+shl=CHUPDATE.MONTHMSK.ACCOUNT_GET.TOCLOUD
+${shld}/${shl} ${sday} ${month}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#Cloud Shell実行
+shl=DATAMASTER.MONTHMSK.ANBUN_JITAISEIKYU
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.${delivery}.END.${sday}
+# 終了
+#rm -Rf ${tmp}-* &>/dev/null
+exit 0

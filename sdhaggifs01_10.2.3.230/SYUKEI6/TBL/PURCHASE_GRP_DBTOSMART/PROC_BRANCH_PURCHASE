@@ -1,0 +1,18 @@
+select
+  ProductCD
+  ,BranchCD
+  ,ProcessID
+  ,SupplierCD
+  ,OrderStartDate
+  ,OrderEndDate
+  ,MinOrderQty
+  ,MaxOrderQty
+  ,OrderUnit
+  ,OrderUnitQty
+  ,CostPrice
+  ,IsStopOrder
+  ,StoreHouseCD
+  ,ShippingType
+  ,ReturnType
+from
+  ProductsDB.dbo.BranchPurchase with (NOLOCK)

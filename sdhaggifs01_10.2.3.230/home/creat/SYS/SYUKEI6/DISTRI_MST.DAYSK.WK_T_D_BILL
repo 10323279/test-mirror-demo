@@ -1,0 +1,106 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_T_D_BASIC:集計からT_D_Billデータ転送
+#
+# Usage :DISTRI_MST.DAYSK.WK_T_D_BILL <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :SUN.YANJUN  Date :20170630
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="MASTER"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="MASTER"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="MASTER"'|selcol -c4)
+db=RCV_SINMD
+tbl_in=wrk_T_D_Bill
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+file=MST_TORIHIKI
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#////////////////////////////////////////////////////////////////////////////////////////////
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz         |
+# 1.有効開始日 2.有効終了日 3.取引先ID 4.取引先コード 5.取引先名称 6.取引先名称カナ
+# 7.取引先略称 8.取引先区分 9.取引状態区分 10.GLN 11.削除フラグ 12.住所区分
+# 13.連番 14.国コード 15.都道府県コード 16.郵便番号 17.住所1(市町村) 18.住所2(番地)
+# 19.住所3(建物等) 20.カナ住所1(市町村) 21.カナ住所2(番地) 22.カナ住所3(建物等) 23.電話番号 24.FAX番号
+# 25.メールアドレス 26.担当者氏名 27.担当者部署名 28.担当者役職 29.税区分 30.支払先コード
+# 31.本社コード 32.発注送信先コード 33.WEBシステム使用区分 34.預託在庫EDI区分 35.請求EDI区分 36.支払EDI区分
+# 37.受領EDI区分 38.返品EDI区分 39.振替EDI区分  40.リベートEDI区分 41.備考 42.EDI区分 43.ファイル名連番
+# 44.ファイル名 45.オンライン対象区分 46.EOSファイル区分 47.発注方法区分 48.納品形式区分 49.伝票種別区分
+# 50.納品予定受取区分 51.ASN取込稼働区分 52.ASNチェック送信区分 53.EDI開始日 54.チェック開始日 55.EDI一括確定フラグ
+# 56.FC店舗EDI一括確定OFFフラグ 57.複数便対応フラグ 58.支払区分 59.買掛締コード１ 60.買掛締コード２ 61.銀行支店ID
+# 62.預金科目区分 63.口座番号 64.口座名義 65.口座名義(カナ) 66.支払方法区分 67.休業日支払期日前後区分
+# 68.支払案内書区分 69.支払保留区分 70.手数料負担フラグ 71.物流費締タイミング区分 
+# 72.取引会社コード 73.トライアル組織コード 74.登録日 75.登録時分秒 76.登録者コード 77.登録機能コード
+# 78.登録操作コード79.更新日 80.更新時分秒 81.更新者コード 82.更新機能コード 83.更新操作コード 84.荷主コード
+awk '$11=="0"{print $3=="_"?"0":$3,"0","_","_","_"}' |
+kuniq -k1,5   >${tmp}-data
+#  1.取引先ID 2.手形番号 3.支払下限金額 4.支払上限金額 5.手形修正率 
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+echo " truncate table RCV_SINMD.dbo.${tbl_in}" >$tmp-sql-truncate
+echo " exec RCV_SINMD.dbo.PROC_NEWMDSendTableControl ${tbl_in},0,0" >$tmp-sql-start
+echo " exec RCV_SINMD.dbo.PROC_NEWMDSendTableControl ${tbl_in},0,1" >$tmp-sql-end
+
+#起動フラグ挿入
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-start
+[ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+
+#データ挿入
+if [ -s ${tmp}-data ] ;then
+  jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-truncate
+  [ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+  dbset -C MASTER -d ${db} -t ${tbl_in} ${tmp}-data
+  [ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+  
+  if [ $? -eq 0 ] ;then
+    jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-end
+    [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+  fi
+
+else
+  jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-end
+  [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+fi
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

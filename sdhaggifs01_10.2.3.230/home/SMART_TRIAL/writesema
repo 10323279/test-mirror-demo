@@ -1,0 +1,55 @@
+#!/usr/bin/python3
+# coding: utf-8
+
+# write sema to /opt/containerlog
+import signal, sys, getopt, re
+import os
+import json
+
+#ユーザーより終了の場合
+def allterm(num, frame) :
+    sys.exit(1)
+signal.signal(signal.SIGINT, allterm)
+signal.signal(signal.SIGTERM, allterm)
+
+def show_help_and_exit():
+    print("writesema -s<セマフォ名> [-d<データ文字列>]", file=sys.stderr)
+    print("version: 20190822a", file=sys.stderr)
+    sys.exit(1)
+
+def get_opts():
+    #引数処理
+    sema_name= ''
+    data = None
+    opts, args = getopt.getopt(sys.argv[1:], 'hs:d:')
+    #オプションチェック
+    for x, y in opts:
+        if x == '-h':
+            show_help_and_exit()
+        elif x == '-s':
+            sema_name = y
+        elif x == '-d':
+            data = y
+
+    if not sema_name:
+        show_help_and_exit()
+
+    return (sema_name, data)
+
+sema_name, data = get_opts()
+result = {
+    "system_code": "smart-batch",
+    "record_type": "SEMA",
+    "data": None,
+    "sema": ''
+}
+try:
+    result["sema"] = sema_name
+    result["data"] = data
+    with open('/opt/containerlog', 'w') as f:
+       print(json.dumps(result, ensure_ascii=False), file=f) 
+except Exception as e:
+    print("error: %s" % e, file=sys.stderr)
+    exit(1)
+
+exit(0)

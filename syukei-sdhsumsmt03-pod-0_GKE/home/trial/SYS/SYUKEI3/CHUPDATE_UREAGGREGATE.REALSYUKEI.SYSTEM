@@ -1,0 +1,525 @@
+#!/bin/bash -xv
+#
+# 集計サーバ売上データLV3集計データ作成
+# Usage : CHUPDATE_UREAGGREGATE.REALSYUKEI.SYSTEM <YYYYMMDD> <XXXX> <tmpDir>
+#
+# Author : lv.xuanxuan / Date:2015/06/24
+# Modify : wangqi      / Date:2026/7/1 取引先9桁対応
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$_$2
+
+#環境変数
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -ne 3 ] && exit 1
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+dlv2d=/SYUKEI3/LV2/URE_DETAIL                 #LV2 明細
+hlv2d=/SYUKEI3/LV2/URE_HEADER                 #LV2 ヘッダ
+tbld=/SYUKEI3/TBL
+lv3d=/SYUKEI3/LV3
+shld=/home/creat/SYS/SYUKEI3
+ureDay=$1        #売上日
+ureTen=$2        #売上店舗
+tmpDir=$3        #一時送信リストパス
+sday=$(date +%Y%m%d)
+yday=$(sdate yday)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    if [ ${ureDay} -eq ${yday} ] ; then
+        echo ${ureDay} ${ureTen} "0" $(date +%Y%m%d%H%M%S)                          >>${tmpDir}/${ureDay}_${ureTen}.DayFlg
+        # 1.売上日 2.売上店 3.FLG(1:OK  0:NG)
+    fi
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+#パラメータチェック
+! isdate ${ureDay} && { exit 1 ; }
+[ -z ${ureTen} ] && { exit 1 ; }
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+tmplistd=${tmpDir}"/"${ureDay}"_"${ureTen}
+[ -d ${tmplistd} ] || mkdir -p ${tmplistd}
+
+tnow=$(date +%Y%m%d%H%M%S)
+
+#処理リスト
+:>${tmp}-list
+
+# 1 売上LV3集計データ作成のパス確認
+if [ ${ureDay} -ge ${yday} ] ; then
+    lv3Dayd=${lv3d}/REAL_DAY_D/${ureDay}       #リアル明細
+    lv3Dayh=${lv3d}/REAL_DAY_H/${ureDay}       #リアルヘッダ
+    lv3Daypt=${lv3d}/REAL_DAY_PT/${ureDay}     #リアル累積単品
+    lv3Daycm=${lv3d}/REAL_DAY_CM/${ureDay}     #リアル累積客数
+    lv3Daydp=${lv3d}/REAL_DAY_DP/${ureDay}     #リアル部門累積
+    lv3Tmpt=${lv3d}/REAL_TM_PT/${ureDay}       #リアル時間帯別単品
+    lv3Tmcm=${lv3d}/REAL_TM_CM/${ureDay}       #リアル時間帯別客数
+    lv3Tmdp=${lv3d}/REAL_TM_DP/${ureDay}       #リアル時間帯別部門
+
+    ddhsndlist=${tmplistd}/REAL.DAY.H.LIST
+    dddsndlist=${tmplistd}/REAL.DAY.D.LIST
+    dptsndlist=${tmplistd}/REAL.DAY.PT.LIST
+    dcmsndlist=${tmplistd}/REAL.DAY.CM.LIST
+    ddpsndlist=${tmplistd}/REAL.DAY.DP.LIST
+    tptsndlist=${tmplistd}/REAL.TM.PT.LIST
+    tcmsndlist=${tmplistd}/REAL.TM.CM.LIST
+    tdpsndlist=${tmplistd}/REAL.TM.DP.LIST
+#    ordsndlist=${tmplistd}/HANBAI.MEISAI.LIST
+
+    awk '$1=="'${ureDay}'"&&$2=="'${ureTen}'"{print $1,$2,$3,"'${tnow}'"}' ${tbld}/SPLIT_LIST		>${tmp}-list
+    #1.売上日付 2.店舗コード 3.時間帯
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+else
+    lv3Dayd=${lv3d}/DAILY_DAY_D/${ureDay}      #日別明細
+    lv3Dayh=${lv3d}/DAILY_DAY_H/${ureDay}      #日別ヘッダ
+    lv3Daypt=${lv3d}/DAILY_DAY_PT/${ureDay}    #日別単品
+    lv3Daycm=${lv3d}/DAILY_DAY_CM/${ureDay}    #日別客数
+    lv3Daydp=${lv3d}/DAILY_DAY_DP/${ureDay}    #日別部門
+    lv3Tmpt=${lv3d}/DAILY_TM_PT/${ureDay}      #日別時間帯別単品
+    lv3Tmcm=${lv3d}/DAILY_TM_CM/${ureDay}      #日別時間帯別客数
+    lv3Tmdp=${lv3d}/DAILY_TM_DP/${ureDay}      #日別時間帯別部門
+
+    ddhsndlist=${tmplistd}/DAILY.DAY.H.LIST
+    dddsndlist=${tmplistd}/DAILY.DAY.D.LIST
+    dptsndlist=${tmplistd}/DAILY.DAY.PT.LIST
+    dcmsndlist=${tmplistd}/DAILY.DAY.CM.LIST
+    ddpsndlist=${tmplistd}/DAILY.DAY.DP.LIST
+    tptsndlist=${tmplistd}/DAILY.TM.PT.LIST
+    tcmsndlist=${tmplistd}/DAILY.TM.CM.LIST
+    tdpsndlist=${tmplistd}/DAILY.TM.DP.LIST
+#    ordsndlist=${tmplistd}/HANBAI.MEISAI.LIST
+
+    echo ${ureDay} ${ureTen} ${tnow}									>${tmp}-list
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#売上LV3データパス確保
+[ -d ${lv3Dayd} ] || mkdir -p ${lv3Dayd}
+[ -d ${lv3Dayh} ] || mkdir -p ${lv3Dayh}
+[ -d ${lv3Daypt} ] || mkdir -p ${lv3Daypt}
+[ -d ${lv3Daycm} ] || mkdir -p ${lv3Daycm}
+[ -d ${lv3Daydp} ] || mkdir -p ${lv3Daydp}
+[ -d ${lv3Tmpt} ] || mkdir -p ${lv3Tmpt}
+[ -d ${lv3Tmcm} ] || mkdir -p ${lv3Tmcm}
+[ -d ${lv3Tmdp} ] || mkdir -p ${lv3Tmdp}
+
+Year=$(date +%Y)                   #年
+YearMonth=$(date +%Y%m)            #年月
+YearWeek=$(sdate -w ${ureDay})     #年週
+
+#財務計上日計算
+ACDT=$(sdate -m ${ureDay} | awk '{print $1"01"}')
+
+##### 1.1 売上ヘッダ作成
+########################
+#1.売上日付 2.売上時刻 3.店舗コード 4.レシートID 5.履歴先頭ID 6.レジ番号 7.レシートNo 8.取消フラグ（ヘッダ）
+#9.返品フラグ（ヘッダ） 10.客数 11.合計買上点数 12.合計金額(税抜) 13.合計税抜税額 14.合計金額(税込) 15.合計税込税額
+#16.合計金額(非課税) 17.今回発生ポイント 18.今回発生エコポイント 19.顧客コード 20.担当者コード 21.営業日
+#22.レシート区分 23.削除フラグ 24.登録日 25.登録時刻 26.登録者コード 27.登録機能ID 28.登録操作ID 29.支払金額01
+#30.支払金額02 31.支払金額03 32.支払金額04 33.支払金額05 34.支払金額06 35.支払金額07 36.支払金額08 37.支払金額09
+#38.支払金額10 39.財務計上日 40.取引区分
+zcat ${hlv2d}/${ureDay}/${ureTen}.gz                                                  |
+### 電子マネーの顧客コード除外する 指示by 劉征 11/19
+awk 'substr($19,1,2)=="29" || substr($19,1,2)=="00"'                                  |
+sort                                                                                  |
+uniq                                                                                  |
+selcol -c1 -c3 -c6 -c7 -c21 -c2 -c20 -c8,9 -c22 -c19 -c39,40 -c29,38 -c12,18 -c10 -c4 |
+#sort                                                                                 |
+#uniq                                                                                 |
+#1.売上日付 2.店舗コード 3.レジ番号 4.レシートNo 5.営業日 6.売上時刻 7.担当者コード 8.取消フラグ（ヘッダ）
+#9.返品フラグ（ヘッダ） 10.レシート区分 11.顧客コード 12.財務計上日 13.取引区分 14.支払金額01 15.支払金額02
+#16.支払金額03 17.支払金額04 18.支払金額05 19.支払金額06 20.支払金額07 21.支払金額08 22.支払金額09 23.支払金額10
+#24.合計金額(税抜) 25.合計税抜税額 26.合計金額(税込) 27.合計税込税額 28.合計金額(非課税) 29.今回発生ポイント
+#30.今回発生エコポイント 31.客数 32.レシートID
+## レシートIDを固定列にする
+fmtfixed -w30 -c32                                                                   |
+ssort -k1,5@32                                                                       |
+lstrow -k1,5                                                                         |
+delcol -c32                                                                          |
+#ssort -k1,13                                                                         |
+#sumup -k1,13 -c14,31                                                                 |
+awk '{print $1,$2,$3,$4,$5,$12,$1$6,$7,$8,$9,$13,"0","0","0","0",$14,$15,            \
+            $16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$11,$29,             \
+            $30,"0","0",$31,"'$(date +%Y%m%d%H%M%S)'"}'                              |
+#1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.財務計上日 7.売上日時 8.レジ担当CD 9.取消区分 10返品区分
+#11.取引区分 12.入金種別 13.入金金額 14.出金種別 15.出金金額 16.支払金額01 17.支払金額02 18.支払金額03
+#19.支払金額04 20.支払金額05 21.支払金額06 22.支払金額07 23.支払金額08 24.支払金額09 25.支払金額10 26.外税対象金額
+#27.外税金額 28.内税対象金額 29.内税金額 30.非課税金額 31.顧客CD 32.今回発生ポイント 33.今回発生エコポイント
+#34.単品ポイント 35.部門倍率ポイント 36.レジ通過客数 37.更新日時
+fmtfixed -w10 -c8                                                                    |
+gzip -f                                                                              > ${lv3Dayh}/${ureTen}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#売上ヘッダ送信リスト追加
+cat ${tmp}-list                                                                      >> ${ddhsndlist}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##### 1.2 売上明細作成
+###############################
+# テナントマスタ整備(店、レジ部門)
+cat ${tbld}/COMPANYCNV                                                          |
+#1.店舗コード 2.POS部門コード 3.POSテナントID 4.テナントコード 5.部門コード
+#6.名称 7.商品分類体系コード 8.削除フラグ 9.有効開始日 10.有効終了日
+awk '$9<='${ureDay}' && '${ureDay}'<=$10{print $1,$2,$5}'                       |
+#1.店舗コード 2.POS部門コード 3.部門コード
+kuniq -k1,3                                                                     |
+ssort -k3                                                                       |
+ijoin -k3 ${tbld}/BUMON_LINE -                                                  |
+selcol -c1,2 -c4 -c3                                                            |
+#1.店舗コード 2.POS部門コード 3.ラインCD 4.部門コード
+ssort -k1,2                                                                     > ${tmp}-mstTenant
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# テナント会社の部門再洗い替え用(店、テナント会社CD)
+cat ${tbld}/COMPANYCNV                                                          |
+#1.店舗コード 2.POS部門コード 3.POSテナントID 4.テナントコード 5.部門コード
+#6.名称 7.商品分類体系コード 8.削除フラグ 9.有効開始日 10.有効終了日
+awk '$9<='${ureDay}' && '${ureDay}'<=$10{print $1,$3,$5}'                       |
+#1.店舗コード 2.POSテナントID 3.部門コード
+kuniq -k1,3                                                                     |
+ssort -k3                                                                       |
+ijoin -k3 ${tbld}/BUMON_LINE -                                                  |
+selcol -c1,2 -c4 -c3                                                            |
+#1.店舗コード 2.POSテナントID 3.ラインCD 4.部門コード
+ssort -k1,2                                                                     > ${tmp}-mstTenantCom
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#1.売上日付 2.売上時刻 3.店舗コード 4.レシートID 5.レジ番号 6.レシートNO 7.営業日 8.明細番号 9.商品コード 
+#10.登録商品区分 11.取消フラグ（明細） 12.返品フラグ（明細）13.販売区分 14.買上点数 15.値引点数 16.金額(税込) 
+#17.税額 18.値引額 19.レジ部門CD 20.単品ポイント 21.レジ原単価（100倍） 22.財務計上日 23.取引区分 
+#24.システムロス金額 25.税区分 26.ラインCD 27.部門CD 28.ミニ部門CD 29.品種CD 30.品目CD 31.レジ売単価 32.原価額
+#33.ベンダーCD 34.計上会社CD 35.マスタ売単価 36.マスタ原単価（100倍）37.削除フラグ
+zcat ${dlv2d}/${ureDay}/${ureTen}.gz                                                                    |
+sort                                                                                                    |
+uniq                                                                                                    |
+selcol -c1 -c3 -c5,8 -c22 -c34 -c2 -c9 -c25,30 -c36 -c35 -c19 -c21 -c31 -c33 -c32 -c14,18 -c24 -c20 -c4 |
+#1.売上日付 2.店舗コード 3.レジ番号 4.レシートNO 5.営業日 6.明細番号 7.財務計上日 8.計上会社CD 9.売上時刻
+#10.商品コード 11.税区分 12.ラインCD 13.部門CD 14.ミニ部門CD 15.品種CD 16.品目CD 17.マスタ原単価（100倍）
+#18.マスタ売単価 19.レジ部門CD 20.レジ原単価（100倍）21.レジ売単価 22.ベンダーCD 23.原価額 24.買上点数
+#25.値引点数 26.金額(税込) 27.税額 28.値引額 29.システムロス金額 30.単品ポイント 31.レシートID
+# ４桁固定項目
+fmtfixed -w4 -c2,4 -c6 -c8 -c12,16 -c19                                                                 |
+# ８桁固定項目
+fmtfixed -w8 -c1 -c5 -c7                                                                                |
+fmtfixed -w9 -c22                                                                                       |
+# ２０桁固定項目(商品コード)
+fmtfixed -w20 -c10                                                                                      > ${tmp}-lv2dSEIBI
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+## 非テナント分
+cat ${tmp}-lv2dSEIBI                                                            |
+awk '$8<1000'                                                                   > ${tmp}-upData
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+###---------------------------------------------------------------------------###
+###～～～～～～～～～ テナント分部門CDとラインCD更新対応～～～～～～～～～～～###
+###---------------------------------------------------------------------------###
+cat ${tmp}-lv2dSEIBI                                                            |
+awk '$8>=1000'                                                                  |
+selcol -c2 -c19 -c1,NF                                                          |
+#1.店舗コード 2.レジ部門CD 3.売上日付....
+ssort -k1,2                                                                     |
+hrjoin -k1,2 ${tmp}-mstTenant -                                                 |
+#1.店舗コード 2.POS部門コード 3.ラインCD 4.部門コード 5.売上日付....
+awk '{if($3!~/*/){$16=$3;$17=$4;$18="0099";$19="0099"; \
+                  $20="0000";$26="000000000"};{print $0}}'                       |
+delcol -c1,4                                                                    >> ${tmp}-upData
+#1.売上日付 2.店舗コード 3.レジ番号 4.レシートNO 5.営業日 6.明細番号 7.財務計上日 8.計上会社CD 9.売上時刻
+#10.商品コード 11.税区分 12.ラインCD 13.部門CD 14.ミニ部門CD 15.品種CD 16.品目CD 17.マスタ原単価（100倍）
+#18.マスタ売単価 19.レジ部門CD 20.レジ原単価（100倍）21.レジ売単価 22.ベンダーCD 23.原価額 24.買上点数
+#25.値引点数 26.金額(税込) 27.税額 28.値引額 29.システムロス金額 30.単品ポイント 31.レシートID
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+###---------------------------------------------------------------------------###
+###～～～～～～～～ 部門CD＞1000＆＆会社CD＞1000分再洗い替え～～～～～～～～～###
+###---------------------------------------------------------------------------###
+cat ${tmp}-upData                                                               |
+awk '$13>1000 && $8>1000'                                                       |
+selcol -c2 -c8 -c1,NF                                                           |
+#1.店舗コード 2.計上会社CD 3.売上日付....
+ssort -k1,2                                                                     |
+hrjoin -k1,2 ${tmp}-mstTenantCom -                                              |
+#1.店舗コード 2.POSテナントID 3.ラインCD 4.部門コード 5.売上日付....
+awk '{if($3!~/*/){$16=$3;$17=$4;$18="0099";$19="0099"; \
+                  $20="0000";$26="000000000"};{print $0}}'                       |
+delcol -c1,4                                                                    |
+ssort -k1,6                                                                     > ${tmp}-upData01
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-upData                                                               |
+hejoin -v -k1,6 ${tmp}-upData01 -                                               |
+ssort -k1,6                                                                     > ${tmp}-upData02
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-upData01 ${tmp}-upData02                                             |
+#1.売上日付 2.店舗コード 3.レジ番号 4.レシートNO 5.営業日 6.明細番号 7.財務計上日 8.計上会社CD 9.売上時刻
+#10.商品コード 11.税区分 12.ラインCD 13.部門CD 14.ミニ部門CD 15.品種CD 16.品目CD 17.マスタ原単価（100倍）
+#18.マスタ売単価 19.レジ部門CD 20.レジ原単価（100倍）21.レジ売単価 22.ベンダーCD 23.原価額 24.買上点数
+#25.値引点数 26.金額(税込) 27.税額 28.値引額 29.システムロス金額 30.単品ポイント 31.レシートID
+###---------------------------------------------------------------------------###
+#sort                                                                                                    |
+#uniq                                                                                                    |
+#ssort -k1,22                                                                                            |
+#sumup -k1,22 -c23,31                                                                                    |
+### Alter by You 07/28 数理の修正相殺データをなくすため START
+fmtfixed -w30 -c31                                                              |
+# 上記は16/10/24追加
+ssort -k1,6@31                                                                  |
+lstrow -k1,6                                                                    |
+delcol -c31                                                                     |
+### Alter by You 07/28 数理の修正相殺データをなくすため  END
+awk '{print $1,$2,$3,$4,$5,$6,$7,$8,$1$9,$10,$11,$12,$13,$14,$15,$16,($17/100),$18,                     \
+            $23,$24,$26,$27,"00000000",$25,$28,$29,"0000",$19,($20/100),$21,$22,                        \
+            $30,"0","'$(date +%Y%m%d%H%M%S)'"}'                                                         |
+#1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.取引明細番号 7.財務計上日 8.計上会社CD 9.売上日時
+#10.JAN 11.税区分 12.ラインCD 13.部門CD 14.ミニ部門CD 15.品種CD 16.品目CD 17.原単価 18.売単価 19.原価額
+#20.売上数量 21.売上金額 22.税金額 23.売価変更タイプ 24.値割数量 25.値割金額 26.システムロス金額 27.レジラインCD
+#28.レジ部門CD 29.レジ原単価 30.レジ売単価 31.ベンダーCD 32.単品ポイント 33.部門倍率ポイント 34.更新日時
+gzip -f													>${lv3Dayd}/${ureTen}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##### 売上ヘッダの単品ポイント更新 #####
+########################################
+# 1/3.明細よりキー別単品ポイントマスタ作成
+zcat ${lv3Dayd}/${ureTen}.gz                                                    |
+selcol -c1,5 -c32                                                               |
+#1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.単品ポイント
+ssort -k1,5                                                                     |
+sumup -k1,5 -c6                                                                 > ${tmp}-KeyPoint
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 2/3.キーより売上ヘッダーの単品ポイント更新
+zcat ${lv3Dayh}/${ureTen}.gz                                                    |
+#1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.財務計上日 7.売上日時 8.レジ担当CD
+#9.取消区分 10返品区分 11.取引区分 12.入金種別 13.入金金額 14.出金種別 15.出金金額 
+#16.支払金額01 17.支払金額02 18.支払金額03 19.支払金額04 20.支払金額05 21.支払金額06 
+#22.支払金額07 23.支払金額08 24.支払金額09 25.支払金額10 26.外税対象金額 27.外税金額 
+#28.内税対象金額 29.内税金額 30.非課税金額 31.顧客CD 32.今回発生ポイント 
+#33.今回発生エコポイント 34.単品ポイント 35.部門倍率ポイント 36.レジ通過客数 37.更新日時
+### 電子マネーの顧客コード除外する 指示by 劉征 11/19
+awk 'substr($31,1,2)=="29" || substr($31,1,2)=="00"'                            |
+ssort -k1,5                                                                     |
+rjoin -i0 -k1,5 ${tmp}-KeyPoint -                                               |
+selcol -c1,5 -c7,34 -c6 -c36,NF                                                 |
+ssort -k1,5                                                                     > ${tmp}-NewHeader
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.財務計上日 7.売上日時 8.レジ担当CD
+#9.取消区分 10返品区分 11.取引区分 12.入金種別 13.入金金額 14.出金種別 15.出金金額 
+#16.支払金額01 17.支払金額02 18.支払金額03 19.支払金額04 20.支払金額05 21.支払金額06 
+#22.支払金額07 23.支払金額08 24.支払金額09 25.支払金額10 26.外税対象金額 27.外税金額 
+#28.内税対象金額 29.内税金額 30.非課税金額 31.顧客CD 32.今回発生ポイント 
+#33.今回発生エコポイント 34.単品ポイント 35.部門倍率ポイント 36.レジ通過客数 37.更新日時
+
+# 3/3.売上ヘッダー作成
+cat ${tmp}-NewHeader                                                            |
+gzip -f                                                                         > ${lv3Dayh}/${ureTen}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#売上明細送信リスト追加
+cat ${tmp}-list												>>${dddsndlist}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 自動発注へ送信リスト追加
+# cat ${tmp}-list                                                                                        >> ${ordsndlist}
+# [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 2 売上LV3時間帯別客数集計作成
+#1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.財務計上日 7.売上日時 8.レジ担当CD 9.取消区分 10返品区分
+#11.取引区分 12.入金種別 13.入金金額 14.出金種別 15.出金金額 16.支払金額01 17.支払金額02 18.支払金額03
+#19.支払金額04 20.支払金額05 21.支払金額06 22.支払金額07 23.支払金額08 24.支払金額09 25.支払金額10 26.外税対象金額
+#27.外税金額 28.内税対象金額 29.内税金額 30.非課税金額 31.顧客CD 32.今回発生ポイント 33.今回発生エコポイント
+#34.単品ポイント 35.部門倍率ポイント 36.レジ通過客数 37.更新日時
+zcat ${lv3Dayh}/${ureTen}.gz                                                                           |
+### 電子マネーの顧客コード除外する 指示by 劉征 11/19
+awk 'substr($31,1,2)=="29" || substr($31,1,2)=="00"'                                                   |
+substr -c7.9.2                                                                                         |
+selcol -c1 -c2 -c7 -c36                                                                                |
+#1.売上日 2.拠点CD 3.時間帯 4.レジ通過客数
+ssort -k1,3                                                                                            |
+sumup -k1,3 -c4,4                                                                                      |
+awk '{print $1,$2,$3,$4,"'${Year}'","'${YearMonth}'","'${YearWeek}'","'$(date +%Y%m%d%H%M%S)'"}'       |
+gzip -f                                                                                                >${lv3Tmcm}/${ureTen}.gz
+#1.売上日 2.拠点CD 3.時間帯 4.レジ通過客数 5.年 6.年月 7.年週 8.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-list												>>${tcmsndlist}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 3 売上LV3客数集計作成
+#1.売上日 2.拠点CD 3.時間帯 4.レジ通過客数 5.年 6.年月 7.年週 8.更新日時
+zcat ${lv3Tmcm}/${ureTen}.gz                                                                           |
+sumup -k1,2 -c4,4                                                                                      |
+#1.売上日 2.拠点CD 3.レジ通過客数
+awk '{print $1,$2,$3,"'$Year'","'$YearMonth'","'$YearWeek'","'$(date +%Y%m%d%H%M%S)'"}'                |
+gzip -f                                                                                                > ${lv3Daycm}/${ureTen}.gz
+#1.売上日 2.拠点CD 3.レジ通過客数 4.年 5.年月 6.年週 7.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-list                                                                                        >>${dcmsndlist}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 4 売上LV3時間帯別単品集計作成
+#1.売上日2.拠点3.レジ 4.取引5.営業日 6.取引明細 7.財務計上日8.計上会社CD 9.売上日時10.JAN
+#11.税区分 12.ライン13.部門14.ミニ部門15.品種16.品目 17.原単価18.売単価19.原価額20.売上数量
+#21.売上金額22.税金額23.売価変更タイプ 24.値割数量 25.値割金額 26.システムロス27.レジライン
+#28.レジ部門29.レジ原単価30.レジ売単価 31.ベンダーCD 32.単品ポイント 33.部門倍率ポイン34.更新日時
+zcat ${lv3Dayd}/${ureTen}.gz                                                                           |
+awk '{print $0,$21-$22}'                                                                               |
+#1.売上日2.拠点3.レジ 4.取引5.営業日 6.取引明細 7.財務計上日8.計上会社CD 9.売上日時10.JAN
+#11.税区分 12.ライン13.部門14.ミニ部門15.品種16.品目 17.原単価18.売単価19.原価額20.売上数量
+#21.売上金額22.税金額23.売価変更タイプ 24.値割数量 25.値割金額 26.システムロス27.レジライン
+#28.レジ部門29.レジ原単価30.レジ売単価 31.ベンダーCD 32.単品ポイント 33.部門倍率ポイン34.更新日時 35.売上金額(税抜)
+substr -c9.9.2                                                                                         |
+selcol -c1,2 -c9 -c8 -c13 -c10 -c12 -c14,16 -c31 -c19,21 -c35 -c24,26 -c32,33                          |
+#1.売上日2.拠点 3.時間帯 4.計上会社CD 5.部門 6.JAN 7.ライン 8.ミニ部門 9.品種10.品目11.ベンダーCD
+#12.原価額 13.売上数量 14.売上金額 15.売上税抜金額 16.値割数量 17.値割金額 18.システムロス
+#時間帯単品作成する時に使う項目
+#19.単品ポイント 20.部門倍率ポイント
+ssort -k1,11                                                                                           |
+sumup -k1,11 -c12,9999                                                                                 |
+selcol -c1,4 -c6 -c7 -c5 -c8,9999                                                                      |
+ssort -k1,5                                                                                            |
+#1.売上日2.拠点 3.時間帯 4.計上会社CD 5.JAN 6.ライン 7.部門 8.ミニ部門 9.品種10.品目11.ベンダーCD
+#12.原価額 13.売上数量 14.売上金額 15.売上税抜金額 16.値割数量 17.値割金額 18.システムロス
+#19.単品ポイント 20.部門倍率ポイント
+awk '{print $0,"'${Year}'","'${YearMonth}'","'${YearWeek}'","'$(date +%Y%m%d%H%M%S)'"}'                |
+selcol -c1,4 -c7 -c5 -c12,18 -c21,23 -c6 -c8,11 -c19 -c20 -c9999                                       |
+gzip -f                                                                                                >${lv3Tmpt}/${ureTen}.gz
+#日確定時間帯単品作成
+#1.売上日 2.拠点CD 3.時間帯CD 4.計上会社CD 5.部門CD 6.JAN 7.原価額 8.売上数量 9.売上金額
+#10.税抜金額 11.値割数量 12.値割金額 13.システムロス金額 14.年 15.年月 16.年週17.ラインCD
+#18.ミニ部門CD 19.品種CD 20.品目CD 21.ベンダーCD 22.単品ポイント 23.部門倍率ポイント 24.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-list                                                                                        >>${tptsndlist}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 5 売上LV3単品集計作成
+#1.売上日 2.拠点CD 3.時間帯CD 4.計上会社CD 5.部門CD 6.JAN 7.原価額 8.売上数量 9.売上金額
+#10.税抜金額 11.値割数量 12.値割金額 13.システムロス金額 14.年 15.年月 16.年週17.ラインCD
+#18.ミニ部門CD 19.品種CD 20.品目CD 21.ベンダーCD 22.単品ポイント 23.部門倍率ポイント 24.更新日時
+zcat ${lv3Tmpt}/${ureTen}.gz                                                                          	|
+selcol -c1,2 -c4,6 -c17,21 -c7,13 -c22 -c23                                                           	|
+#1.売上日 2.拠点CD 3.計上会社CD 4.部門CD 5.JAN 6.ラインCD 7.ミニ部門CD 8.品種CD 9.品目CD 10.ベンダーCD
+#11.原価額 12.売上数量 13.売上金額 14.税抜金額 15.値割数量 16.値割金額 17.システムロス 18.単品ポイント19.部門倍率ポイント
+ssort -k1,10                                                                                          	|
+sumup -k1,10 -c11,9999                                                                                	|
+selcol -c1,3 -c5 -c6 -c4 -c7,9999                                                                     	|
+ssort -k1,4                                                                                           	|
+#1.売上日 2.拠点CD 3.計上会社CD 4.JAN 5.ラインCD 6.部門 7.ミニ部門CD 8.品種CD 9.品目CD 10.ベンダーCD
+#11.原価額 12.売上数量 13.売上金額 14.税抜金額 15.値割数量 16.値割金額 17.システムロス 18.単品ポイント19.部門倍率ポイント
+awk '{print $0,"'${Year}'","'${YearMonth}'","'${YearWeek}'","'$(date +%Y%m%d%H%M%S)'"}'                 |
+selcol -c1,3 -c6 -c4 -c11,17 -c20,22 -c5 -c7,10 -c18,19 -c9999                                        	|
+gzip -f                                                                                               	> ${lv3Daypt}/${ureTen}.gz
+#1.売上日 2.拠点CD 3.計上会社CD 4.部門CD 5.JAN 6.原価額 7.売上数量 8.売上金額 9.税抜金額 
+#10.値割数量 11.値割金額 12.システムロス金額 13.年 14.年月 15.年週16.ラインCD17.ミニ部門CD 
+#18.品種CD 19.品目CD 20.ベンダーCD 21.単品ポイント 22.部門倍率ポイント 23.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-list                                                                                        >>${dptsndlist}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 6 売上LV3時間帯別部門集計作成
+#1.売上日 2.拠点CD 3.時間帯CD 4.計上会社CD 5.部門CD 6.JAN 7.原価額 8.売上数量 9.売上金額
+#10.税抜金額 11.値割数量 12.値割金額 13.システムロス金額 14.年 15.年月 16.年週17.ラインCD
+#18.ミニ部門CD 19.品種CD 20.品目CD 21.ベンダーCD 22.単品ポイント 23.部門倍率ポイント 24.更新日時
+zcat ${lv3Tmpt}/${ureTen}.gz                                                                          	|
+selcol -c1,5 -c17 -c7,13                                                                              	|
+#1,売上日2,拠点3、時間帯4、計上会社CD 5、部門CD 6、ライン
+#7,原価額 8,売上数量 9,売上金額 10,売上税抜金額 11、値割数量 12、値割金額 13,システムロス
+ssort -k1,6                                                                                           	|
+sumup -k1,6 -c7,9999                                                                                  	> ${tmp}-tmp-DPSum
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#部門別客計算
+#1.売上日2.拠点3.レジ 4.取引 5.営業日6.取引明細 7.財務計上日8.計上会社CD 9.売上日時10.JAN
+#11.税区分 12.ライン13.部門14.ミニ部門15.品種16.品目 17.原単価18.売単価19.原価額20.売上数量
+#21.売上金額22.税金額23.売価変更タイプ 24.値割数量 25.値割金額 26.システムロス27.レジライン
+#28.レジ部門29.レジ原単価30.レジ売単価 31.ベンダーCD 32.単品ポイント 33.部門倍率ポイン34.更新日時
+zcat ${lv3Dayd}/${ureTen}.gz                                                                          	|
+substr -c9.9.2                                                                                        	|
+selcol -c1,2 -c9 -c3,4 -c5 -c8 -c13 -c12                                                              	|
+#1.売上日2.拠点3.時間帯 4.レジ 5.取引 6.営業日7.計上会社CD 8.部門 9.ライン
+ssort -k1,8                                                                                           	|
+uniq                                                                                                  	|
+selcol -c1,3 -c7,9                                                                                    	|
+#1.売上日 2.拠点 3.時間帯 4.計上会社CD 5.部門 6.ライン 
+ssort -k1,5                                                                                           	|
+kcount -k1,6                                                                                          	> ${tmp}-tmp-DPCustAmt
+#1.売上日 2.拠点 3.時間帯 4.計上会社CD 5.部門 6.ライン 7.部門別客数
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#時間帯別部門作成
+ojoin -k1,6 ${tmp}-tmp-DPSum ${tmp}-tmp-DPCustAmt                                                    	|
+#1.売上日2.拠点 3.時間帯 4.計上会社CD 5.部門CD 6.ライン
+#7.原価額 8.売上数量 9.売上金額 10.売上税抜金額 11.値割数量 12.値割金額 13.システムロス 14.部門別客数
+awk '{print $0,"'${Year}'","'${YearMonth}'","'${YearWeek}'","'$(date +%Y%m%d%H%M%S)'"}'               	|
+gzip -f                                                                                              	> ${lv3Tmdp}/${ureTen}.gz
+#1.売上日2.拠点3.時間帯4.計上会社CD 5.部門CD 6.ライン
+#7.原価額 8.売上数量 9.売上金額 10.売上税抜金額 11.値割数量 12.値割金額 13.システムロス 14.部門別客数
+#15.年 16.年月 17.年週 18.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-list                                                                                         >>${tdpsndlist}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 7 売上LV3部門集計作成
+#1.売上日 2.拠点 3.時間帯 4.計上会社CD 5.部門CD 6.ライン
+#7.原価額 8.売上数量 9.売上金額 10.売上税抜金額 11.値割数量 12.値割金額
+#13.システムロス 14.部門別客数 15.年 16.年月 17.年週 18.更新日時
+zcat ${lv3Tmdp}/${ureTen}.gz                                                                         	|
+selcol -c1,2 -c4,6 -c15,17 -c7,14                                                                    	|
+#1.売上日 2.拠点 3.計上会社CD 4.部門CD 5.ライン 6.年 7.年月 8.年週
+#9.原価額 10.売上数量 11.売上金額 12.売上税抜金額 13.値割数量 14.値割金額 15.システムロス 16.部門別客数
+ssort -k1,8                                                                                          	|
+sumup -k1,8 -c9,9999                                                                                 	|
+awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                                                           	|
+selcol -c1,5 -c9,16 -c6,8 -c17                                                                       	|
+gzip -f                                                                                              	> ${lv3Daydp}/${ureTen}.gz
+#1.売上日 2.拠点 3.計上会社CD 4.部門CD 5.ライン
+#6.原価額 7.売上数量 8.売上金額 9.売上税抜金額 10.値割数量 11.値割金額
+#12.システムロス 13.部門別客数 14.年 15.年月 16.年週 17.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-list                                                                                         >>${ddpsndlist}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#売上日は昨日の場合、日次LV3作成
+if [ ${ureDay} -eq ${yday} ] || [ ${ureDay} -eq ${sday} -a $(date +%H) == "00" ] ; then
+    # 日次データ更新作成
+    ${shld}/CHUPDATE_UREDAILY_RECOV.DAYSYUKEI.SYSTEM ${ureDay} ${ureTen} ${tmpDir}
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

@@ -1,0 +1,4 @@
+TRUNCATE TABLE [ETL_db].[dbo].[seT_orderbuynumber]			
+			
+INSERT INTO [seT_orderbuynumber]			
+SELECT * FROM [wk_seT_orderbuynumber]

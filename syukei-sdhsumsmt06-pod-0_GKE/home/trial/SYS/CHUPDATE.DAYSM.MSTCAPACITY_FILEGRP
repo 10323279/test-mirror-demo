@@ -1,0 +1,412 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAYSM.MSTCAPACITY_FILEGRP >>> 同じJOBGRPの統一処理
+# Usage : CHUPDATE.DAYSM.MSTCAPACITY_FILEGRP
+#
+# Written by Zhang.Yan / Date : 20180306
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 起動パラメータ
+if [ $# -eq 2 ] ; then
+   smin=$1
+   SVip=$2
+elif [ $# -eq 1 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+   SVip=$1
+else
+   smin=$(date +%Y%m%d%H%M%S)
+   SVip="_"
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+sday=${smin:0:8}
+hhmm=${smin:8:4}
+tbld=/DISK_CAPACITY/TBL                  # 共通テーブルディレクトリ
+logdd=/DISK_CAPACITY/LOG
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+title=$(echo $(basename $0) $(date +%Y%m%d%H%M%S))
+
+# メッセージ定義
+content="取得は成功しました"
+errcontent="取得は失敗しました"
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hhmm}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hhmm}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部分
+#/////////////////////////////////////////////////////////////////////////
+
+if [ ${SVip} == "_"  ] ;then
+  selcol -c1 -c3,5 ${tbld}/MSTCAPACITY_SV                  >${tmp}-serverip
+  # 1.IP 2.SV区分 3.ユーザー 4.パスワード
+  [ $? -eq 0 ] && { echo ${title} "OK" _ "Step1.SVIPリスト${content}" ${logfile} >> ${logdd}/${sday} ; } \
+               || { echo ${title} "NG" _ "Step1.SVIPリスト${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+else
+  awk '$1=="'${SVip}'"{print $1,$3,$4,$5}' ${tbld}/MSTCAPACITY_SV>${tmp}-serverip
+  # 1.IP 2.SV区分 3.ユーザー 4.パスワード
+  [ $? -eq 0 ] && { echo ${title} "OK" ${SVip} "Step1.${SVip}${content}" ${logfile} >> ${logdd}/${sday} ; } \
+               || { echo ${title} "NG" ${SVip} "Step1.${SVip}${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+fi
+
+cat ${tmp}-serverip                                        |
+# 1.IP 2.SV区分 3.ユーザー 4.パスワード
+while read IPsv SVtype USER PASSWORD; do
+  [ ! -e ${tbld}/MSTCAPACITY_DATA_${IPsv} ] && touch ${tbld}/MSTCAPACITY_DATA_${IPsv}
+  [ ! -e ${tbld}/MSTCAPACITY_TBGRP_${IPsv} ] && touch ${tbld}/MSTCAPACITY_TBGRP_${IPsv}
+
+  sweek=$(sdate -w ${sday})
+  smonth=$(sdate -m ${sday})
+
+  if [ ${SVtype} == "SMART" ]; then
+    # FILELIST取得
+    :>${tmp}-list-t1
+    :>${tmp}-list-t2
+    awk '{print $2,$3,$4}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv} |
+    while read direc count condition; do
+      if [ ${condition} -eq 1 ] ; then
+        endt=$(sdate ${sday}d/-${count})
+      elif [ ${condition} -eq 2 ] ; then
+        endt=$(sdate ${sweek}w/-${count})
+      elif [ ${condition} -eq 3 ] ; then
+        endt=$(sdate ${smonth}m/-${count})
+      elif [ ${condition} -eq 4 ] ; then
+        endt=$((${sday:0:4} - ${count} ))
+      fi
+
+      awk '$7=="0"||$7=="9"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|
+      grep ${direc}                                        |
+      selcol -c2                                           > ${tmp}-direc
+
+      if [ ! -s ${tmp}-direc ];then
+        echo ${title} "OK" ${IPsv} "Step2～4.Smartの${direc}のFile差分がありません" ${logfile} >> ${logdd}/${sday}
+      else
+        cat ${tmp}-direc                                   |
+        while read file; do
+           echo ${file} $(ssh ${IPsv} stat ${file} < /dev/null|
+           grep -i Modify                                  |
+           awk -F. '{print $1}'                            |
+           awk '{print $2}'                                |
+           awk -F- '{print $1$2$3}'                        |
+           awk -F: '{print $1$2$3}')
+         :;done                                            >${tmp}-list
+       [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step2.Smartの${direc}の未判断File${content}" ${logfile} >> ${logdd}/${sday} ;}\
+                                || { echo ${title} "NG" ${IPsv} "Step2.Smartの${direc}未判断File${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      awk '$2<="'${endt}'"' ${tmp}-list                    |
+      # 1.データファイル 2.最終修正日付
+      crossjoin - <(awk '$2=="'${direc}'"' ${tbld}/MSTCAPACITY_TBGRP_${IPsv})|
+      # 1.データファイル 2.最終修正日付 3.IP 4.JOBGRP 5.処理条件 6.処理フォーマット 7.処理頻度 8.削除方式
+      # 9.BK区分 10.作成時間
+      awk '{print $3,$1,$7,$5,$8,$9,"1",'${smin}'}'        >>${tmp}-list-t1
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分 8.作成時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step3.Smartの${direc}の削除File${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                  || { echo ${title} "NG" ${IPsv} "Step3.Smartの${direc}の削除File${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+
+      awk '$2>"'${endt}'"' ${tmp}-list                     |
+      crossjoin - <(awk '$2=="'${direc}'"' ${tbld}/MSTCAPACITY_TBGRP_${IPsv})|
+      # 1.データファイル 2.最終修正日付 3.IP 4.JOBGRP 5.処理条件 6.処理フォーマット 7.処理頻度 8.削除方式
+      # 9.BK区分 10.作成時間
+      awk '{print $3,$1,$7,$5,$8,$9,"9",'${smin}'}'        >>${tmp}-list-t2
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分 8.作成時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step4.Smartの${direc}の未削除File${content}" ${logfile} >> ${logdd}/${sday} ;}\
+                                || { echo ${title} "NG" ${IPsv} "Step4.Smartの${direc}の未削除File${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+      fi
+    :;done
+
+    if [ $(cat ${tmp}-list-t1 ${tmp}-list-t2|rowc) -ne 0 ] ; then
+      cat ${tmp}-list-t1 ${tmp}-list-t2                    |
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分 8.作成時間
+      ssort -k1,2                                          |
+      hejoin -k1,2 -v - ${tbld}/MSTCAPACITY_DATA_${IPsv}   >${tmp}-list-t12
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step5.SmartのGRP外File${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                         || { echo ${title} "NG" ${IPsv} "Step5.SmartのGRP外File${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+      cat ${tmp}-list-t1 ${tmp}-list-t2  ${tmp}-list-t12   |
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分 8.作成時間
+      ssort -k1,2                                          >${tmp}-list-td
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step6.SmartのFile合併${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                         || { echo ${title} "NG" ${IPsv} "Step6.SmartのFile合併${errcontent}" ${logfile} >> ${logdd}/${sday} ;  continue; }
+
+      mv ${tmp}-list-td ${tbld}/MSTCAPACITY_DATA_${IPsv}
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step7.SmartのFile作成${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                   || { echo ${title} "NG" ${IPsv} "Step7.SmartのFile作成${errcontent}" ${logfile} >> ${logdd}/${sday} ;  continue; }
+    else
+      #差分無しの処理
+      echo ${title} "OK" ${IPsv} "Step5～7.Smartの${direc}のFile差分がありません" ${logfile} >> ${logdd}/${sday}
+    fi
+  elif [ ${SVtype} == "DB" ]; then
+    # FILELIST取得
+    :>${tmp}-list-db-t1
+    :>${tmp}-list-db-t2
+    :>${tmp}-list-db
+    awk '$3!="_"&&$8!="9"{print $2,$3,$4,$5,$6}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv} |
+    while read DBname TBGRP Length count condition ; do
+      if [ ${condition} -eq 1 ] ; then
+        endt=$(sdate ${sday}d/-${count})
+      elif [ ${condition} -eq 2 ] ; then
+        endt=$(sdate ${sweek}w/-${count})
+      elif [ ${condition} -eq 3 ] ; then
+        endt=$(sdate ${smonth}m/-${count})
+      elif [ ${condition} -eq 4 ] ; then
+        endt=$((${sday:0:4} - ${count} ))
+      fi
+
+      dbcon=${IPsv}":"${DBname}":"${USER}":"${PASSWORD}
+      cat <<FIN  >${tmp}-sel-sql-del
+        SELECT name
+        FROM ${DBname}.dbo.sysobjects
+        WHERE xtype = 'u' AND LEN(name) = ${Length}
+        AND name LIKE '%${TBGRP}%'
+        AND REPLACE(name,'${TBGRP}','')<'${endt}'
+FIN
+
+      cat <<FIN  >${tmp}-sel-sql
+        SELECT name
+        FROM ${DBname}.dbo.sysobjects
+        WHERE xtype = 'u' AND LEN(name) = ${Length}
+        AND name LIKE '%${TBGRP}%'
+        AND REPLACE(name,'${TBGRP}','')>='${endt}'
+FIN
+
+      cat ${tmp}-sel-sql-del                               |
+      jd2s.jar -s${dbcon} -q-                              |
+      awk '{print "'${TBGRP}'","'${DBname}'",$0}'          >${tmp}-jobgrp-del
+      #1.TBGRP 2.DB 3.TB
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step8.DBの${TBGRP}の削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                     || { echo ${title} "NG" ${IPsv} "Step8.DBの${TBGRP}の削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+
+      cat ${tmp}-sel-sql                                   |
+      jd2s.jar -s${dbcon} -q-                              |
+      awk '{print "'${TBGRP}'","'${DBname}'",$0}'          >${tmp}-jobgrp
+      #1.TBGRP 2.DB 3.TB
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step9.DBの${TBGRP}の未削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                     || { echo ${title} "NG" ${IPsv} "Step9.DBの${TBGRP}の未削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+
+      awk '$4=='${Length}'' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+      # 1.IP 2.DB 3.TBGRP 4.判断長さ 5.処理条件 6.日付区分 7.処理頻度 8.削除方式 9.BK区分
+      selcol -c3 -c5 -c7,9 -c1                             |
+      # 1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP
+      ssort -k1                                            |
+      hijoin -k1 - ${tmp}-jobgrp-del                       |
+      # 1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP 7.DB 8.TB
+      awk '{print $6,$7,$8,$3,$2,$4,$5,"1",'${smin}'}'     >>${tmp}-list-db-t1
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.削除方式 7.BK区分 8.削除区分
+      # 9.作成時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step10.DBの${TBGRP}の削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                      || { echo ${title} "NG" ${IPsv} "Step10.DBの${TBGRP}の削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+      awk '$4=='${Length}'' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+      # 1.IP 2.DB 3.TBGRP 4.判断長さ 5.処理条件 6.日付区分 7.処理頻度 8.削除方式 9.BK区分
+      selcol -c3 -c5 -c7,9 -c1                             |
+      # 1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP
+      ssort -k1                                            |
+      hijoin -k1 - ${tmp}-jobgrp                           |
+      # 1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP 7.DB 8.TB
+      awk '{print $6,$7,$8,$3,$2,$4,$5,"9",'${smin}'}'     >>${tmp}-list-db-t2
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.削除方式 7.BK区分 8.削除区分 9.作成時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step11.DBの${TBGRP}の未削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                    || { echo ${title} "NG" ${IPsv} "Step11.DBの${TBGRP}の未削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+   :;done
+
+    awk '$3=="_"{print $2,$5,$7,$8,$9}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+    # 1.DB名 2.処理条件 3.処理頻度 4.削除方式 5.BK区分
+    ssort -k1                                              |
+    hijoin -k1 - <(awk '$8=="0"||$8=="9"{print $2,$3,$1}' ${tbld}/MSTCAPACITY_DATA_${IPsv})|
+    # 1.DB名 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.TB 7.IP
+    awk '{print $7,$1,$6,$3,$2,$4,$5,"1",'${smin}'}'       >${tmp}-list-db
+    # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.削除方式 7.BK区分 8.削除区分 9.作成時間
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step12.DBの${DBname}共通のTB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                    || { echo ${title} "NG" ${IPsv} "Step12.DBの${DBname}共通のTB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+    if [ $(cat ${tmp}-list-db-t1 ${tmp}-list-db-t2 ${tmp}-list-db|rowc) -ne 0 ] ; then
+      cat ${tmp}-list-db-t1 ${tmp}-list-db-t2 ${tmp}-list-db|
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.削除方式 7.BK区分 8.削除区分 9.作成時間
+      ssort -k1,3                                          |
+      hejoin -k1,3 -v - ${tbld}/MSTCAPACITY_DATA_${IPsv}   >${tmp}-list-t12
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step13.DBのGRP外TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                        || { echo ${title} "NG" ${IPsv} "Step13.DBのGRP外TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+      cat ${tmp}-list-db-t1 ${tmp}-list-db-t2 ${tmp}-list-db ${tmp}-list-t12|
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.削除方式 7.BK区分 8.削除区分 9.作成時間
+      ssort -k1,3                                          >${tmp}-list-td
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step14.DBのTB合併${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                            || { echo ${title} "NG" ${IPsv} "Step14.DBのTB合併${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+      mv ${tmp}-list-td ${tbld}/MSTCAPACITY_DATA_${IPsv}
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step15.DBのTB作成${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                   || { echo ${title} "NG" ${IPsv} "Step15.DBのTB作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+    else
+      #差分無しの処理
+      echo ${title} "OK" ${IPsv} "Step13～15.DBの${TBGRP}の差分がありません" ${logfile} >> ${logdd}/${sday}
+    fi
+
+    #特殊処理
+    awk '$8=="9"{print $2,$3}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+    # 1.DB 2.TBGRP(処理内容)
+    while read dbName Condition; do
+      echo " exec ${dbName}.dbo.${Condition} "             > ${tmp}-sql_exe
+
+      # 実行
+      jrun.jar -s${IPsv}:${dbName}:${USER}:${PASSWORD} -q${tmp}-sql_exe
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step16.DBの${Condition}特殊処理${content}" ${logfile} >> ${logdd}/${sday};}\
+                   || { echo ${title} "NG" ${IPsv} "Step16.DBの${Condition}特殊処理${errcontent}" ${logfile}>> ${logdd}/${sday};continue ;}
+    :;done
+  elif [ ${SVtype} == "PG" ]; then
+    # FILELIST取得
+    :>${tmp}-list-pgdb-t1
+    :>${tmp}-list-pgdb-t2
+    :>${tmp}-list-pgdb
+    awk '$3!="_"&&$9!="9"{print $2,$3,$4,$5,$6,$7}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv} |
+    while read DBname schemaname TBGRP Length count condition ; do
+      if [ ${condition} -eq 1 ] ; then
+        endt=$(sdate ${sday}d/-${count})
+      elif [ ${condition} -eq 2 ] ; then
+        endt=$(sdate ${sweek}w/-${count})
+      elif [ ${condition} -eq 3 ] ; then
+        endt=$(sdate ${smonth}m/-${count})
+      elif [ ${condition} -eq 4 ] ; then
+        endt=$((${sday:0:4} - ${count} ))
+      fi
+
+      dbconn=${IPsv}":"${DBname}":"${USER}":"${PASSWORD}
+      cat <<FIN  >${tmp}-sel-pg-del
+        SELECT schemaname,tablename
+        FROM pg_tables
+        WHERE schemaname NOT IN ('pg_catalog','information_schema','pgagent')
+        AND length(tablename) = ${Length}
+        AND tablename  ~ '${TBGRP}'
+        AND CAST(REPLACE(tablename,'${TBGRP}','') as INteger)<'${endt}'
+FIN
+      cat <<FIN  >${tmp}-sel-pg
+        SELECT schemaname,tablename
+        FROM pg_tables
+        WHERE schemaname NOT IN ('pg_catalog','information_schema','pgagent')
+        AND length(tablename) = ${Length}
+        AND tablename  ~ '${TBGRP}'
+        AND CAST(REPLACE(tablename,'${TBGRP}','') as Integer)>='${endt}'
+FIN
+      cat ${tmp}-sel-pg-del                                |
+      jd2s_pg.jar -P -s${dbconn} -q-                       |
+      awk '{print "'${TBGRP}'","'${DBname}'",$0}'          >${tmp}-pgjobgrp-del
+      #1.TBGRP 2.DB 3.schemaname 4.TB
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step17.PGの${TBGRP}の削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                     || { echo ${title} "NG" ${IPsv} "Step17.PGの${TBGRP}の削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+
+      cat ${tmp}-sel-pg                                    |
+      jd2s_pg.jar -P -s${dbconn} -q-                       |
+      awk '{print "'${TBGRP}'","'${DBname}'",$0}'          >${tmp}-pgjobgrp
+      #1.TBGRP 2.DB 3.schemaname 4.TB
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step18.PGの${TBGRP}の未削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                    || { echo ${title} "NG" ${IPsv} "Step18.PGの${TBGRP}の未削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+
+      awk '$5=='${Length}'' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+      # 1.IP 2.DB 3.schemaname 4.TBGRP 5.判断長さ 6.処理条件 7.日付区分 8.処理頻度 9.削除方式 10.BK区分
+      selcol -c4 -c6 -c8,10 -c1                            | 
+      #1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP
+      ssort -k1                                            |
+      hijoin -k1 - ${tmp}-pgjobgrp-del                     |
+      #1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP 7.DB 8.schemaname 9.TB
+      awk '{print $6,$7,$8,$9,$3,$2,$4,$5,"1",'${smin}'}'  >>${tmp}-list-pgdb-t1
+      #1.IP 2.DB 3.schemaname 4.TB 5.処理頻度 6.処理条件 7.削除方式 8.BK区分 9.削除区分
+      #10.作成時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step19.PGの${TBGRP}の削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                      || { echo ${title} "NG" ${IPsv} "Step19.PGの${TBGRP}の削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+
+      awk '$5=='${Length}'' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+      # 1.IP 2.DB 3.schemaname 4.TBGRP 5.判断長さ 6.処理条件 7.日付区分 8.処理頻度 9.削除方式 10.BK区分
+      selcol -c4 -c6 -c8,10 -c1                            |
+      #1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP
+      ssort -k1                                            |
+      hijoin -k1 - ${tmp}-pgjobgrp                         |
+      #1.TBGRP 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.IP 7.DB 8.schemaname 9.TB
+      awk '{print $6,$7,$8,$9,$3,$2,$4,$5,"9",'${smin}'}'  >>${tmp}-list-pgdb-t2
+      #1.IP 2.DB 3.schemaname 4.TB 5.処理頻度 6.処理条件 7.削除方式 8.BK区分 9.削除区分
+      #10.作成時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step20.PGの${TBGRP}の未削除TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                    || { echo ${title} "NG" ${IPsv} "Step20.PGの${TBGRP}の未削除TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+    :;done
+
+    awk '$3=="_"{print $2,$6,$8,$9,$10}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+    #1.DB名 2.処理条件 3.処理頻度 4.削除方式 5.BK区分
+    ssort -k1                                              |
+    hijoin -k1 - <(awk '$9=="0"||$9=="9"{print $2,$3,$4,$1}' ${tbld}/MSTCAPACITY_DATA_${IPsv})|
+    #1.DB名 2.処理条件 3.処理頻度 4.削除方式 5.BK区分 6.schemaname 7.TB 8.IP
+    awk '{print $8,$1,$6,$7,$3,$2,$4,$5,"1",'${smin}'}'    >>${tmp}-list-pgdb
+    #1.IP 2.DB 3.schemaname 4.TB 5.処理頻度 6.処理条件 7.削除方式 8.BK区分 9.削除区分
+    #10.作成時間
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step21.PGの${DBname}共通のTB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                    || { echo ${title} "NG" ${IPsv} "Step21.PGの${DBname}共通のTB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+    if [ $(cat ${tmp}-list-pgdb-t1 ${tmp}-list-pgdb-t2 ${tmp}-list-pgdb|rowc) -ne 0 ] ; then 
+      cat ${tmp}-list-pgdb-t1 ${tmp}-list-pgdb-t2 ${tmp}-list-pgdb|
+      #1.IP 2.DB 3.schemaname 4.TB 5.処理頻度 6.処理条件 7.削除方式 8.BK区分 9.削除区分
+      #10.作成時間
+      ssort -k1,4                                          |
+      hejoin -k1,4 -v - ${tbld}/MSTCAPACITY_DATA_${IPsv}   >${tmp}-pglist-t12
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step22.PGのGRP外TB${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                          || { echo ${title} "NG" ${IPsv} "Step22.PGのGRP外TB${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+    
+      cat ${tmp}-list-pgdb-t1 ${tmp}-list-pgdb-t2 ${tmp}-list-pgdb ${tmp}-pglist-t12|
+      # 1.IP 2.DB 3.schemaname 4.TB 5.処理頻度 6.処理条件 7.削除方式 8.BK区分 9.削除区分 10.作成時間
+      ssort -k1,4                                          >${tmp}-pglist-td
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step23.PGのTB合併${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                          || { echo ${title} "NG" ${IPsv} "Step23.PGのTB合併${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; }
+
+      mv ${tmp}-pglist-td ${tbld}/MSTCAPACITY_DATA_${IPsv}
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step24.PGのTB作成${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                   || { echo ${title} "NG" ${IPsv} "Step24.PGのTB作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue; } 
+    else
+      #差分無しの処理
+      echo ${title} "OK" ${IPsv} "Step22～24.PGの${TBGRP}の差分がありません" ${logfile} >> ${logdd}/${sday}
+    fi
+
+    #特殊処理
+    awk '$9=="9"{print $2,$3,$4}' ${tbld}/MSTCAPACITY_TBGRP_${IPsv}|
+    # 1.DB 2.schemaname 3.TBGRP(処理内容)
+    while read dbName schemaName Condition; do
+      echo " select * from ${schemaName}.${Condition}() "      > $tmp-sql_exe
+
+      # 実行
+      #jd2s_pg.jar -P -s${IPsv}:${dbName}:${USER}:${PASSWORD} -q${tmp}-sql_exe
+      jrun_pg.jar -P -s${IPsv}:${dbName}:${USER}:${PASSWORD} -q${tmp}-sql_exe
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step25.PGの${Condition}特殊処理${content}" ${logfile} >> ${logdd}/${sday};}\
+                   || { echo ${title} "NG" ${IPsv} "Step25.PGの${Condition}特殊処理${errcontent}" ${logfile}>> ${logdd}/${sday};continue ;}
+    :;done
+  fi
+:;done
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hhmm}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

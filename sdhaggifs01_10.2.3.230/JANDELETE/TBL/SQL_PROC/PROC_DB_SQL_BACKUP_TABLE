@@ -1,0 +1,3 @@
+insert INTO {DB_BK_SCHEMA}.{DB_SV}_dbo_{DB_TABLENAME} 
+select * from {DB_SV}.dbo.{DB_TABLE} 
+where {DB_COLUMN} in (select jan from {DB_BK_SCHEMA}.wk_jan_delete);

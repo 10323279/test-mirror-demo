@@ -1,0 +1,1 @@
+SELECT [ProductCD], [TaxType], [author], CONVERT(VARCHAR, [modified], 112) + REPLACE(CONVERT(VARCHAR(8), [modified], 108), ':', '') FROM [MasterDB].[dbo].[mst_jan_inclusive_tax_target];

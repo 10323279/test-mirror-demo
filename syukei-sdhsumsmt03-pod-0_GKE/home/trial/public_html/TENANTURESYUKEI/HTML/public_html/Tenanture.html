@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!--
+To change this license header, choose License Headers in Project Properties.
+To change this template file, choose Tools | Templates
+and open the template in the editor.
+-->
+<html>
+  <head>
+    <title>テナント売上出力</title>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" type="text/css" href="css/easyui_Tenanture.css">
+    <link rel="stylesheet" type="text/css" href="css/demo.css">
+    <link rel="stylesheet" type="text/css" href="css/Tenanture.css"/>
+    <script type="text/javascript" src="js/jquery.min.js"></script>
+    <script type="text/javascript" src="js/jquery.easyui.min.js"></script>
+    <script type="text/javascript" src="js/complex.js"></script>
+  </head>
+  <body>
+    <div class="easyui-layout" style="width:100%;height:800px;overflow:auto;">
+      <div data-options="region:'center',iconCls:'icon-ok'"  style="width:100%;height:800px;overflow:hidden;">
+        <div id="loading" class="loadingdiv"> 
+          <img src="css/images/blue-loading.gif" alt="loading..." /> 
+        </div>
+          <div class="tab-content tab-content-show">  
+              <div class="bodyTile">
+                <span style="font-size:40px">テナント売上出力</span>
+              </div>
+              <div class="bodysearch1">
+                <table><tbody><tr>
+                    <td class="tdLable" style="padding-top:15px;padding-left:30px">
+                      <span style="font-size:23px;padding-right:10px">売上日</span>
+                      <input type="date" id="srchDlvDateFrom" style="font-size:23px" value="" data-type="date" 
+                      class="form-control date-picker"/>
+                      <span style="font-size:23px">~</span>
+                      <input type="date" id="srchDlvDateTo" style="font-size:23px" value="" data-type="date" 
+                      class="form-control date-pickerM"/>
+                    </td>
+                    <td style="padding-top:15px;padding-left:31px">
+                      <input type="button" style="font-size:22px" id="downLoadText" value="ファイル出力" onclick="search()"/>
+                    </td> 
+                </tr></tbody></table>
+              </div>
+          </div>
+      </div>
+    </div>
+      <script>
+       //ファイル出力ボタンで押す
+        function search() {
+                var DateFrom = $('#srchDlvDateFrom').val();//画面時間を取得する
+                var DateTo = $('#srchDlvDateTo').val();
+                var start = new Date(DateFrom).getTime();
+                var end = new Date(DateTo).getTime();
+                var difDays = (end - start) / (24 * 60 * 60 * 1000);
+                if(difDays >= 31){
+                  $.messager.alert('テナント売上出力', '入力期間が31日を超えています。', 'info');
+                }else if((end-start) < 0){
+                  $.messager.alert('テナント売上出力', '売上開始日＞売上終了日になっています。', 'info');
+                }else{
+                  var srchDlvDateFrom = $('#srchDlvDateFrom').val().replace(/\-/g, "");
+                  var srchDlvDateTo = $('#srchDlvDateTo').val().replace(/\-/g, ""); 
+
+                  $.ajax({
+                    async: true,
+                    beforeSend: function () {
+                        ShowDiv();
+                    },
+           //         url: 'http://172.20.1.82/sdhsumsmt03/TENANTURESYUKEI/CGI/TENANTURE_EXCEL_OUTPUT.CGI',
+                    url: '/~trial/TENANTURESYUKEI/CGI/TENANTURE_EXCEL_OUTPUT.CGI',
+                    type: 'POST',
+                    data: {
+                        srchDlvDateFrom : srchDlvDateFrom,
+                        srchDlvDateTo : srchDlvDateTo
+                    },
+                    contentType: 'application/octet-stream',
+                    success: function (response) {
+                      var address = response;
+                      if(address == 0){
+                        $.messager.alert('テナント売上出力', '出力対象データがありません。', 'info');
+                        HiddenDiv();
+                      }else if(address == -1){
+                        $.messager.alert('テナント売上出力', 'バックグラウンド処理に失敗しました。', 'info');
+                        HiddenDiv();
+                      }
+                      else{
+                        var downLoadadd = address.replace('\/home\/trial\/AP',"\/~trial");
+                        window.location.href = downLoadadd;
+                        HiddenDiv();
+                      }
+                    },
+                    error: function (XMLHttpRequest, textStatus, errorThrown) {
+                        console.log("ダウンロード失敗");
+                        console.log(XMLHttpRequest.status);
+                        console.log(XMLHttpRequest.readyState);
+                        console.log(textStatus);
+                        $.messager.alert('テナント売上出力', '致命的なエラーが発生しました、ファイル出力が失敗しました。', 'info');
+                        HiddenDiv();
+                    },
+                    complete: function (response) {
+                    }
+                });
+                }
+          }
+
+        function ShowDiv() {
+            var lockwin = $("#loading");
+            lockwin.css("width", "100%");
+            lockwin.css("display", "block");
+            lockwin.css("height", $(window).height() + $(window).scrollTop());
+            $("#loading img").css("display", "block");
+            $("#loading img").css("left", ($(window).width() - 300) / 2);
+            $("#loading img").css("top", ($(window).height() + $(window).scrollTop()) / 2);
+        }
+
+        function HiddenDiv() {
+            var lockwin = $("#loading");
+            lockwin.css("width", "0");
+            lockwin.css("display", "none");
+            lockwin.css("height", "0");
+            $("#loading img").css("display", "none");
+        }
+
+      </script>
+      <script type="text/javascript">
+            window.onload = function () {
+                 var defaultDateFrom = document.querySelectorAll('.date-picker');
+                var defaultDateTo = document.querySelectorAll('.date-pickerM');
+              
+                  var todayDate = new Date();  
+                  var year = todayDate.getFullYear();
+
+                  var month = ("0" + (todayDate.getMonth() + 1)).slice(-2);
+                  var agomonth = ("0" + todayDate.getMonth()).slice(-2);
+
+                  if(todayDate.getDate() >= 11 && todayDate.getDate() <= 20){ 
+                    var dateValFrom=year+"-"+month+"-"+"01";                     //当月の1日~当月の10日を表示する
+                    var dateValTo=year+"-"+month+"-"+"10";  
+                  }else if( todayDate.getDate() >= 1 && todayDate.getDate() <=10){  
+                    var dateValFrom=year+"-"+agomonth+"-"+"21";                  //前月の21日~前月の月末を表示する  
+                    var monthdaynum=new Date(year, agomonth , 0).getDate();
+                    var dateValTo=year+"-"+agomonth+"-"+monthdaynum;  
+                  }else{                                                        
+                    var dateValFrom=year+"-"+month+"-"+"11";                     //当月の11日~当月の20日を表示する   
+                    var dateValTo=year+"-"+month+"-"+"20"; 
+                  }
+
+                defaultDateFrom[0].valueAsDate = new Date(dateValFrom);
+                defaultDateTo[0].valueAsDate = new Date(dateValTo);
+            };
+            
+      </script>
+  </body>
+</html> 

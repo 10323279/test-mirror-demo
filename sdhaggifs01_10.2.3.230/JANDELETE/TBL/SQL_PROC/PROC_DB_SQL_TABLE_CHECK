@@ -1,0 +1,1 @@
+select top 1 {DB_COLUMN} from {DB_SV}.dbo.{DB_TABLE};

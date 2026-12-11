@@ -1,0 +1,90 @@
+#!/bin/bash -xv
+#
+# BRANCHGROUP_DETAIL_BRANCH_SECOND_FILED.TENKAN >> フィールド転換
+# Usage : BRANCHGROUP_DETAIL_BRANCH_SECOND_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+# -----------------------------------------------------
+# 作成課題：502670127.自動発注日配品薄＆期間特売後改善
+# 作成時間：20240318
+# 作成者　：10267191 machenxi
+# 作成内容：フィールド転換
+# -----------------------------------------------------
+
+# 走行ログの記録
+if [ $1 == "_" ];then
+    tencdlog=""
+    tencdstr=""
+else
+    tencdlog="_"$1
+    tencdstr="_"$1
+fi
+echo   "${HOME}/LOG/LOG.$(basename $0)${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+# -----------------------------------------------------
+# 初期設定
+# -----------------------------------------------------
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+lv3d=/${jobcon}/LV3
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}${tencdstr}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+# -----------------------------------------------------
+# 開始処理
+# -----------------------------------------------------
+# ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH_SECOND/${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH_SECOND/${sday}.gz	>${tmp}-sndfile-tmp
+# 1.groupcd 2.groupdetail_cd 3.groupdetail2cd 4.branchcd 5.registered 6.author_cd
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+    echo "0000 0000 0000 0000 _ _"					
+    # 1.groupcd 2.groupdetail_cd 3.groupdetail2cd 4.branchcd 5.registered 6.author_cd
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+else
+    cat ${tmp}-sndfile-tmp						
+    # 1.groupcd 2.groupdetail_cd 3.groupdetail2cd 4.branchcd 5.registered 6.author_cd
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+fi 									|
+#//非空データ転送
+awk '{print $1,$2,$3,$4,($5=="_")?"19000101000000":$5,$6}'       	|
+# 1.groupcd 2.groupdetail_cd 3.groupdetail2cd 4.branchcd 5.registered 6.author_cd
+fmtfloat -c1 -c2 -c3 -c4 -c6				
+# 1.groupcd 2.groupdetail_cd 3.groupdetail2cd 4.branchcd 5.registered 6.author_cd
+
+# -----------------------------------------------------
+# 終了処理
+# -----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}${tencdstr}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

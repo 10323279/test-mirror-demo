@@ -1,0 +1,229 @@
+#!/bin/bash -xv
+#
+# IFMAKE.PURCHASE_GROUP_PRODUCTS.DAYBP.PURCHASE >>既存商品店別調達情報をDBからSMARTへ転送
+# IFMAKE.PURCHASE_GROUP_PRODUCTS.DAYBP.PURCHASE <時間点> <表示レベル>
+# 
+# Written by Yin.Xuemei /Date : 2016-06-01
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] $$ exit 1
+sday=$1
+label=$2
+
+
+# 日付判断
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+jobname=SYUKEI6
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG       		# ログディレクトリ
+semd=${HOME}/SEMAPHORE
+jobgroup=SYUKEI6
+tbld=/${jobname}/TBL
+tmpd=/${jobname}/TMP
+errorfiled=${tmpd}/${sday}/ERRORFILE
+rcvd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 正、副サーバー対応、副サーバーを転送しないように修正する
+msflg=$(svctl -host ${HOSTNAME} -print msflg)
+if [  ${msflg} == "M" ];then
+  # ファイルチェック
+  [ -e ${tbld}/PURCHASE_GRP_DBTOSMART/DBCONFIG.BRANCH_PURCHASE ] || ERROR_TOUCH
+  [ -e ${tbld}/PURCHASE_GRP_DBTOSMART/SMARTCONFIG.BRANCH_PURCHASE ] || ERROR_TOUCH
+  [ -e ${tbld}/PURCHASE_GRP_DBTOSMART/MAILLIST.BRANCH_PURCHASE ] || ERROR_TOUCH
+
+  # ディレクトリの整備
+  [ ! -e ${errorfiled} ] && mkdir -p ${errorfiled}
+
+  # 通知メール配信用
+  atesaki=$(awk '$2=="1"{print $1}' ${tbld}/PURCHASE_GRP_DBTOSMART/MAILLIST.BRANCH_PURCHASE)  # 宛先
+  ccsaki=$(awk '$2=="2"{print $1}' ${tbld}/PURCHASE_GRP_DBTOSMART/MAILLIST.BRANCH_PURCHASE|toh -l,) # CC
+  mailflg=on  # メール送信機能フラグ
+
+  # DBサーバー管理ファイル
+  cln ${tbld}/PURCHASE_GRP_DBTOSMART/DBCONFIG.BRANCH_PURCHASE   |
+  # 1.シリーズ区分 2.IP 3.ユーザ 4.パスワード 5.有効FLG 6.備考
+  # SMARTテキストへ変更する
+  awk '$1!~/^#/{print $0}'                                      |
+  awk '$5==1{print $1,$2,$3,$4}'		                |
+  # 1.シリーズ区分 2.IP 3.ユーザ 4.パスワード
+  ssort -k1				                        >${tmp}-apconfig
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  # 転送管理ファイルから転送リストを取得
+  if [ ${label} != "_" ] ; then
+	  cln ${tbld}/PURCHASE_GRP_DBTOSMART/SMARTCONFIG.BRANCH_PURCHASE	|
+	  # 1.表示ラベル 2.シリーズ区分 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.データベース
+	  # 8.時間 9.待ちDBのSIMEファイル 10.実行DBストアド 11.合併FLG 12.有効FLG
+    # SMARTテキストへ変更する
+          awk '$1!~/^#/{print $0}'                              |
+	  awk '$1=="'${label}'"&&$11==1'  	                |
+    # 1.表示ラベル 2.シリーズ区分 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.データベース
+    # 8.待ちDBのSIMEファイル 9.実行DBストアド 10.合併FLG 11.有効FLG
+	  sed 's/${sday}/'${sday}'/g'				                                  |
+    # 1.表示ラベル 2.シリーズ区分 3.ファイル 4.ファイル名 5.店舗区分 6.列数 7.データベース
+    # 8.待ちDBのSIMEファイル 9.実行DBストアド 10.合併FLG 11.有効FLG
+    hijoin -k2 ${tmp}-apconfig -                                |
+    # 1.表示ラベル 2.シリーズ区分 3.IP 4.ユーザ 5.パスワード 6.ファイル 7.ファイル名 8.店舗区分 9.列数
+    # 10.データベース 11.待ちDBのSIMEファイル 12.実行DBストアド 13.合併FLG 14.有効FLG
+    selcol -c1 -c3,6 -c9,10 -c7                                 >${tmp}-iptensolist
+    # 1.表示ラベル 2.IP 3.ユーザ 4.パスワード 5.ファイル 6.列数 7.データベース 8.ファイル名
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+  else 
+    exit 1
+  fi
+
+  # 転送リストより、循環開始
+  cat ${tmp}-iptensolist		                        |
+  # 1.表示ラベル 2.IP 3.ユーザ 4.パスワード 5.ファイル 6.列数 7.データベース 8.ファイル名
+  while read label IP user password file dataretu DB filena ; do
+	  execdbflg=0
+    # 循環の回数は四回に設定する
+    for ((datacount=1;datacount<5;datacount++));do
+      jd2s.jar -s${IP}:${DB}:${user}:${password} -q ${tbld}/PURCHASE_GRP_DBTOSMART/${label} >${tmp}-dbdata 2>${tmp}-error2
+      if [ $? -eq 0 ];then
+        # 転送成功
+			  break
+      else
+        # 転送失敗
+        if [ ${datacount} -eq 4 ];then
+        #四回の転送が全部失敗した
+	  if [ "${mailflg}" == "on" ];then
+            : > ${tmp}-mail
+cat <<FIN >${tmp}-mail
+お疲れ様です。
+192.168.1.224SVからの本番店別調達情報です。
+急いでご確認をお願いします。
+●実行異常
+${HOSTNAME} ${jobgroup} ${label} ${filena} DBから、データ取得失敗 $(date +%Y/%m/%d)_$(date +%H:%M:%S)
+エラー内容:
+FIN
+	    cat ${tmp}-error2 >> ${tmp}-mail
+            mutt -s "【DB・SMART間データ転送障害】" ${atesaki} -c${ccsaki} <${tmp}-mail
+            [ $? -eq 0 ] || ERROR_TOUCH
+	    cat ${tmp}-mail >${errorfiled}/${label}_$(date +%H%M%S)
+            [ $? -eq 0 ] || ERROR_TOUCH
+				    execdbflg=1
+				    break 
+          else
+            echo "通知メール配信フラグが閉めています"
+				    execdbflg=1
+            break
+          fi
+	else
+          #リカバリー
+	  echo "${label} ${filena} 第 ${datacount} 回リカバリー"
+          sleep 60s
+	fi
+      fi
+    #for end
+    : ; done
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    # 四回の転送が全部失敗なら、exit
+    if [ ${execdbflg} -eq 1 ];then
+    # 四回の転送が全部失敗の場合
+      continue
+    fi
+
+    # 列数取得
+    colc ${tmp}-dbdata  |
+    #1.列
+    kuniq -k1           > $tmp-retu
+    #1.列
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    retusu=$(rowc $tmp-retu)
+    [ -z ${retusu} ] && ERROR_TOUCH
+
+    if [ ${retusu} -eq 1 ];then
+      retucount=$(head -1 $tmp-retu)
+      [ -z ${retucount} ] && ERROR_TOUCH
+    else
+      # 基準の列数と一緒にしないようにする
+      retucount=$((dataretu+1))
+      [ -z ${retucount} ] && ERROR_TOUCH
+    fi
+
+    # 列数チェック
+    if [ ${retucount} -eq ${dataretu} -o ${retucount} -eq 0 ] ; then
+      cat ${tmp}-dbdata        |
+      cln                      |
+      ssort -k1,${dataretu}    |
+      gzip -f                  >${rcvd}/${file}.gz
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      :>${rsemd}/${file}.END
+      # 副サーバーまで転送
+      if [ $(svctl -job ${jobgroup} -msflg S -print host|rowc) -eq 1 ];then
+        fukuhost=$(svctl -job ${jobgroup} -msflg S -print host)
+        scp ${rcvd}/${file}.gz creat@${fukuhost}:${rcvd}/${file}.gz
+        scp ${rsemd}/${file}.END creat@${fukuhost}:${rsemd}/${file}.END
+      fi
+    else
+      # 通知メール配信
+      if [ "${mailflg}" == "on" ];then
+cat <<FIN >${tmp}-mail
+お疲れ様です。
+192.168.1.224からの本番店別調達情報です。
+急いでご確認をお願いします。
+●実行異常
+${HOSTNAME} ${jobgroup} ${label} ${filena} 列数チェック $(date +%Y/%m/%d)_$(date +%H:%M:%S)
+エラー内容:
+列数チェック、一致ではありません。
+FIN
+        mutt -s "【DB・SMART間データ転送障害】" ${atesaki} -c${ccsaki} <${tmp}-mail
+        [ $? -eq 0 ] || ERROR_TOUCH
+        cat ${tmp}-mail >${errorfiled}/${label}_$(date +%H%M%S)
+        [ $? -eq 0 ] || ERROR_TOUCH
+      else
+        echo "通知メール配信フラグが閉めています"
+        [ $? -eq 0 ] || ERROR_TOUCH
+      fi
+    fi
+  : ; done
+  # 循環 END
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+  echo "副サーバーを転送しない"
+  [ $? -eq 0 ] || ERROR_TOUCH
+fi
+
+#////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+#rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,2 @@
+SELECT reasoncd, reasonname
+  FROM discountlable.discount_reason

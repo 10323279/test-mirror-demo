@@ -1,0 +1,43 @@
+DELETE FROM SCHEMA.mst_shelfname AS msn                                
+WHERE EXISTS(                           
+             SELECT *   
+             FROM rcv_coresaver.wrk_mst_shelfname  wmsn
+             WHERE wmsn.branchcd = msn.branchcd  
+             AND wmsn.shelfno = msn.shelfno  
+);     
+ 
+INSERT INTO SCHEMA.mst_shelfname
+select
+	branchcd,
+	shelfno,
+	shelfname,
+	catcode,
+	shelfclasscd,
+	patternstandardcd,
+	shelfsequencecd,
+	steps,
+	shelfgaugecd,
+	width,
+	height,
+	"depth",
+	shelftypecd,
+	shelfstatus,
+	setdate,
+	disuseddate,
+	author,
+	registered,
+	maintainercode,
+	modified,
+	deeplow,
+	wayno,
+	dbflag,
+	propertycd,
+	patterncd,
+	specialcd,
+	redisplay,
+	shelfchangedate,
+	shelfchangeflag
+from
+	rcv_coresaver.wrk_mst_shelfname 
+WHERE                           
+    delflag = 0 ;

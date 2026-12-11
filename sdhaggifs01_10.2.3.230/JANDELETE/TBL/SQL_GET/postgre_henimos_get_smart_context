@@ -1,0 +1,2 @@
+select time_zone, syukei_type, pod_type, address, file_name, col_num, del_flag 
+from deletedb.delete_smart_list;

@@ -1,0 +1,4 @@
+#1:マスタ名 2:接続サーバー(詳細/home/DB/SQLSVR_CONNに設定) 3:データベース 4:抽出時間 5:抽出リミット時間
+#
+SUBSEGMENTS MASTERDBSV_master MasterDB 1200 1240
+SUBSEGMENTS MASTERDBSV_master MasterDB 2000 2040

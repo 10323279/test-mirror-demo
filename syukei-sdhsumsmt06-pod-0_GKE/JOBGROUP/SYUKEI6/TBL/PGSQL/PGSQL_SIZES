@@ -1,0 +1,21 @@
+DELETE FROM SCHEMA.sizes AS bpi
+WHERE EXISTS(
+             SELECT *
+             FROM rcv_coresaver.wrk_sizes wdi
+             WHERE bpi.sizecd = wdi.sizecd
+);
+
+INSERT INTO SCHEMA.sizes
+SELECT
+        sizecd
+	,sizename
+	,sizename_read
+	,sizename_abbr
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_sizes
+WHERE
+    delflag = 0 ;

@@ -1,0 +1,31 @@
+SELECT
+  CONVERT(VARCHAR,GenerateDateTime,112) AS UreDay
+  ,StoreCode
+  ,TerminalNo
+  ,DATEPART(HH,GenerateDateTime) AS HH
+  ,SUM(case when EJournalType=101 then TotalAmountWithTaxes 
+    else TotalAmountWithTaxes*(-1) end) AS TotalAmountWithTaxes
+FROM
+  ( 
+  SELECT DISTINCT 
+    CompanyCode,StoreCode,TerminalNo,GenerateDateTime,EJournalType,TransactionNo,ReceiptNo,TotalAmountWithTaxes
+  FROM
+    [dbo].[EJournal] WITH(NOLOCK)
+  WHERE
+    StoreCode = '#STORECODE#'
+  AND
+    GenerateDateTime >= '#DATEFROM#'
+  AND
+    GenerateDateTime < '#DATETO#'
+  AND
+    EJournalType IN (101,105,121)) AS T
+GROUP BY
+  CONVERT(VARCHAR,GenerateDateTime,112)
+  ,StoreCode
+  ,TerminalNo
+  ,DATEPART(HH,GenerateDateTime)
+order by
+  CONVERT(VARCHAR,GenerateDateTime,112)
+  ,StoreCode
+  ,TerminalNo
+  ,DATEPART(HH,GenerateDateTime)

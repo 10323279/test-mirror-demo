@@ -1,0 +1,207 @@
+#! /bin/bash -xv
+#
+# DATADELETE_PGSQL.DAYJHX.CLOSESTORE >> 閉店作業データ消除
+# Usage : DATADELETE_PGSQL.DAYJHX.CLOSESTORE <転送管理リスト> <表示ラベル> <店舗CDlist> <flg> <DB関数実行日付> <対象日> 
+#//例 :DATADELETE_PGSQL.DAYJHX.CLOSESTORE  <LIST.DATADELETE.DAYJHX.CLOSESTORE> <lable> <3_4_5> <1> <YYYYMMDD> <YYYYMMDD>
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$2.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$2.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 6 ];then
+filelist=$1
+filename=$2
+tencd=$3
+flg=$4
+execday=$5
+sday=$6
+elif [ $# -eq 5 ];then
+filelist=$1
+filename=$2
+tencd=$3
+flg=$4
+execday=$5
+sday=$(date +%Y%m%d)
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+errormail=${lv3d}/ERRORMAIL/${sday}
+#SMART_SVFLG>"KAIHATU":開発機 "KENSYO":検証機 "HONBAN":本番機
+svflg=${SMART_SVFLG}
+#msflg>M正、S副、B分散
+msflg=$(svctl -host ${SMART_HOSTNAME} -print msflg)
+#"開発機""検証機""本番機"の分類名
+if [ ${svflg} == "KAIHATU" ];then
+   Machine_name="開発機"
+elif [ ${svflg} == "KENSYO" ];then
+   Machine_name="検証機"
+elif [ ${svflg} == "HONBAN" ];then
+   Machine_name="本番機"
+else
+   Machine_name="不明機"
+fi
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  unlock -f /tmp/lock/$(basename $0)_${sday}_${filename}_${flg}.${SMART_HOSTNAME}.LOCK
+  exit 1
+}
+
+# ERROR_MAIL ${mailflg} ${mail_ip} ${from_add} ${tmp}-email.list ${tmp}-tranlog
+ERROR_MAIL(){
+
+  label_new=${filename}_${jobgroup}
+
+   #//エラーメールを作成
+      cat <<FIN >${tmp}-email
+      お疲れ様です。
+      自動発注SMARTシステムからの情報です。
+      急いでご確認してよろしくお願いします。
+
+FIN
+   echo $(date +%Y/%m/%d)_$(date +%H:%M:%S) >>${tmp}-email
+   cat ${tmp}-tranlog   >>${tmp}-email
+   cat ${tmp}-email |gzip -f >${errormail}/${label_new}_$(date +%H%M%S).gz
+
+   #//エラーメールを送信する
+   if [ "${mailflg}" == "on" ] ;then
+      cat ${tmp}-email.list                     |
+      while read to_add ;do
+        smail -v ${mail_ip} -f ${from_add} -t ${to_add} -s "【${Machine_name}】 【閉店作業データ消除障害】" ${tmp}-email
+      :;done
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] ||ERROR_TOUCH_NG
+   else
+      echo "通知メール配信フラグが閉めています"
+   fi
+}
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動ロックファイルを生成する
+echo "$(date +%Y%m%d%H%M%S@%N)"
+mkdir -p /tmp/lock/
+lock -f /tmp/lock/$(basename $0)_${sday}_${filename}_${flg}.${SMART_HOSTNAME}.LOCK -t 1
+lock_status=$?
+if [ ${lock_status} -eq 0 ];then
+   echo "lock is sucess"
+elif [ ${lock_status} -eq 2 ];then
+   echo "locking!quit!"
+   exit 0
+else
+   ERROR_TOUCH
+fi
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//正、副サーバー対応、副サーバーを転送しないように修正する
+if [ ${msflg} == "M" ];then
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+/home/DB/SQLSVR_CONN                DBサーバー管理ファイル
+${tbld}/JIHA.MAIL_FROM.${svflg}     通知メール配信用
+${tbld}/JIHA.MAIL_TO.${svflg}       通知メール配信リスト
+${tbld}/${filelist}                 閉店作業データ消除のリスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ディレクトリの整備
+mkdir -p ${errormail}
+
+#//通知メール配信用
+#//:メールサーバのIPアドレス
+mail_ip=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $1}'|head -n1)
+#//:送信元アドレス
+from_add=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $2}'|head -n1)
+#//:メール送信機能フラグ
+mailflg=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $3}'|head -n1)
+
+#//通知メール配信リストを取得
+awk '$1!~/^#/&&$2=="1"{print $1}' ${tbld}/JIHA.MAIL_TO.${svflg}         > ${tmp}-email.list
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#//転送管理ファイルから転送リストを取得
+cat ${tbld}/${filelist}                                        |
+#1.表示ラベル 2.表示ラベル名 3.データ先類型 4.データ先 5.データベース 6.ストアド 7.パラメータ 8.有効FLG
+awk '$1=="'${filename}'"&&$8==1'                               |
+delcol -c2                                                     >${tmp}-filelist
+#1.表示ラベル 2.データ先類型 3.データ先 4.データベース 5.ストアド 6.パラメータ 7.有効FLG
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//DBサーバー管理ファイル
+cat /home/DB/SQLSVR_CONN                                       |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+cln                                                            |
+awk '$1!~/^#/{print $1,$2,$3,$4}'                              |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+kuniq -k1,4                                                    >${tmp}-config-dbsv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:>${tmp}-tranlog
+cat ${tmp}-filelist                                            |
+#1.表示ラベル 2.データ先類型 3.データ先 4.データベース 5.ストアド 6.パラメータ 7.有効FLG
+hrjoin_default -k3 -i@ -M4 ${tmp}-config-dbsv -                |
+#1.表示ラベル 2.データ先類型 3.データ先 4.IP 5.ユーザ 6.パスワード 7.データベース 8.ストアド 9.パラメータ 10.有効FLG 
+while read filename svtype svname dbip user passwd database execpro parameter runflg ; do
+   execday_new=$(echo $execday|awk '{print substr($1,1,4)"-"substr($1,5,2)"-"substr($1,7,2)}')
+   parameter_new=$(echo $parameter|sed 's/storelist/'${tencd}'/g;s/day/'${execday_new}'/g;s/flg/'${flg}'/g')
+   #//DBにストアド処理
+   echo "■DB中ストアドの実行" >>${tmp}-tranlog
+   echo "select  ${execpro} (${parameter_new})"|\
+   jrun_pg -P -s${dbip}:${database}:${user}:${passwd} -q- 2>${tmp}-store_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "DB中、${execpro}のストアドの実行、失敗しました。" >>${tmp}-tranlog
+      cat ${tmp}-store_err  >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+else
+  echo "副サーバーを転送しない"
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了部分
+#/////////////////////////////////////////////////////////////////////////
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}${tencdstr}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+unlock -f /tmp/lock/$(basename $0)_${sday}_${filename}_${flg}.${SMART_HOSTNAME}.LOCK
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

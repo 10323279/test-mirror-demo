@@ -1,0 +1,4 @@
+SELECT CompanyCode,BranchCode,convert(char(10),BusinessDay,112) as BusinessDay,DivisionCode,CorrectNumber,FreshFlg,DeleteFlg,Cost
+FROM MoneyManageSecondPlus.dbo.T_D_MoneyManageSettled
+WHERE 
+BusinessDay = dateadd(d,-1,convert(char(10),getdate(),120))

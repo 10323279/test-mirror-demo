@@ -1,0 +1,18 @@
+SELECT id, 
+        branchcd, 
+        returntypeid,
+        returnreasoncdnew,
+        replace(returnreasonnamenew,' ','　'), 
+        returnedtel,
+        returnedfax,
+        returnedpost,
+        replace(returnedaddress,' ','　'), 
+        replace(transportname,' ','　'), 
+        printnoid,
+        author, 
+        to_char(registered, 'yyyymmddHH24MISS') as registered,
+        maintainer,
+        to_char(modified, 'yyyymmddHH24MISS') as modified
+  FROM returndb.returninfo_vdrinfohistory
+ where modified>=to_date(to_char(('${YYYYMMDD}'::timestamp +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')
+ AND 	modified<to_date(to_char('${YYYYMMDD}'::timestamp,'yyyy-mm-dd'),'yyyy-mm-dd');

@@ -1,0 +1,23 @@
+DELETE FROM SCHEMA.divisions AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_divisions  wdi
+                      WHERE bpi.divisioncd = wdi.divisioncd
+);
+
+INSERT INTO SCHEMA.divisions
+SELECT
+    divisioncd
+    , divisionname
+    , divisionname_read
+    , divisionname_abbr
+    , organizationcd
+    , author
+    , maintainer
+    , registered
+    , modified
+    
+FROM
+    rcv_coresaver.wrk_divisions
+WHERE
+    delflag = 0 ;

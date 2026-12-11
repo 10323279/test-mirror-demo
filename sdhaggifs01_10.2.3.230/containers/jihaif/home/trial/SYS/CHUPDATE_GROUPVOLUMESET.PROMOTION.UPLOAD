@@ -1,0 +1,328 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_GROUPVOLUMESET.PROMOTION.UPLOAD >>> PROMOTION GROUPVOLUMESET UPLOADデータ転換
+#//Usage :CHUPDATE_GROUPVOLUMESET.PROMOTION.UPLOAD <lablename> <usercd> <jikan> <themcd> <staticretu> <detailcdnm> <detailcdstr> <retunm>
+#
+#/作成課題：50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20200722
+#/作成者　：jianghuifen
+#/作成内容：ﾌﾟﾛﾓｰｼョﾝ大量データupload GROUP別
+#/修正時間：20201012
+#/修正者　：jianghuifen
+#/修正内容：幾つGROUP同時的に登録対応
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 8 ] ; then
+   lablename=$1
+   usercd=$2
+   jikan=$3
+   themcd=$4
+   staticretu=$5
+   detailcdnm=$6
+   detailcdstr=$7
+   retunm=$8
+else
+    exit 1
+fi
+
+sday=$(date +%Y%m%d)
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${jikan}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${jikan}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+:>${tmp}-detailcdvolume
+:>${tmp}-detailcdmeisai
+
+#detailcd重複場合は下の処理は対応できない
+#detailcd 取得
+#4@9123_1_2_3,3@456_11_2,5@789_6_7_8_9 ⇒ 9123 \ 456\789
+#4@202a9123_1_2_3,3@202a456_11_2,5@103a789_6_7_8_9,1@11a23,2@11a31_1,1@21a123,1@101a5,2@22a9_1,1@22a11,2@22a9_9,1@22a13,2@22a22_1,2@22a23_1,2@22a24_1,2@22a25_1,2@22a26_1,2@22a27_1,2@22a28_1
+#detailcd２のvolume=-1 設定がなしということ、detailcdの陳列量を採用する detailcd設定必須
+echo ${detailcdstr}                                  |
+#1.numa@groupcd1adetailcda_detailcda1_detailcda2,numb@groupcd2adetailcdb_detailcdb1_detailcdb2_detailcdb3_detailcdb4_detailcdb5,....
+cln -d,                                              |
+tov                                                  |
+cln -d@                                              |
+cln -d_                                              |
+selcol -c2                                           |
+#1.groupcdadetailcd
+sed 's/[a]/ /g'                                      |
+#1.groupcd 2.detailcd
+sort -n -k1,2                                          >${tmp}-detailcd
+#1.groupcd 2.detailcd
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#groupcd detailcd キーとして重複できない
+rowflg=$(rowc ${tmp}-detailcd)
+rowflghandan=$(kuniq -k1,2 ${tmp}-detailcd|rowc)
+if [ ${rowflg} -ne ${rowflghandan} ];then
+   #重複groupcd detailcdあり
+   ERROR_TOUCH
+else
+#WEB SV からデータコピーする
+svflg=${SMART_SVFLG}
+mkdir -p /home/trial/APDATA/PROMOTION_UPLOAD/GROUPVOLUMESET
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.PROMOTION_SVIP SV管理LIST
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#SV判断IP決める
+#"開発機""検証機""本番機"の分類名
+svip1=$(awk '$1!~/^#/&&$2=="'${svflg}'"&&$3=="1"{print $1}' ${tbld}/JIHA.PROMOTION_SVIP)
+svip2=$(awk '$1!~/^#/&&$2=="'${svflg}'"&&$3=="2"{print $1}' ${tbld}/JIHA.PROMOTION_SVIP)
+scp creat@${svip1}:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+[ $? -eq 0 ] || scp creat@${svip2}:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#"開発機""検証機""本番機"の分類名
+#if [ ${svflg} == "KAIHATU" ];then
+#    #echo "testdata"
+#    scp creat@10.100.2.148:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+#    [ $? -eq 0 ] || scp creat@10.100.2.151:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}   
+#elif [ ${svflg} == "KENSYO" ];then
+#    scp creat@10.100.2.148:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+#    [ $? -eq 0 ] || scp creat@10.100.2.151:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+#elif [ ${svflg} == "HONBAN" ];then
+#    scp creat@10.2.2.156:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+#    [ $? -eq 0 ] || scp creat@10.2.2.157:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+#else
+#    echo "データ元間違った"
+#    ERROR_TOUCH
+#fi
+
+#EXCEL データ処理
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+/home/trial/APDATA/PROMOTION_UPLOAD/${lablename}/${lablename}_${usercd}_${jikan}
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}/${lablename}_${usercd}_${jikan} |
+#1.JAN 2.消化日数 3.フーラグ 4.detailcd(volume) 5.detailcd2(volume)...detailcdN(volume) detailcdM(volume)
+tail -n+2                                                                            |
+cln                                                                                  >${tmp}-excelall-tmp
+#kuniq 使えない、kuniqならssort
+#kuniq -k1,NF                                                                         >${tmp}-excelall
+#insstr -i"${themcd}" -c1                                                             |
+#selcol -c2 -c1 -c3 -c4,NF                                                            >${tmp}-excelall 
+#1.JAN 2.消化日数 3.フーラグ 4.detailcd(volume) 5.detailcd2(volume)...detailcdN(volume) detailcdM(volume)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#最大桁数判断、０補足
+#maxketadays=$(awk '{print length($2)}' ${tmp}-excelall-tmp |sort -k1nr|head -n1)
+#maxketaflg=$(cat ${tmp}-excelall-tmp |awk '{print length($3)}' |sort -nrk1|head -n1)
+maxketaflg=1
+fmtfixed -w20 -c1 ${tmp}-excelall-tmp               |
+#fmtfixed -w${maxketadays} -c2                       |
+fmtfixed -w${maxketaflg} -c3                        >${tmp}-excelall
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+excelrow=$(cat ${tmp}-excelall|rowc)
+excelrowhandan=$(cat ${tmp}-excelall|kuniq -k1|rowc)
+##JAN重複なら登録できない
+if [ ${excelrow} -ne ${excelrowhandan} ];then
+    ERROR_TOUCH
+else
+#有効データ処理
+
+#1.JAN 2.消化日数 3.フーラグ 4.割合NO  5.最大割合 6.最小割合
+#ssort -k1,3                                       >${tmp}-wariai
+
+
+mkdir -p /home/trial/APDATA/PROMOTION_UPLOAD/GROUPVOLUMESET_DETAILCD
+mkdir -p /home/trial/APDATA/PROMOTION_UPLOAD/GROUPVOLUMESET_DETAILCDINFOR
+
+###始め列 終了列 start
+if [ ${detailcdnm} -eq 1 ];then
+  #1個detailcd1
+  echo ${detailcdstr}                                  |
+  #1.num@groupcd1adetailcda_detailcda1_detailcda2,num@gropucdadetailcdb_detailcdb1_detailcdb2_detailcdb3_detailcdb4_detailcdb5,....
+  cln -d,                                              |
+  tov                                                  |
+  cln -d@                                              |
+  cln -d_                                              |
+  selcol -c2 -c1                                       |
+  #1.groupcdaDETAILCD 2.各DETAILCDの列数
+  insstr -i${staticretu} -c1                           |
+  #1.groupcdaDETAILCD 2.固定列 3.各DETAILCDの列数
+  awk '{print $1,$2+1,$2+$3}'                          >${tmp}-whilelist
+#  awk '{print $1,"'${staticretu}'"+1,"'${staticretu}'"+$2}'   >${tmp}-whilelist
+  #1.groupcdaDETAILCD 2.detailcdの始め列 3.DETAILCDの終了列
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+#######################
+#各detailcd循環データ作成
+#4@1a9123_1_2_3,3@1a456_11_2,5@2a789_6_7_8_9   ⇒1a9123 1 2 3 1a456 11 2 2a789 6 7 8 9⇒* * * 1a9123 1 2 3 1a456 11 2 2a789 6 7 8 9
+echo ${detailcdstr}                                  |
+#1.num@groupcd1adetailcda_detailcda1_detailcda2,num@gropucdadetailcdb_detailcdb1_detailcdb2_detailcdb3_detailcdb4_detailcdb5,....
+cln -d,                                              |
+tov                                                  |
+cln -d@                                              |
+cln -d_                                              |
+insstr -i1 -c1                                       |
+selcol -c2 -c3 -c1                                   |
+#1.1(補足) 2.groupcdaDETAILCD 3.各DETAILCDの列数
+tee ${tmp}-detailretu-tmp                            |
+shiftrow -k1                                         |
+selcol -c4 -c3 -c5                                   |
+#1.groupcdaDETAILCD 2. preDETAILCDの列数 3.各DETAILCDの列数
+#行番号追加、キーとしてrjoinため
+insseq                                               |
+awk '{print $1+1,$2,$3}'                          >${tmp}-detailretunext
+#1.行NO(2から) 2.groupcdaDETAILCD 3.preDETAILCDの列数 
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+cat ${tmp}-detailretu-tmp                            |
+#1.1(補足) 2.groupcdaDETAILCD 3.各DETAILCDの列数
+selcol -c2,3                                         |
+#1.groupcdaDETAILCD 2.各DETAILCDの列数
+insseq                                               |
+tee ${tmp}-detailretu                                |
+#1.行NO 2.groupcdaDETAILCD 3.各DETAILCDの列数
+#20201010 sortしないと、行NO10以上なら、関連できない
+hrjoin -i0 -k1 ${tmp}-detailretunext  -              |
+#1.行NO 2.groucdaDETAILCD(next) 3.preDETAILCDの列数 4.groupcdaDETAILCD 5.各DETAILCDの列数
+selcol -c4 -c3 -c5                                   |
+#1.groupcdaDETAILCD 2.preDETAILCDの列数 3.各DETAILCDの列数
+insstr -i$((${staticretu}+1)) -c1                    |
+#1.groupcdaDETAILCD 2.始め開始列 3.preDETAILCDの列数 4.各DETAILCDの列数
+addup -c3                                            |
+#1.groupcdaDETAILCD 2.始め開始列 3.preDETAILCDの列数 4.preDETAILCDの列数累計 5.各DETAILCDの列数
+delcol -c3                                           |
+#1.groupcdaDETAILCD 2.始め開始列 3.preDETAILCDの列数累計 4.各DETAILCDの列数
+hsum -c2,3                                           |
+#1.groupcdaDETAILCD 2.始め開始列 3.preDETAILCDの列数累計 4.各DETAILCDの列数 5.各DETAILCDの始め列
+hsum -c4,5                                           |
+#1.groupcdaDETAILCD 2.始め開始列 3.preDETAILCDの列数累計 4.各DETAILCDの列数 5.各DETAILCDの始め列 6各DETAILCDの終了列+1
+awk '{$(NF+1)=$NF-1;print}'                          |
+#1.groupcdaDETAILCD 2.始め開始列 3.preDETAILCDの列数累計 4.各DETAILCDの列数 5.各DETAILCDの始め列 6各DETAILCDの終了列
+selcol -c1 -c5 -c7                                   >${tmp}-whilelist
+#1.groupcdaDETAILCD 2.各DETAILCDの始め列 3.各DETAILCDの終了列
+#fmtfixed -w4 -c1                                     |
+#tee ${tmp}-whilelist                                 |
+fi
+###始め列 終了列 end
+
+###データ処理
+cat ${tmp}-whilelist                                  |
+#1.groupcdaDETAILCD 2.各DETAILCDの始め列 3.各DETAILCDの終了列
+while read detailcdh startnmh endnmh ;do
+    #①固定列 detailcd volume対応関係
+    #各組のdetailcd取る
+    selcol -c1,${staticretu} -c${startnmh} ${tmp}-excelall   |
+    #1.JAN 2.消化日数 3.フーラグ 4.detailcd(volume)
+    insstr -i${detailcdh} -c${staticretu}             >>${tmp}-detailcdvolume
+    #1.JAN 2.消化日数 3.フーラグ 4.groupcdadetailcd 5.detailcd(volume)
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+cat ${tmp}-detailcdvolume                           |
+#1.JAN 2.消化日数 3.フーラグ 4.groupcdadetailcd 5.detailcd(volume)
+ssort -k1,3                                         |
+insstr -i${themcd} -c5                              |
+#1.JAN 2.消化日数 3.フーラグ 4.groupcdadetailcd 5.detailcd(volume) 6.themcd
+selcol -c6 -c1,5                                    |
+#1.themcd 2.JAN 3.消化日数 4.フーラグ 5.groupcdadetailcd 6.volume
+fmtfloat -c2,4                                      |
+sed 's/[a]/ /g'                                     |
+gzip -f                                              >/home/trial/APDATA/PROMOTION_UPLOAD/GROUPVOLUMESET_DETAILCD/${lablename}_${usercd}_${jikan}.gz
+#1.themcd 2.JAN 3.消化日数 4.フーラグ 5.groupcd 6.detailcd 7.volume
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#②
+cat ${tmp}-whilelist                                 |
+#1.groupcdaDETAILCD 2.各DETAILCDの始め列 3.各DETAILCDの終了列
+###detailcdだけdetailcd２ない場合は抜く
+awk '$2!=$3{print}'                                  |
+#1.groupcdaDETAILCD 2.各DETAILCDの始め列 3.各DETAILCDの終了列    
+while read detailcd startnm endnm ;do                
+    #②detailcd detailcd2対応関係
+    :>${tmp}-unpivothead
+    echo ${detailcdstr}                              |
+    #1.num@groupcd1adetailcda_detailcda1_detailcda2,num@gropucdadetailcdb_detailcdb1_detailcdb2_detailcdb3_detailcdb4_detailcdb5,....
+    cln -d,                                          |
+    tov                                              |
+    cln -d@                                          |
+    cln -d_                                          |
+    #1.列数 2.groupcdadetailcd 3.detailcd2_1 4.....
+    awk '$2=="'${detailcd}'"{print $0}'              |
+     #1.列数 2.groupcdadetailcd 3.detailcd2_1 4.....
+    #detailcdだけdetailcd２ない場合は抜く必須 
+    selcol -c3,NF                                   |
+    #1.detailcd2_1.....detailcd2_n
+     awk '{print "*","*",$0}'                         >${tmp}-unpivothead
+     #1.* 2.* 3.detailcd1 ..... 
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+                                 
+    cat ${tmp}-excelall                              |
+    #1.JAN 2.消化日数 3.フーラグ 4.detailcd(volume) 5.detailcd2(volume)...detailcdN(volume) detailcdM(volume)
+    selcol -c1 -c${startnm},${endnm}                 |
+    #1.JAN 2.detailcd(volume) 3.detailcd1(volume)...detailcdn(volume)
+    awk '{$2="'${detailcd}'";print $0}'              |
+    #1.JAN 2.detailcd  3.detailcd1(volume)...detailcdn(volume) 
+    cat ${tmp}-unpivothead -                         |
+    #1.JAN 2.detailcd 5.detailcd1(volume)...detailcdn(volume)
+    unpivot -k1,2                                    >>${tmp}-detailcdmeisai
+    #1.JAN 2.detailcd 3.detailcdn  4.detailcdn(volume)
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done                   
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#②
+cat ${tmp}-detailcdmeisai                           |
+#1.JAN 2.detailcd 3.detailcdn  4.detailcdn(volume)
+insstr -i${themcd} -c4                              |
+#1.JAN 2.detailcd 3.detailcdn  4.detailcdn(volume) 5.themcd
+selcol -c5 -c1,4                                    |
+#1.themcd 2.JAN 3.detailcd 4.detailcdn  4.detailcdn(volume)
+fmtfloat -c2                                        |
+sed 's/[a]/ /g'                                     |
+#1.themcd 2.JAN 3.groupcd 4.detailcd 5.detailcdn  6.detailcdn(volume)
+gzip -f                                             >/home/trial/APDATA/PROMOTION_UPLOAD/GROUPVOLUMESET_DETAILCDINFOR/${lablename}_${usercd}_${jikan}.gz
+fi
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${jikan}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

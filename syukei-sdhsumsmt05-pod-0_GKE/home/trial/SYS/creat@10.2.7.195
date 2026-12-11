@@ -1,0 +1,119 @@
+#!/bin/sh -xv
+#
+# DISTRI_STAFFCOST.DAY23.TB_PL_LINESALESINFOR :集計からSDHTCMDBS01サーバーまで仕入データ転送
+#
+# Usage : DISTRI_STAFFCOST.DAY23.TB_PL_LINESALESINFOR <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Song.Yinging Date :20180719 
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tbl_in=WK_PL_PurchaseDetail
+
+sqld=/home/DB
+# server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="STAFFCOST" {print $2}')
+# user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="STAFFCOST" {print $3}')
+# pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="STAFFCOST" {print $4}')
+server=10.2.4.235
+user=SYS_PL
+pawd=__REDACTED__
+db=StaffCostsPL
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL
+lv3d=/SYUKEI5/LV3
+file=ALLSIRE_MEISAI_ZAIMU
+upday=$(date +%Y%m%d)
+
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#swait  -f ${semd}/DATAMASTER.DAYSK.ALLSIRE.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+cat <<FIN >${tmp}-sliptype
+0010
+0011
+0012
+0030
+0031
+FIN
+
+echo "truncate table StaffCostsPL.dbo.WK_PL_PurchaseDetail" >$tmp-sqlscript
+
+
+#データ抽出
+
+echo ${sday}                                                       |
+substr -c1.1.6                                                     |
+awk '{print $1"01"}'                                               |
+tov                                                                |
+while read day ; do
+  zcat ${lv3d}/SIRE/${file}/${day}.gz                              |
+  hejoin -k12 ${tmp}-sliptype -                                    |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日         
+  # 9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日 16:入力日         
+  # 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分 23:確定日付 24:予備日付          
+  # 25:予備日付 26:予備FLG 27:買掛確定FLG 28:財務更新FLG 29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分         
+  # 33:検品場所 34:物流タイプ 35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO         
+  # 41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日          
+  # 49:フィー日々計算FLG 50.伝票ID 51.履歴先頭伝票ID 52.新伝票番号
+  selcol -c10 -c3,4 -c12 -c33,34 -c43                              |
+  # 1.部門CD 2.店CD 3.ベンダーCD 4.伝票区分 5.検品場所 6.物流タイプ 7.納品数
+  ssort -k1,6                                                      |
+  sumup -k1,6 -c7                                                  |
+  # 1.部門CD 2.店CD 3.ベンダーCD 4.伝票区分 5.検品場所 6.物流タイプ 7.納品数
+  fmtfloat -c1,6                                                   |
+  awk '{print "'${day}'", $0,"'${upday}'",0}'                      |
+  substr -c1.1.6                                                  >>$tmp-data
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "DMからデータ取得失敗"
+[ -s ${tmp}-data ] || ERROR_EXIT "対象データがない"
+
+#一時テーブルデータ消す
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+dbset -C SDHTCMDBS01 -d ${db} -t ${tbl_in} ${tmp}-data
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

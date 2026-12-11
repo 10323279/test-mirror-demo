@@ -1,0 +1,9 @@
+SELECT placecd, 
+        replace(placename,' ','　') , 
+        ismoves, 
+        author,
+        to_char(registered, 'yyyymmddHH24MISS') as registered, 
+        maintainer, 
+        to_char(modified, 'yyyymmddHH24MISS') as modified,
+        isshow
+FROM fixedassets.tb_fixedassets_places

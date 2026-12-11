@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+  PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tre.common.fm.IProcMapper">
+	<resultMap type="java.util.LinkedHashMap" id="lmap">
+	</resultMap>
+
+	<select id="callFunc" statementType="CALLABLE" resultMap="lmap,lmap,lmap,lmap,lmap">
+	<![CDATA[{call ${procName}(${param})}]]>
+	</select>
+	
+	<select id="fetchResult" resultMap="lmap,lmap,lmap,lmap,lmap">
+		<![CDATA[${sql}]]>
+	</select>
+	
+	<select id="execSQL" resultType="String">
+		<![CDATA[${sql}]]>
+	</select>
+	
+	<select id="execSQL2" resultMap="lmap,lmap,lmap,lmap,lmap">
+		<![CDATA[${sql}]]>
+	</select>
+</mapper>

@@ -1,0 +1,74 @@
+#!/bin/bash -xv
+#実行ログを保存する
+#exec 2> /var/tmp/myinit.log
+
+#corefile size
+ulimit -c 0
+
+#USER設定
+USER=trial
+echo export USER=$USER >> /home/${USER}/.bashrc
+
+#エラーログ出力用
+sudo mkfifo -m a+rw /opt/containerlog
+
+#環境変数保存する
+/usr/bin/env             > /var/tmp/initenv.log
+
+#環境変数を設定する
+/usr/bin/env             |
+grep -E '^SMART_.+'      |
+grep -v '^SMART_DSAKEY='  |
+grep -v '^SMART_RSAKEY='  |
+grep -v '^SMART_NOHTTPD=' |
+grep -v '^SMART_JOB[0-9][0-9]*='     |
+grep -v '^SMART_DB[0-9][0-9]*='      |
+sed 's/^/export /g' >> /home/${USER}/.bashrc;
+
+#環境変数(CGI) うまくいかない
+#/usr/bin/env             |
+#grep -E '^SMART_.+'      |
+#grep -v '^SMART_DSAKEY='  |
+#grep -v '^SMART_RSAKEY='  |
+#grep -v '^SMART_NOHTTPD=' |
+#grep -v '^SMART_JOB[0-9][0-9]*='     |
+#grep -v '^SMART_DB[0-9][0-9]*='      |
+#sed 's/^\(SMART_[^\=]*\)\=\(..*\)$/SetEnv \1 "\2"/g'    |
+#sudo tee /etc/httpd/conf.d/smartenv.conf                
+
+#SMART_SSHKEYの設定
+if [ ! -z ${SMART_DSAKEY} ]; then
+    echo ${SMART_DSAKEY} | tr '@' '\n' | base64 -d > /home/${USER}/.ssh/id_dsa
+    chmod 600 /home/${USER}/.ssh/id_dsa
+fi
+if [ ! -z ${SMART_RSAKEY} ]; then
+    echo ${SMART_RSAKEY} | tr '@' '\n' | base64 -d > /home/${USER}/.ssh/id_rsa
+    chmod 600 /home/${USER}/.ssh/id_rsa
+fi
+
+#ログ起動
+#sudo /etc/init.d/rsyslog start
+
+if [ -z ${SMART_NOHTTPD} ]; then
+    #httpd起動(SMART_NOHTTPD設定される場合起動しない)
+    sudo -E /etc/rc.d/init.d/httpd start
+fi
+
+#DB設定接続設定
+/usr/bin/env                        |
+grep  '^SMART_DB[0-9][0-9]*='       |
+sed 's/^SMART_DB[0-9][0-9]*=//g'    > /var/tmp/envdb
+
+#環境変数に存在する場合優先に設定される
+[ -s /var/tmp/envdb ] && sudo cp /var/tmp/envdb /home/DB/SQLSVR_CONN
+
+#USERスクリプトの実行
+/home/SCRIPT/INIT.USER
+
+#INIT CRONの実行
+/home/SCRIPT/INIT.CRON
+
+
+#終了しないように
+#sudo tail -f /dev/null
+sudo tail -f /opt/containerlog 

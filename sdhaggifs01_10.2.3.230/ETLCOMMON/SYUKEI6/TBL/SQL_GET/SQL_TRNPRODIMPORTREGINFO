@@ -1,0 +1,17 @@
+SELECT	
+	right(replicate('0',10)+cast(ProcessID as varchar),10) AS ProcessID
+	,right(replicate('0',6)+cast(ProcessLine as varchar),6) AS ProcessLine
+	,right(replicate('0',20)+cast(REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProductCD, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') as varchar),20) AS ProductCD
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProcessName, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS ProcessName
+	,right(replicate('0',2)+cast(ConditionType as varchar),2) AS ConditionType
+	,right(replicate('0',1)+cast(Status as varchar),1) AS Status
+	,right(replicate('0',1)+cast(IsNoPriceAlterOrder as varchar),1) AS IsNoPriceAlterOrder
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,BusinessTalkEndDate,120),' ',''),'-',''),':','')  AS BusinessTalkEndDate
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified
+FROM 
+    Transfer_ProdImportRegInfo WITH(NOLOCK)	
+WHERE 
+    Transfer_ProdImportRegInfo.Status=3

@@ -1,0 +1,130 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.AZURE.JAN_DELETE.SMART >>> AZURE処理
+#
+# Usage : DATAMASTER.AZURE.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2026-03-10
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE
+shld=${HOME}/SYS/JANDELETE/AZURE
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+ftpd=/${jobgrp}/FTP
+rm -rf ${ftpd}/mid_ftp
+mkdir -p ${ftpd}/mid_ftp
+rm -rf ${ftpd}/result_ftp
+mkdir -p ${ftpd}/result_ftp
+
+#アクセスコードAccessCode  Trialテスト：181023  FCテスト：181023
+azureDomainName="trialvenusv2.posaas.net"
+##APIからAZURE店舗確定
+store_input_json="{}"
+store_url="https://${azureDomainName}/POSLogicWebService.svc/GetStoreListInfo"
+store_response=$(curl -s -X POST "$store_url" \
+  -H "Content-Type: application/json" \
+  -d "$store_input_json")
+
+store_isSuccess=$(echo "$store_response" | jq -e '.IsSuccess')
+[ "$store_isSuccess" = "true" ] || ERROR_EXIT
+#企業コードCompanyCode  Trialテスト：1 FCテスト：201
+echo "$store_response"                                                         |
+jq -r '.StoreInfo[].StoreCode'                                                 >${tmp}-apistore
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+touchi '00000' ${tmp}-apistore
+#cat ${tmp}-apistore >${shld}/apistore
+
+#FC店舗対象外
+cat ${tmp}-apistore                                                            |
+hejoin -v -k1 <(cat ${ftpd}/ftp/fc_store|fmtfixed -w5 -c1|ssort -k1)           >${tmp}-store
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#cat ${tmp}-store >${shld}/store
+
+if [ -s ${tmp}-store ] ; then
+  ##JAN⇒JAN店舗処理と(5000)分割
+  ##並行実行
+  shl=CHUPDATE_CLOCKED.AZURE.AZURE_JAN_STORE.JAN_DELETE.SMART
+  cat ${tmp}-store                                                             |
+  #1.店舗
+  sparallel -n10 ${shld}/${shl}:%1                                             >${tmp}-hose-ret
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$2=="ERROR"' ${tmp}-hose-ret | rowc) -eq 0 ] || ERROR_EXIT
+
+  ##FTPファイルの作成
+  :>${tmp}-ftp_file
+  if [ ! -z "$(ls -A ${ftpd}/mid_ftp)" ]; then
+    ls ${ftpd}/mid_ftp/jan_data.*                                              |
+    tov                                                                        |
+    awk -F. '{print $0, $NF}'                                                  |
+    #1.address 2.区分
+    fmtfixed -w5 -c2                                                           >${tmp}-ftp_file
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+
+  if [ -s ${tmp}-ftp_file ] ; then
+    cat ${tmp}-ftp_file                                                        |
+    kuniq -k2                                                                  |
+    #1.区分
+    while read lineNo; do
+      cat ${tmp}-ftp_file                                                      |
+      #1.address 2.区分
+      awk '{if($2=="'$lineNo'"){print $1}}'                                    >${tmp}-azure_file
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      ##待ち
+      sleep 1s
+
+      #並行実行
+      shl=CHUPDATE_CLOCKED.AZURE.AZURE_FILE.JAN_DELETE.SMART
+      cat ${tmp}-azure_file                                                    |
+      #1.address
+      sparallel -n10 ${shld}/${shl}:%1                                         >${tmp}-hose-azure
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+      [ $(awk '$2=="ERROR"' ${tmp}-hose-azure | rowc) -eq 0 ] || ERROR_EXIT
+    : ; done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT  
+  fi
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

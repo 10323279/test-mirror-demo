@@ -1,0 +1,203 @@
+#!/bin/bash -xv
+#
+# DISTRI_BIRPT.DAYDM.ALLSIRE >>> 発注伝票明細実績データ LV3配信
+# Usage : DISTRI_BIRPT.DAYDM.ALLSIRE <YYYYMMDD>
+# 
+# Written by : Yang.Xuhui  /Date : 1 Feb. 2012
+# Alter by Qin.Qingwei /Date: 20150817 送信スパイラル並行処理
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI5/TBL                       # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                       # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                       # Level3ディレクトリ
+tblst=LIST.DISTRI_BIRPT.DAYSK.ALLSIRE  # 送信リスト
+shelld=${HOME}/SYS
+myjob=SYUKEI5
+#処理日付判断
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+yday=$(sdate   ${sday}/-1)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+
+rm -rf ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 正マシンのみ処理
+if [ $(svctl   -host ${HOSTNAME} -job ${myjob} -print msflg) == "M" ] ; then
+  :>${tmp}-FUKYU_DATA
+  :>${tmp}-FUKYU_SEM
+
+  shl=LOGIC.DISTRI_BIRPT.DAYSK.ALLSIRE
+
+  #ファイル送信リスト作成
+  cln ${tbld}/${tblst}|awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6,$7,$8,$9}' >${tmp}-tbl
+  # 1:シリーズ名 2:データ名 3:送信リスト名 4:配信先JOBGROUP 5:配信データ先 6:配信セマフォ(エンド)先 
+  # 7:配信処理END先 8:送信優先FLG 9:配信FLG
+  [ $? -ne 0 ] && ERROR_EXIT
+  
+  #ファイル送信リスト作成
+  kuniq -k4  ${tmp}-tbl                                 |
+  # 1.配信先JOBGROUP 
+  while read job ; do
+    svctl   -ctrl C -job ${job} -print host             |
+    awk '{print "'${job}'",$1}'                         |
+    sort -k1                                            |
+    crossjoin -k4 - <(sort -k4 ${tmp}-tbl )             
+  : ; done                                              >${tmp}-tbl_list
+  # 1:シリーズ名 2:データ名 3:送信リスト名 4:配信先JOBGROUP 5:配信先SV 6:配信データ先
+  # 7:配信セマフォ(エンド)先 8:配信処理END先 9:送信優先FLG 10:配信FLG
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  cat ${tmp}-tbl_list                                   |
+  selcol -c5 -c9                                        |
+  # 1.配信先SV 2.送信優先FLG
+  kuniq -k1,2                                           |
+  fstrow -k1                                            |
+  ssort -k2                                             >${tmp}-svgp
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  selcol -c1 ${tmp}-svgp                                |
+  awk '{print $1,"'${tmp}'-tbl_list","'${sday}'","'${tmp}'-FUKYU_DATA","'${tmp}'-FUKYU_SEM","'$(basename $0)'","'${tmp}'"}' |
+  sparallel -n3 ${shelld}/${shl}:%1%2%3%4%5%6%7               >$tmp-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$8=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+
+   #一次送信失敗すれば、下記の処理で送信
+  while [ -s ${tmp}-FUKYU_DATA -o -s ${tmp}-FUKYU_SEM ] ; do
+     sleep 10s
+    # 日付が変わったら処理を終了する。
+    [ $(date +%Y%m%d) -ne "${sday}" ] && break   
+
+    #緊急終了フラグが存在する場合は停止する
+    if [ -e ${semd}/$(basename $0).${HOSTNAME}.STOP.${sday} ] ; then
+      touch ${semd}/$(basename $0).${HOSTNAME}.STOP_DONE.${sday}_$(date +%H%M%S)
+      break
+    fi
+
+    rm -f ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+
+    if [ -s ${tmp}-FUKYU_DATA ] ; then
+      awk '{print $1,$2,$3,$4,$5,$6,$7,$8}' ${tmp}-FUKYU_DATA  >${tmp}-data
+      #1:送信データ(tar) 2:配信先ｓｖ 3:送信先 4:送信データ 5:セマフォ 6:JOBグルップ 7:end 8:flg  
+      :>${tmp}-FUKYU_DATA
+      touch $tmp-semaphore
+
+      selcol -c2 -c7 ${tmp}-data                       |
+      kuniq -k1,2                                      |
+      #1:配信先ｓｖ 2:end
+      while read host end ; do
+        awk '$2=="'${host}'"{print $1,$2,$3,$4,$5,$6,$7,$8}' ${tmp}-data     |
+        while read sndfile host recv data semf job end flg ; do
+          scp -p ${sndfile} ${host}:${recv}/${data}.${sday}.tgz </dev/null
+          if [ $? -eq 0 ] ; then
+            scp $tmp-semaphore ${host}:${semf}/${data}.${sday}.tgz${flg} </dev/null
+            if [ $? -ne 0 ] ; then
+              echo 0 ${host} ${semf} ${data} ${flg} >>${tmp}-FUKYU_SEM
+              echo 1 ${end} ${host}   >>${tmp}-FUKYU_SEM
+              touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}
+            fi
+          else
+            echo ${sndfile} ${host} ${recv} ${data} ${semf} ${job} ${end} ${flg} >>${tmp}-FUKYU_DATA
+            touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}
+          fi
+        : ; done
+        if [ ! -e ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday} ] ; then
+          ssh ${host} touch ${end}/$(basename $0).${host}.END.${sday} </dev/null
+          if [ $? -ne 0 ] ; then
+            echo  1 ${end} ${host}  >>${tmp}-FUKYU_SEM
+          fi
+        fi
+      : ; done
+    fi
+
+    if [ -s ${tmp}-FUKYU_SEM ] ; then
+      awk '{if($1==1){print $0 >"'${tmp}-semf_bash'"}
+        else print $1,$2,$3,$4,$5 >"'${tmp}-semf_data'"}' ${tmp}-FUKYU_SEM
+      :>${tmp}-FUKYU_SEM
+      touch $tmp-semaphore
+
+      if [ -s ${tmp}-semf_data ] ; then
+        selcol -c2,5 ${tmp}-semf_data                   |
+        kuniq -k1,4                                     |
+        while read host semf data flg ; do
+          scp $tmp-semaphore ${host}:${semf}/${data}.${sday}.tgz${flg} </dev/null
+          if [ $? -ne 0 ] ; then
+            echo 0 ${host} ${semf} ${data} ${flg}   >>${tmp}-FUKYU_SEM
+            echo 1 ${end} ${host}   >>${tmp}-FUKYU_SEM
+          fi
+        : ; done
+      fi  
+
+      if [ -s ${tmp}-semf_bash ] ; then
+        kuniq -k2,3 ${tmp}-semf_bash                   |
+        hejoin -v -k2 <(awk '$1==0{print $0}' ${tmp}-FUKYU_SEM|kuniq -k2)    |
+        while read end host ; do
+          ssh ${host} touch ${end}/$(basename $0).${host}.END.${sday} </dev/null
+          if [ $? -ne 0 ] ; then
+            echo 1 ${end} ${host}   >>${tmp}-FUKYU_SEM
+          fi
+        : ; done
+      fi
+    fi
+  : ; done
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

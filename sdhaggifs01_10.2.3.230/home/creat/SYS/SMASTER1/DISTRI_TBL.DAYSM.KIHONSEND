@@ -1,0 +1,218 @@
+#!/bin/bash -xv
+#
+# DISTRI_TBL.DAYSM.KIHONSEND >>> 基本マスタテーブルの配信
+# Usage : DISTRI_TBL.DAYSM.KIHONSEND <YYYYMMDD> <HHMM> <HHMMSS>
+#
+# Written by S.Yoshimura(usp-lab.com) /Date : 14 Dec. 2011
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 3 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+sday=$1                                              # 処理日
+hour=$2                                              # 処理時刻
+sndtime=$3                                           # 送信時分秒
+today=$(date +%Y%m%d)                                # 本日(実送信日)
+yday=$(sdate ${sday}/-1)                             # 昨日
+jobgrp_total=SMASTER1                                # JOBグループ
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+tbld=/${jobgrp_total}/TBL                            # 共通テーブルディレクトリ
+ctbld=/COMMON/TBL                                    # JOB共通テーブルディレクトリ
+errlog=${logd}/ERR_DISTRI.$(basename $0)_${sday}_${hour}
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+ERROR_DISTRI_LOG(){
+  touch ${semd}/$(basename $0)_${hour}_${host}.${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) ${sday} ${hour} $(date +%Y%m%d%H%M%S) ${jobgrp_total} ${HOSTNAME} ${host} $1" >> ${errlog}
+  continue
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)_${hour}*.${HOSTNAME}.ERROR.${sday}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信リスト作成
+#/////////////////////////////////////////////////////////////////////////
+# エラーログの初期化
+# 1:配信シェル名 2:処理日 3:処理時刻 4:エラー日時 5:配信元JOBGROUP 6:配信元サーバ 
+# 7:配信先サーバ名 6:配信ファイル名
+: > ${errlog}
+
+# 配信リスト(差分配信)作成
+cat ${tbld}/LIST.DISTRI_TBL.DAYSM.KIHONSEND  |
+# 1:配信テーブルファイル名 2:配信元ディレクトリ 3:配信先JOBGRP名 4:差分/全件フラグ 
+# 5:配信対象バッチ時刻 6:日次/リアルフラグ
+awk '$1!~/^#/&&$5=="'${hour}'"&&$4=="1"{print $1,$2,$3}'      > $tmp-list_sabun
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:配信元ディレクトリ 3:配信先JOBグループ
+
+
+# 配信リスト(全件配信)作成
+cat ${tbld}/LIST.DISTRI_TBL.DAYSM.KIHONSEND  |
+# 1:配信テーブルファイル名 2:配信元ディレクトリ 3:配信先JOBGRP名 4:差分/全件フラグ 
+# 5:配信対象バッチ時刻 6:日次/リアルフラグ
+awk '$1!~/^#/&&$5=="'${hour}'"&&$4=="2"{print $1,$2,$3}'      > $tmp-list_zenken
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:配信元ディレクトリ 3:配信先JOBグループ
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信
+#/////////////////////////////////////////////////////////////////////////
+# メインマシン以外は処理しない
+#if [ $(svctl -host ${HOSTNAME} -job ${jobgrp_total} -print msflg) == "M" ] ; then
+
+
+   # 配信先テーブル更新バッチテーブルの配信
+   # 日次差分更新  TBLKOSIN_SABUN.DAY.KIHONYAKAN用
+   tbl=LIST.TBLKOSIN_SABUN.DAY.KIHONYAKAN
+   cat ${tbld}/${tbl}   |
+   cln                  |
+   selcol -c2 | LANG=C sort -k1 | uniq                              |
+   while read job ; do
+      for host in $(svctl   -ctrl C -job ${job} -print host) ; do
+         scp -c arcfour256 ${tbld}/${tbl} ${host}:${ctbld}/${tbl} < /dev/null
+         [ $? -eq 0 ] || ERROR_DISTRI_LOG ${ctbld}/${tbl}
+      done
+   done
+
+   # リアル差分更新 TBLKOSIN_SABUN.LOOP.KIHONREAL用
+   tbl=LIST.TBLKOSIN_SABUN.LOOP.KIHONREAL
+   cat ${tbld}/${tbl}   |
+   cln                  |
+   selcol -c2 | LANG=C sort -k1 | uniq                              |
+   while read job ; do
+      for host in $(svctl   -ctrl C -job ${job} -print host) ; do
+         scp -c arcfour256 ${tbld}/${tbl} ${host}:${ctbld}/${tbl} < /dev/null
+         [ $? -eq 0 ] || ERROR_DISTRI_LOG ${ctbld}/${tbl}
+      done
+   done
+
+
+
+   # テーブルの配信(差分配信) 
+   # サーバ名の展開
+   touch $tmp-sem
+   : > $tmp-list_sabun_host
+   selcol -c1 -c2 -c3 $tmp-list_sabun                    |
+   # 1:テーブル名 2:配信元ディレクトリ 3:配信先JOBグループ
+   while read tbl fromdir job ; do
+      # サーバ展開リスト作成
+      svctl -job ${job} -ctrl C -print host     |
+      awk '{print "'${tbl}'","'${fromdir}'",$1}' >> $tmp-list_sabun_host
+      [ $? -eq 0 ] || touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+   done
+
+   # サーバへ配信
+   selcol -c1 -c2 -c3 $tmp-list_sabun_host               |
+   # 1:テーブル名 2:配信元ディレクトリ 3:配信先ホスト名
+   # 同一サーバへ複数JOBで同一テーブル配信登録の場合はユニークにする
+   LANG=C sort                                   |
+   uniq                                          |
+   while read tbl fromdir host ; do
+      # 圧縮テーブルを配信
+      scp -c arcfour256 ${fromdir}/${tbl}.SABUN.${sday}.YAKAN.gz \
+                        ${host}:/RCV/DATA/${tbl}.SABUN.${today}.YAKAN_${sday}_${sndtime}.gz < /dev/null
+      [ $? -eq 0 ] || ERROR_DISTRI_LOG /RCV/DATA/${tbl}.SABUN.${today}.YAKAN_${sday}_${hour}.gz
+
+      # セマフォの配信
+      scp -c arcfour256 $tmp-sem ${host}:/RCV/SEMAPHORE/${tbl}.SABUN.${today}.YAKAN_${sday}_${sndtime}.gz < /dev/null
+      [ $? -eq 0 ] || ERROR_DISTRI_LOG /RCV/SEMAPHORE/${tbl}.SABUN.${today}.YAKAN_${sday}_${hour}.gz
+   done
+
+
+   # テーブルの配信(全件配信)  
+   # サーバ名の展開
+   touch $tmp-sem
+   : > $tmp-list_zenken_host
+   selcol -c1 -c2 -c3 $tmp-list_zenken                   |
+   # 1:テーブル名 2:配信元ディレクトリ 3:配信先JOBグループ
+   while read tbl fromdir job ; do
+
+      # サーバの展開
+      for host in $(svctl -job ${job} -ctrl C -print host) ; do
+
+         if [ $(awk '$1!~/^#/ && $2=="1"' /SMASTER1/TBL/JOBGROUP_ZENKENFLG |awk '$1=="'${job}'"{print $1}') ] ; then
+            # 圧縮テーブルを配信
+            scp -c arcfour256 ${fromdir}/${tbl}.${sday}.ALL.gz ${host}:/${job}/TBL/${tbl}.gz < /dev/null
+            [ $? -eq 0 ] || ERROR_DISTRI_LOG /${job}/TBL/${tbl}.gz
+         else
+            # 圧縮テーブルを配信
+            scp -c arcfour256 ${fromdir}/${tbl}.${sday}.gz ${host}:/${job}/TBL/${tbl}.gz < /dev/null
+            [ $? -eq 0 ] || ERROR_DISTRI_LOG /${job}/TBL/${tbl}.gz
+         fi
+         
+         # 配信先サーバで解凍する
+         ssh ${host} gunzip -f /${job}/TBL/${tbl}.gz < /dev/null
+         [ $? -eq 0 ] || ERROR_DISTRI_LOG /${job}/TBL/${tbl}.gz
+
+      done
+   done
+
+
+
+   # 全て同期を完了したら同期先サーバにセマフォを送る
+   touch $tmp-sem
+   cat $tmp-list_sabun $tmp-list_zenken          |
+   selcol -c3                                        |
+   sort                                          |
+   uniq                                          |
+   while read job ; do
+      for host in $(svctl   -job ${job} -ctrl C -print host) ; do
+         # エラーがなければ配信先サーバにセマフォ送信
+         [ -e ${semd}/$(basename $0)_${hour}_${host}.${HOSTNAME}.ERROR.${sday} ] && continue
+         #一時的にV2のセマフォ作成。他の業務システム対応後、V2のセマフォ作成が不要
+         scp -c arcfour256 $tmp-sem ${host}:${semd}/DISTRI_TBL.DAYMS.SYOHINMASTER_V2.${host}.END.${sday} < /dev/null
+         scp -c arcfour256 $tmp-sem ${host}:${semd}/$(basename $0)_${hour}.${host}.END.${sday} < /dev/null
+         [ $? -eq 0 ] || ERROR_DISTRI_LOG ${semd}/$(basename $0)_${hour}.${host}.END.${sday}
+      done
+   done
+
+#fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+# 終了
+rm -f $tmp-*
+echo "exit 0"
+exit 0

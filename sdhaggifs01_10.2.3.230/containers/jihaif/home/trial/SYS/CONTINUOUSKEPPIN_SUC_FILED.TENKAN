@@ -1,0 +1,101 @@
+#!/bin/bash -xv
+#
+#//CONTINUOUSKEPPIN_SUC_FILED.TENKAN >> フィールド転換
+#//Usage : CONTINUOUSKEPPIN_SUC_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/-----------------------------------------------------
+#/作成課題:504200201 SuC欠品報告システム＆陳列量自動計算
+#/作成時間:20240514
+#/作成者　:10225132DiaoYanhui
+#/作成内容:フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+#rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+#sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+#tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+instime=$(date +%Y%m%d%H%M%S)
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/GO/TRANOUT/CONTINUOUSKEPPIN_SUC/${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/GO/TRANOUT/CONTINUOUSKEPPIN_SUC_ZAIKOARI/${sday}.gz  |
+#1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週) 11.推奨数調整倍率
+delcol -c11                                              >${tmp}-sndfile-tmp
+#1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週)
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+    echo "9999 0 _ 0 _ 0 _ 00000000000000000000 _ 0"     >${tmp}-sndfile
+    # 1.sday 2.tencd 3._ 4._ 5._ 6._ 7._ 8.20個 9._ 10._
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+else
+    cat ${tmp}-sndfile-tmp                               >${tmp}-sndfile
+    #1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週)
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+fi
+
+#//非空データ転送
+cat ${tmp}-sndfile                                       |
+#1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週)
+fmtfloat -c1,2 -c4 -c6 -c8                               |
+awk '{print $1,$2,$3,$4,$5,$6,$7,$8,$9,($10=="_")?0:$10}'|
+#1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週) 
+insstr -i"90000001 ${instime} 90000001 ${instime}" -c10  >${tmp}-sndfile-end
+#1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週) 
+#11.create_user 12.creattime 13.update_user 14.updatetime
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-sndfile-end                                   
+#1.日付(sday) 2.店舗CD 3.TENNAME 4.ZONE 5.ZONENAME 6.BUMON 7.BUMONNAME 8.JAN 9.JANNAME 10.欠品回数(n週)
+#11.create_user 12.creattime 13.update_user 14.updatetime
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

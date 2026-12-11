@@ -1,0 +1,161 @@
+#!/bin/bash -xv
+# GETDATA.DAYPCRDATA_OTHERS.PACER >>  DB元からRCV下にデータ取得
+# Usage : GETDATA.DAYPCRDATA_OTHERS.PACER YYYYMMDD
+#
+#  Written by Lin.Xue  Date :20181224
+#
+
+HOME=/home/creat
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ; then
+    sday=$1
+fi
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+lst=LIST.GETDATA.DAYPCRDATA_OTHERS.PACER
+semd=${HOME}/SEMAPHORE
+tbld=/PACER/TBL                         # 共通テーブルディレクトリ
+rcvd=/RCV/PACER
+rsemd=/PACER/SEMAPHORE
+job=PACER
+count=3
+yday=$(sdate ${sday}/-1)
+smonth=${sday:0:6} #PG
+ymonth=${yday:0:6}  #SQL
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+rm -rf ${rsemd}/${filename}.${sday}*.gz
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+
+#mkdir -p ${rcvd}
+# SVの正副状態取得
+svflg=$(svctl -ctrl C -host ${HOSTNAME} -print msflg)
+# 正SVの場合、処理開始
+if [ ${svflg} == "M"  ] ; then
+# 全件取得データリスト
+  awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6,$7,$8}' ${tbld}/SQL/${lst}  |
+  #1:保存ファイル名 2:SQL文 3:サーバ 4:ユーザ 5:パス 6:データベース 7:DB区分(SQL/PG) 8：保存フォルダー名
+  while read filename proc sv user psw db dbType folder; do
+    mkdir -p ${rcvd}/${folder}
+    if [ ${dbType} == "PG"  ] ; then
+     execdbflg=0
+        cat ${tbld}/SQL/${proc}                        |
+        sed 's/${YYYYMMDD}/'${sday}'/g'                |
+        sed 's/${yyyymm}/'${smonth}'/g'                 >${tmp}-${sqldata}  		
+			# 循環の回数はファイル(count)に設定する
+           for ((datacount=1;datacount<=${count};datacount++)) ; do
+               jd2s_pg.jar -P -s${sv}:${db}:${user}:${psw} -q${tmp}-${sqldata}  >${tmp}-dbdata 2>${tmp}-error2
+               if [ $? -ne 0 ];then
+               # 転送失敗
+                 if [ ${datacount} -eq ${count} ] ; then
+                   execdbflg=1
+                   break
+                 else
+                  #リカバリー
+                   echo " ${filename} 第 ${datacount} 回リカバリー"
+                   sleep 60s
+                 fi
+               else
+                 break
+              fi
+	       #for end          
+	      : ; done
+		[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+		  # リカバリー後転送が全部失敗なら、exit
+          if [ ${execdbflg} -eq 1 ];then
+           # 転送が全部失敗の場合
+           continue
+          fi
+        cat ${tmp}-dbdata                             |
+        gzip -cf                                      >${rcvd}/${folder}/${filename}_${sday}.gz
+		 [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+		  # 副サーバーまで転送
+     if [ $(svctl -job ${job} -msflg S -print host|rowc) -eq 1 ];then
+        fukuhost=$(svctl -job ${job} -msflg S -print host)
+        ssh ${fukuhost} "mkdir -p ${rcvd}/${folder}" < /dev/null
+		 [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        scp ${rcvd}/${folder}/${filename}_${sday}.gz creat@${fukuhost}:${rcvd}/${folder}/${filename}_${sday}.gz
+		 [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+     fi
+    else
+      execdbflg=0
+       cat ${tbld}/SQL/${proc}                                |
+        sed 's/${YYYYMMDD}/'${sday}'/g'                       |		
+        sed 's/${yyyymm}/'${ymonth}'/g'                       >${tmp}-${sqldata}
+          # 循環の回数はファイル(count)に設定する
+          for ((datacount=1;datacount<=${count};datacount++)) ; do
+             jd2s.jar -s${sv}:${db}:${user}:${psw} -q${tmp}-${sqldata}  >${tmp}-dbdata 2>${tmp}-error2
+              if [ $? -ne 0 ];then
+               # 転送失敗
+                if [ ${datacount} -eq ${count} ] ; then
+                   execdbflg=1
+                   break
+                else
+                 #リカバリー
+                   echo " ${filename} 第 ${datacount} 回リカバリー"
+                   sleep 60s
+                fi
+              else
+                break
+              fi
+              #for end          
+           : ; done
+           [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+           # リカバリー後転送が全部失敗なら、exit
+          if [ ${execdbflg} -eq 1 ];then
+              # 転送が全部失敗の場合
+              continue
+          fi
+         cat ${tmp}-dbdata                            |
+         gzip -cf                                     >${rcvd}/${folder}/${filename}_${sday}.gz
+		  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+		# 副サーバーまで転送
+     if [ $(svctl -job ${job} -msflg S -print host|rowc) -eq 1 ];then
+        fukuhost=$(svctl -job ${job} -msflg S -print host)
+        ssh ${fukuhost} "mkdir -p ${rcvd}/${folder}" < /dev/null
+		 [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        scp ${rcvd}/${folder}/${filename}_${sday}.gz creat@${fukuhost}:${rcvd}/${folder}/${filename}_${sday}.gz
+		 [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+     fi
+    fi
+   # 循環 END
+   : ; done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+		
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,141 @@
+#!/bin/bash -xv
+#
+# KANSI.RCV >>> 受信結果の監視
+# Usage : KANSI.RCV
+#
+# Written by zhang.xiaomin /Date : 09. Apr. 2012
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+#SMART_SVFLG>"KAIHATU":開発機 "KENSYO":検証機 "HONBAN":本番機
+svflg=${SMART_SVFLG}
+today=$(date +%Y%m%d)
+
+if [ $(svctl -host ${SMART_HOSTNAME} -print msflg) == "M" ] ; then
+svmsflg="正SV"${SMART_HOSTNAME}"の"
+else 
+svmsflg="副SV"${SMART_HOSTNAME}"の"
+fi
+
+# システム別設定項目
+mail_ip=10.2.1.211                 # メールサーバのIPアドレス
+from_add=support-jidohacyu@trial-net.co.jp  # 送信元アドレス
+#from_add=2200421liu_peiqiang@cn.tre-inc.com
+mailflg=on                            # メール送信機能フラグ
+
+# エラー記録関数の定義
+function error_touch {
+  touch ${HOME}/SEMAPHORE/$(basename ${0}).${SMART_HOSTNAME}.ERROR.${today}
+}
+
+# 開始時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.START.${today}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# メール送信
+#/////////////////////////////////////////////////////////////////////////
+if [ $(svctl -host ${SMART_HOSTNAME} -print msflg) == "M" ] ; then
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.MAIL_TO.${svflg}       通知メール配信リスト
+${tbld}/LIST.KANSI.RCV_DATAMASTER   監視JOBリスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || (error_touch && exit 1)
+
+if [ "${mailflg}" == "on" ] ; then
+
+    #//送信先アドレスの取得(送信フラグが"1:送信する"のみ抽出)
+    awk '$2=="1"{print $0}' ${tbld}/JIHA.MAIL_TO.${svflg} > $tmp-email.list
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || (error_touch && exit 1)
+    # 1:送信先メールアドレス 2:送信フラグ(0:送信しない 1:送信する) 3:対象受信分類(全て送信>は"ALL") 4:送信先名称
+
+    #//区分（集計/業務機）
+    flg=$(echo ${jobcon}|grep -q "JIHAXM" &&echo 0 ||echo 1)
+
+    #//業務機唯一リスト
+    :>${tmp}-list
+    svflg=$(echo ${jobgroup}|substr -c1.6.1)
+    cat ${tbld}/LIST.KANSI.RCV_DATAMASTER                   |
+    awk '$1!~/^#/{print $0}'				    |
+    awk '$4=="'${flg}${svflg}'"'                            >${tmp}-list
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || (error_touch && exit 1)
+
+    svflg=0
+    cat ${tbld}/LIST.KANSI.RCV_DATAMASTER                   |
+    #1.受信結果リスト 2.終了待ち時間 3.メッセージを送る 4.区分（集計:00 業務機共通:10 業務機唯一:11/12/13 集計業務機共通:_）
+    awk '$1!~/^#/{print $0}'                                |
+    awk '$4=="'${flg}${svflg}'"||$4=="_"'                   |
+    cat - ${tmp}-list                                       |
+    awk '{$3="'${svmsflg}'"$3;print}'                       |
+    sed 's/SMART_JOBGROUP/'${SMART_JOBGROUP}'/g'            |
+    selcol -c1,3                                            |
+    ssort -k2                                               |
+    while read file twait manage ; do
+        waitflg=0
+        swait -f ${semd}/${file}_${jobgroup}@${SMART_HOSTNAME}@END@${today} -T ${twait} && waitflg=0 || waitflg=1 
+
+        :>${tmp}-head
+        if [ ${waitflg} -eq 0 ];then
+           #//実行成功
+           #//:表題
+           subject="実行成功-${manage}"
+           #//:本文
+           cat <<FIN >${tmp}-head
+お疲れ様です。
+${today}の${manage}は成功しました。
+FIN
+        else
+           #//実行失敗 或は 実行中！！！
+           #//:表題
+           subject="実行失敗/未完了-${manage}"
+           #//:本文
+           cat <<FIN >${tmp}-head
+お疲れ様です。
+${today}の${manage}は失敗しました。
+FIN
+        fi
+        :>${tmp}-message
+        cat ${tmp}-head  >${tmp}-message
+        
+        #//メールの送信
+        awk '{print $1}' ${tmp}-email.list |
+        while read to_add ; do
+           smail -v ${mail_ip} -f ${from_add} -t ${to_add} -s ${subject} ${tmp}-message
+           [ $? -eq 0 ] || error_touch
+           sleep 2
+        :;done          
+    :;done
+fi
+fi
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.END.${today}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

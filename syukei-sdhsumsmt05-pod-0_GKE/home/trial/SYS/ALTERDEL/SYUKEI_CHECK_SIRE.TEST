@@ -1,0 +1,343 @@
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=/home/creat/SEMAPHORE
+sday=$(date +%Y%m%d)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+yday=$(echo ${sday}|sdate  1d/-1|selcol -c2)
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#swait -f /home/creat/SEMAPHORE/DATAMASTER.DAYSK.ALLSIRE.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+#sdate -e ${sday}/-30|tov >/tmp/SIRE/SIER_daylist
+sdate -e 20160221 20160422 |tov >/tmp/SIRE/SIER_daylist
+file=/tmp/SIRE/SIER_daylist
+path=/tmp/SIRE/${sday}
+mkdir -p ${path}
+
+begin=$(head -1 ${file}|substr -c1.5.4)
+end=$(tail -1 ${file}|substr -c1.5.4)
+
+:>${tmp}-ok 
+:>${tmp}-err
+:> ${tmp}-script
+#--------------データ作成-------------------
+#//////////////ALLSIRE_MEISAI--仕入 10 11 20///////////////////
+#1.伝票NO 2.発注日 3.店CD 4.ベンダーCD 5.納品数 6.原価金額 7.売価金額
+
+cat ${file}     |
+tov             |
+while read day ; do 
+  zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI_HOBAN/${day}.gz |
+  selrow -e '$12==0010||$12==0011||$12==0020'|
+  selrow -e '$7<'"${sday}"'022000'|
+  selcol -c1,4 -c43 -c46,47       |
+  ssort -k1,4                 |
+  sumup -k1,4 -c5,NF          |
+  ojoin -k1 -i- - <(zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI/${day}.gz |
+                   selrow -e '$12==0010||$12==0011||$12==0020'|
+                   selcol -c1,4 -c43 -c46,47       |
+                   ssort -k1,4                     |
+                   sumup -k1,4 -c5,NF              |
+                   selcol -c1,NF -c1)              |
+  selcol -c1,7 -c14 -c8,13  |
+    awk '{print $0,$1==$8?"0":"1",$2==$9?"0":"1",$3==$10?"0":"1",$4==$11?"0":"1",$5==$12?"0":"1",$6==$13?"0":"1",$7==$14?"0":"1"}'
+: ; done                      |
+scalc '$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$15+$16+$17+$18+$19+$20+$21'    |
+hejoin -a -k22 <(echo 0)     1>${tmp}-ok 2>${tmp}-err
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+delcol -c22 ${tmp}-ok >${path}/SIRE_${sday}_OK
+delcol -c22 ${tmp}-err >${path}/SIRE_${sday}_ERR
+
+rowno=$(($(rowc ${path}/SIRE_${sday}_ERR)+2))
+colcno=$(($(colc ${path}/SIRE_${sday}_ERR)+1))
+
+#書式のコピー
+echo COPYSTYLE 1 3,2 4,2:${rowno},${colcno} >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データをはめる
+echo FILLDATA 1 B3 ${path}/SIRE_${sday}_ERR >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#//////////////ALLSIRE_MEISAI--廃棄 19///////////////////
+#1.伝票NO 2.発注日 3.店CD 4.ベンダーCD 5.納品数 6.原単価 7.売単価 8.原価金額 9.売価金額
+
+:>${tmp}-ok 
+:>${tmp}-err
+
+cat ${file}     |
+tov             |
+while read day ; do 
+  zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI_HOBAN/${day}.gz |
+  selrow -e '$12==0019'       |
+  selrow -e '$7<'"${sday}"'022000'|
+  selcol -c1,4 -c43 -c46,47       |
+  ssort -k1,4                 |
+  sumup -k1,4 -c5,NF          |
+  ojoin -k1 -i- - <(zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI/${day}.gz |
+                   selrow -e '$12==0019'           |
+                   selcol -c1,4 -c43 -c46,47       |
+                   ssort -k1,4                     |
+                   sumup -k1,4 -c5,NF              |
+                   selcol -c1,NF -c1)              |
+  selcol -c1,7 -c14 -c8,13  |
+  awk '{print $0,$1==$8?"0":"1",$2==$9?"0":"1",$3==$10?"0":"1",$4==$11?"0":"1",$5==$12?"0":"1",$6==$13?"0":"1",$7==$14?"0":"1"}'
+: ; done                      |
+scalc '$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$15+$16+$17+$18+$19+$20+$21'    |
+hejoin -a -k22 <(echo 0)     1>${tmp}-ok 2>${tmp}-err
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+delcol -c22 ${tmp}-ok >${path}/HAIKI_${sday}_OK
+delcol -c22 ${tmp}-err >${path}/HAIKI_${sday}_ERR
+
+rowno=$(($(rowc ${path}/HAIKI_${sday}_ERR)+2))
+colcno=$(($(colc ${path}/HAIKI_${sday}_ERR)+1))
+
+#書式のコピー
+echo COPYSTYLE 2 3,2 4,2:${rowno},${colcno} >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データをはめる
+echo FILLDATA 2 B3 ${path}/HAIKI_${sday}_ERR >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#//////////////ALLSIRE_MEISAI--振替 30 31 ///////////////////
+#1.伝票NO 2.発注日 3.店CD 4.ベンダーCD 5.納品数 6.原単価 7.売単価 8.原価金額 9.売価金額
+
+:>${tmp}-ok 
+:>${tmp}-err
+
+cat ${file}     |
+tov             |
+while read day ; do 
+  zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI_HOBAN/${day}.gz |
+  selrow -e '$12==0030'       |
+  selrow -e '$7<'"${sday}"'022000'|
+  selcol -c1,4 -c43 -c46,47   |
+  ssort -k1,4                 |
+  sumup -k1,4 -c5,NF          |
+  ojoin -k1 -i- - <(zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI/${day}.gz |
+                   selrow -e '$12==0030'|
+                   selcol -c1,4 -c43 -c46,47       |
+                   ssort -k1,4                     |
+                   sumup -k1,4 -c5,NF              |
+                   selcol -c1,NF -c1)              |
+  selcol -c1,7 -c14 -c8,13  |
+  awk '{print $0,$1==$8?"0":"1",$2==$9?"0":"1",$3==$10?"0":"1",$4==$11?"0":"1",$5==$12?"0":"1",$6==$13?"0":"1",$7==$14?"0":"1"}'
+: ; done                      |
+scalc '$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$15+$16+$17+$18+$19+$20+$21'    |
+hejoin -a -k22 <(echo 0)     1>${tmp}-ok 2>${tmp}-err
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+delcol -c22 ${tmp}-ok >${path}/FURIKAE_${sday}_OK
+delcol -c22 ${tmp}-err >${path}/FURIKAE_${sday}_ERR
+
+rowno=$(($(rowc ${path}/FURIKAE_${sday}_ERR)+2))
+colcno=$(($(colc ${path}/FURIKAE_${sday}_ERR)+1))
+
+#書式のコピー
+echo COPYSTYLE 3 3,2 4,2:${rowno},${colcno} >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データをはめる
+echo FILLDATA 3 B3 ${path}/FURIKAE_${sday}_ERR >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#//////////////ALLSIRE_MEISAI--振替 40 40 50///////////////////
+#1.伝票NO 2.発注日 3.店CD 4.ベンダーCD 5.納品数 6.原単価 7.売単価 8.原価金額 9.売価金額
+
+:>${tmp}-ok 
+:>${tmp}-err
+
+cat ${file}     |
+tov             |
+while read day ; do 
+  zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI_HOBAN/${day}.gz |
+  selrow -e '$12==0040||$12==0041'       |
+  selrow -e '$7<'"${sday}"'022000'|
+  selcol -c1,4 -c43 -c46,47        |
+  ssort -k1,4                 |
+  sumup -k1,4 -c5,NF          |
+  ojoin -k1 -i- - <(zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI/${day}.gz |
+                   selrow -e '$12==0040||$12==0041' |
+                   selcol -c1,4 -c43 -c46,47       |
+                   ssort -k1,4                     |
+                   sumup -k1,4 -c5,NF              |
+                   selcol -c1,NF -c1)              |
+  selcol -c1,7 -c14 -c8,13  |
+  awk '{print $0,$1==$8?"0":"1",$2==$9?"0":"1",$3==$10?"0":"1",$4==$11?"0":"1",$5==$12?"0":"1",$6==$13?"0":"1",$7==$14?"0":"1"}'
+: ; done                      |
+scalc '$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$15+$16+$17+$18+$19+$20+$21'    |
+hejoin -a -k22 <(echo 0)     1>${tmp}-ok 2>${tmp}-err
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+delcol -c22 ${tmp}-ok >${path}/FURIKAE_TENNAI_${sday}_OK
+delcol -c22 ${tmp}-err >${path}/FURIKAE_TENNAI_${sday}_ERR
+
+rowno=$(($(rowc ${path}/FURIKAE_TENNAI_${sday}_ERR)+2))
+colcno=$(($(colc ${path}/FURIKAE_TENNAI_${sday}_ERR)+1))
+
+#書式のコピー
+echo COPYSTYLE 4 3,2 4,2:${rowno},${colcno} >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データをはめる
+echo FILLDATA 4 B3 ${path}/FURIKAE_TENNAI_${sday}_ERR >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#//////////////ALLSIRE_MEISAI--リベート 50///////////////////
+#1.伝票NO 2.発注日 3.店CD 4.ベンダーCD 5.納品数 6.原単価 7.売単価 8.原価金額 9.売価金額
+
+:>${tmp}-ok 
+:>${tmp}-err
+
+cat ${file}     |
+tov             |
+while read day ; do 
+  zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI_HOBAN/${day}.gz |
+  selrow -e '$12==0056||$12==0051||$12==0052||$12==0053||$12==0054||$12==0055||$12==0021||$12==0022||$12==0025'       |
+  selrow -e '$7<'"${sday}"'022000'|
+  selcol -c1,4 -c43 -c46,47       |
+  ssort -k1,4                 |
+  sumup -k1,4 -c5,NF          |
+  ojoin -k1 -i- - <(zcat /SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI/${day}.gz |
+                   selrow -e '$12==0056||$12==0051||$12==0052||$12==0053||$12==0054||$12==0055||$12==0021||$12==0022||$12==0025'       |
+                   selcol -c1,4 -c43 -c46,47       |
+                   ssort -k1,4                     |
+                   sumup -k1,4 -c5,NF              |
+                   selcol -c1,NF -c1)              |
+  selcol -c1,7 -c14 -c8,13  |
+  awk '{print $0,$1==$8?"0":"1",$2==$9?"0":"1",$3==$10?"0":"1",$4==$11?"0":"1",$5==$12?"0":"1",$6==$13?"0":"1",$7==$14?"0":"1"}'
+: ; done                      |
+scalc '$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$15+$16+$17+$18+$19+$20+$21'    |
+hejoin -a -k22 <(echo 0)     1>${tmp}-ok 2>${tmp}-err
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+delcol -c22 ${tmp}-ok >${path}/RIBETO_${sday}_OK
+delcol -c22 ${tmp}-err >${path}/RIBETO_${sday}_ERR
+
+rowno=$(($(rowc ${path}/RIBETO_${sday}_ERR)+2))
+colcno=$(($(colc ${path}/RIBETO_${sday}_ERR)+1))
+
+#書式のコピー
+echo COPYSTYLE 5 3,2 4,2:${rowno},${colcno} >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データをはめる
+echo FILLDATA 5 B3 ${path}/RIBETO_${sday}_ERR >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#//////////////売変 71///////////////////
+
+:>${tmp}-ok 
+:>${tmp}-err
+
+cat ${file}     |
+tov             |
+while read day ; do 
+  zcat /SYUKEI5/LV3/BAIHEN/TANPIN_BAIHEN_MEISAI_HOBAN/${day}.gz |
+  # 1.伝票NO　2.拠点CD　3.売変日　4.当初売単価　5.変更売単価　6.売変高　
+  selrow -e '$7<'"${sday}"'022000'|
+  selcol -c4 -c3 -c2 -c14,16|
+  ssort -k1,3               |
+  sumup -k1,3 -c4,6         |
+  ojoin -k1 -i- - <(zcat /SYUKEI5/LV3/BAIHEN/TANPIN_BAIHEN_MEISAI/${day}.gz|
+                   round -tA -c16.0          |
+                   selcol -c4 -c3 -c2 -c14,16|
+                   ssort -k1,3               |
+                   sumup -k1,3 -c4,6         |
+                   selcol -c1,3 -c4,NF -c1)  |
+  selcol -c1,6 -c12 -c7,11  |
+  awk '{print $0,$1==$7?"0":"1",$2==$8?"0":"1",$3==$9?"0":"1",$4==$10?"0":"1",$5==$11?"0":"1",$6==$12?"0":"1"}'
+: ; done                    |
+scalc '$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$13+$14+$15+$16+$17+$18'    |
+hejoin -a -k19 <(echo 0)     1>${tmp}-ok 2>${tmp}-err
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+delcol -c19 ${tmp}-ok >${path}/BAIHEN_${sday}_OK
+delcol -c19 ${tmp}-err >${path}/BAIHEN_${sday}_ERR
+
+rowno=$(($(rowc ${path}/BAIHEN_${sday}_ERR)+2))
+colcno=$(($(colc ${path}/BAIHEN_${sday}_ERR)+1))
+
+#書式のコピー
+echo COPYSTYLE 6 3,2 4,2:${rowno},${colcno} >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+#データをはめる
+echo FILLDATA 6 B3 ${path}/BAIHEN_${sday}_ERR >> ${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+#**************************************************************
+# EXCELファイル作成
+#**************************************************************
+
+#EXCEL作成
+mkExcel -t/tmp/SIRE/format.xlsx -o/tmp/SIRE/${sday}/sire_${sday}[${begin}~${end}].xls -S${tmp}-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+zip -jgq /tmp/SIRE/${sday}/sire_${sday}.zip /tmp/SIRE/${sday}/sire_${sday}[${begin}~${end}].xls
+[ $? -eq 0 ] || ERROR_EXIT
+
+#**************************************************************
+# 送信
+#**************************************************************
+
+sv_ip="cn.tre-inc.com"
+addr_from="10015120qin_qingwei@cn.tre-inc.com"
+addr_to="10015131zhang_qiang@cn.tre-inc.com"
+addr_cc="2200824wang_tong@cn.tre-inc.com"  
+mailnm="集計SV_仕入検証結果_"${sday}
+add_file=$(echo /tmp/SIRE/${sday}/sire_${sday}.zip |sed 's/\\/\\\\/g' )
+[ $? -eq 0 ] || ERROR_EXIT
+
+cat << FIN  > $tmp-mailinfo
+お疲れ様です。集計SV_仕入検証の自動送信です。
+%1分を送付します。
+ご確認の方お願いします。
+FIN
+
+#メール送信
+cat $tmp-mailinfo                   |
+render -i - <(echo ${sday} )        |
+#メール内容
+smail_attach2  -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc}  -s ${mailnm} -a ${add_file}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

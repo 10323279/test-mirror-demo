@@ -1,0 +1,1 @@
+SELECT storeCode,flag FROM mst_StoreOrder_100price

@@ -1,0 +1,102 @@
+#!/bin/bash -xv
+#
+# CLEAR.DAYSM.SYOHINMASTER >> 過去データのクリア、環境整備
+# Usage : CLEAR.DAYSM.SYOHINMASTER <YYYYMMDD> [<delday>]
+#
+# Writtten by qiuyuyan /Date : 2014/06/03
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -gt 1 ] && exit 1
+# 引き数を指定しない場合、当日日付を元に五日間前のデータ削除
+# 引き数を指定する場合、引き数を元にデータ削除
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+sday=$(date +%Y%m%d)                                         # 処理日付
+logd=${HOME}/LOG                                             # ログディレクトリ
+semd=${HOME}/SEMAPHORE                                       # セマフォディレクトリ
+tbld=/SMASTER1/TBL                                           # 共通テーブルディレクトリ
+shld=${HOME}/SYS                                             # バッチシェルディレクトリ
+
+if [ $# -eq 1 ] ; then
+   delday=$1                                                  # データ削除日付
+else
+   delday=$(sdate ${sday}/-7)                                 # データ削除日付
+fi
+
+if [ ${sday} == ${delday} ] ; then
+   exit 0
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)*.${HOSTNAME}.ERROR.${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#////////////////////////////////////////////////////////////////////////////////////
+# 過去データの削除
+#////////////////////////////////////////////////////////////////////////////////////
+
+# 削除対象ファイルのリスト
+: > $tmp-dellist
+
+# 全件ファイル
+awk '$1!~/^#/&&$1=="TOTAL"{print $2}' ${tbld}/LIST.CLEAR.DAYSM.SYOHINMASTER |
+sed 's/${delday}/'${delday}'/g'                                             >> $tmp-dellist
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 店グループ別ファイル
+for n in {0..9};do                                       
+   awk '$1!~/^#/&&$1=="TENGRP"{print $2}' ${tbld}/LIST.CLEAR.DAYSM.SYOHINMASTER |
+   sed 's/${delday}/'${delday}'/g'                                              |
+   sed 's/${n}/'${n}'/g'                                                        >> $tmp-dellist
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ; done
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 過去データの削除
+LANG=C sort $tmp-dellist                                 |
+uniq                                                     |
+xargs rm
+
+
+#クラウド分過去データのクリア
+shl=CLEAR.DAYSM.SYOHINMASTER
+/home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master3 ${shld}/${shl} ${delday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+#////////////////////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+#rm ${tmp}*
+echo "exit 0"
+exit 0

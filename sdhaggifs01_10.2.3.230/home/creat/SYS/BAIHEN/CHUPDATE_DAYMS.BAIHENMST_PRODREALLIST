@@ -1,0 +1,241 @@
+#!/bin/sh -xv
+#
+# CHUPDATE_DAYMS.BAIHENMST_PRODREALLIST
+#   proc_pricealter_createprodreallist 相当のシェル版。
+#   出力: /BAIHEN/LV3/BAIHENMST_PRODREALLIST/<sday>.gz (店CD 商品CD 作成日時14桁)
+#
+# Usage : CHUPDATE_DAYMS.BAIHENMST_PRODREALLIST <YYYYMMDD>
+# Author: yu.hongwei  Date: 2026-07-13
+
+if [ $# -eq 1 ] ; then sday=$1 ; else sday=$(date +%Y%m%d) ; fi
+HOME=/home/creat
+#走行ログの記録
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#================================ CONFIG ================================
+LV3=/BAIHEN/LV3
+RANGE_DAYS=15
+AGE_DAYS=30
+BILLKINDS="10 11 12"
+pick_gz(){ if [ -f "$1/${sday}.gz" ]; then echo "$1/${sday}.gz"; else ls -1 "$1"/*.gz 2>/dev/null | grep -v '_R\.gz$' | LC_ALL=C sort | tail -1; fi; }
+pick_latest(){ ls -1 "$1"/*.gz 2>/dev/null | grep -v '_R\.gz$' | LC_ALL=C sort | tail -1; }   # 日付別・_R除外・最新1本のみ
+
+OD_GZ=$(pick_gz ${LV3}/BAIHENMST_ORDERDETAIL)         # 発注明細(9列)
+OD_CODE=1 ; OD_ODATE=2 ; OD_ORG=3 ; OD_BILL=7 ; OD_ITEM=8 ; OD_ITGRP=9
+DP_GZ=$(pick_gz ${LV3}/BAIHENMST_ORDERDELIVERYPLAN)   # 発注納品予定(9列)
+DP_ODATE=1 ; DP_ORG=3 ; DP_ITEM=4                      # 部門CDは最終列=$NF
+SHELF_GZ=$(pick_gz ${LV3}/BAIHENMST_SHELF)            # 定番
+SHELF_BR=1 ; SHELF_PR=6
+VNM_GZ=$(pick_gz ${LV3}/BAIHENMST_VNMBRANCHPRODUCTCD) # プロモ(空可)
+VNM_BR=1 ; VNM_PR=2
+STK_GZ=$(pick_gz ${LV3}/BAIHENMST_STOCKREALLISTWORK)  # 在庫
+STK_BR=1 ; STK_PR=2
+SEN_GZ=$(pick_gz ${LV3}/BAIHENMST_FRESHDEPARTMENTS)   # 生鮮部門CD(補零なし)
+SEN_DEPT=1
+BND_GZ=$(pick_gz ${LV3}/BAIHENMST_BUNDLES)            # bundleid=1 productcd=2 (共に商品CD空間)
+BND_BUNDLE=1 ; BND_PROD=2
+PROD_DIR=/SYUKEI6/LV3/MST/PRODUCTS/VALID              # 商品マスタVALID(日付別gz。_R除外・最新1本)
+PROD_GZ=$(pick_latest ${PROD_DIR})
+PROD_PR=1        # c1  = productcd(補零。読取時 nz()で去零)
+PROD_DEPT=12     # c12 = departmentcd(補零。nz()で去零)
+SEC_GZ=$(pick_latest ${PROD_DIR})                     # SecProducts も同一VALIDファイル
+SEC_PR=1         # c1  = productcd
+SEC_DEPT=12      # c12 = departmentcd
+
+OUT_DIR=${LV3}/BAIHENMST_PRODREALLIST
+OUT_GZ=${OUT_DIR}/${sday}.gz
+BASE_GZ=$(ls -1 ${OUT_DIR}/*.gz 2>/dev/null | grep -v "/${sday}\.gz$" | LC_ALL=C sort | tail -1)   # 基線=最新履歴(当日除外)
+#=======================================================================
+
+TMPBASE=${TMPBASE:-/BAIHEN/tmp}
+mkdir -p ${TMPBASE} 2>/dev/null
+tmp=${TMPBASE}/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+export TMPDIR=${TMPBASE}
+logd=${HOME}/LOG ; semd=${HOME}/SEMAPHORE
+start8=$(date -d "${RANGE_DAYS} days ago" +%Y%m%d 2>/dev/null || date -v-${RANGE_DAYS}d +%Y%m%d)
+end8=$(date +%Y%m%d)
+now14=$(date +%Y%m%d%H%M%S)
+age14="$(date -d "${AGE_DAYS} days ago" +%Y%m%d 2>/dev/null || date -v-${AGE_DAYS}d +%Y%m%d)$(echo "${now14}" | cut -c9-14)"
+
+ERROR_EXIT(){ touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}; rm -rf ${tmp}-* &>/dev/null; echo "$1"; exit 1; }
+LOGSTEP(){ echo "${HOSTNAME} $(basename $0) $1" >> ${logd}/UPCNT.${sday}; }
+
+rm -rf ${semd}/$(basename $0)*${sday}
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+
+# step101 : 生鮮部門リスト作成 (去零文本化，防止八进制转换 Bug)
+[ -f "${SEN_GZ}" ] || ERROR_EXIT "生鮮部門gzが無い: ${SEN_GZ}"
+zcat ${SEN_GZ} | awk -v c=${SEN_DEPT} '
+  function nz(v){sub(/^0+/,"",v);return(v==""?"0":v)} 
+  $c!="_"&&$c!=""{print nz($c)}' | LC_ALL=C sort -u > ${tmp}-sen
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step101 生鮮部門作成失敗"
+LOGSTEP "step101 [insert tempdepartments 生鮮部門リスト作成] 件数:$(wc -l<${tmp}-sen)"
+
+# step106 : 発注実績作成
+zcat ${OD_GZ} | tr -d '\r' | awk -v sf=${tmp}-sen \
+      -v cc=${OD_CODE} -v oc=${OD_ORG} -v ic=${OD_ITEM} -v bc=${OD_BILL} -v gc=${OD_ITGRP} \
+      -v bk="${BILLKINDS}" '
+  function nz(v){ sub(/^0+/,"",v); return (v==""?"0":v) }
+  BEGIN{
+    n=split(bk,A," "); for(i=1;i<=n;i++) bok[A[i]]=1;
+    while((getline x<sf)>0) sen[x]=1;
+  }
+  {
+    code=$cc;
+    # --- 頭側 tdReport: (code,org,bill,itgrp) を bill・部門で絞り、通過した (code -> org 集合) を記録 ---
+    b=$bc+0; g=$gc+0;
+    if( bok[b] && !(g in sen) && $oc!="_" && $oc!="" ){
+      o=nz($oc);
+      hk=code SUBSEP o;
+      if( !(hk in seenHead) ){ seenHead[hk]=1; headorg[code]=headorg[code] o SUBSEP; }
+    }
+    # --- 明細側 tdDetail: (code,item) を無過滤(item<>0,空,_ のみ除外)で記録 ---
+    if( $ic!="0" && $ic!="_" && $ic!="" ){
+      it=nz($ic);
+      dk=code SUBSEP it;
+      if( !(dk in seenDet) ){ seenDet[dk]=1; detitem[code]=detitem[code] it SUBSEP; }
+    }
+  }
+  END{
+    # --- code で結合: 通過頭を持つ code についてのみ、その全org × 全item を出力 ---
+    for(code in headorg){
+      if(!(code in detitem)) continue;
+      no=split(headorg[code], O, SUBSEP);   # 末尾は空要素
+      nd=split(detitem[code], D, SUBSEP);
+      for(i=1;i<=no;i++){ if(O[i]=="") continue;
+        for(j=1;j<=nd;j++){ if(D[j]=="") continue;
+          print O[i], D[j];
+        }
+      }
+    }
+  }' | LC_ALL=C sort -u > ${tmp}-order_od
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step106 発注明細抽出失敗"
+
+#   (b) wk_OrderDeliveryPlan: 部門=最終列$NF 且生鮮除外
+if [ -f "${DP_GZ}" ]; then
+  zcat ${DP_GZ} | awk -v sf=${tmp}-sen -v oc=${DP_ORG} -v ic=${DP_ITEM} '
+    function nz(v){ sub(/^0+/,"",v); return (v==""?"0":v) }
+    BEGIN{ while((getline x<sf)>0) sen[x]=1 }
+    { 
+      g=$NF+0; 
+      if( !(g in sen) && $ic!="0" && $ic!="_" && $ic!="" && $oc!="_" && $oc!="" ) {
+        print nz($oc), nz($ic)
+      }
+    }' | LC_ALL=C sort -u > ${tmp}-order_dp
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step106 納品予定抽出失敗"
+else :> ${tmp}-order_dp ; fi
+
+# 合流
+cat ${tmp}-order_od ${tmp}-order_dp | LC_ALL=C sort -u > ${tmp}-order_real
+LOGSTEP "step106 [INSERT pricealter_pre.OrderRealList 発注実績作成] 件数:$(wc -l<${tmp}-order_real)"
+
+# step107 : 定番実績作成 (mst_shelf)
+[ -f "${SHELF_GZ}" ] || ERROR_EXIT "定番gzが無い: ${SHELF_GZ}"
+zcat ${SHELF_GZ} | awk -v b=${SHELF_BR} -v p=${SHELF_PR} 'function nz(v){sub(/^0+/,"",v);return(v==""?"0":v)} $b!="_"&&$b!=""&&$p!="_"&&$p!=""{print nz($b), nz($p)}' \
+  | LC_ALL=C sort -u > ${tmp}-shelf
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step107 定番抽出失敗"
+LOGSTEP "step107 [INSERT pricealter_pre.ShelfRealList 定番実績作成] 件数:$(wc -l<${tmp}-shelf)"
+
+# step108 : プロモーション実績作成 (v_nmbranchproductcd, 空可)
+if [ -f "${VNM_GZ}" ]; then
+  zcat ${VNM_GZ} | awk -v b=${VNM_BR} -v p=${VNM_PR} 'function nz(v){sub(/^0+/,"",v);return(v==""?"0":v)} $b!="_"&&$b!=""&&$p!="_"&&$p!=""{print nz($b), nz($p)}' \
+    | LC_ALL=C sort -u > ${tmp}-promo
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step108 プロモ抽出失敗"
+else :> ${tmp}-promo ; fi
+LOGSTEP "step108 [INSERT pricealter_pre.PromotionList プロモーション実績作成] 件数:$(wc -l<${tmp}-promo)"
+
+# step109 : 在庫実績作成 (stockreallist_work)
+[ -f "${STK_GZ}" ] || ERROR_EXIT "在庫gzが無い: ${STK_GZ}"
+zcat ${STK_GZ} | awk -v b=${STK_BR} -v p=${STK_PR} 'function nz(v){sub(/^0+/,"",v);return(v==""?"0":v)} $b!="_"&&$b!=""&&$p!="_"&&$p!=""{print nz($b), nz($p)}' \
+  | LC_ALL=C sort -u > ${tmp}-stock
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step109 在庫抽出失敗"
+LOGSTEP "step109 [INSERT pricealter_pre.StockRealList 在庫実績作成] 件数:$(wc -l<${tmp}-stock)"
+
+# step110 : 店舗実績一時作成 (発注∪定番∪プロモ∪在庫)
+#   全ソースは step106~109 で nz() 去零済 → temp1/temp2 は「去零空間」(前導0なし)。
+cat ${tmp}-order_real ${tmp}-shelf ${tmp}-promo ${tmp}-stock | LC_ALL=C sort -u > ${tmp}-temp1
+LOGSTEP "step110 [INSERT tempreallist 店舗実績一時作成] 件数:$(wc -l<${tmp}-temp1)"
+
+# step110 : バンドル追加作成 (双方向・既存に無い分)
+if [ -f "${BND_GZ}" ]; then
+  zcat ${BND_GZ} | awk -v bi=${BND_BUNDLE} -v pr=${BND_PROD} '
+    function nz(v){ sub(/^0+/,"",v); return (v==""?"0":v) }
+    $bi!="_"&&$bi!=""&&$pr!="_"&&$pr!=""{ print nz($bi), nz($pr); print nz($pr), nz($bi) }' | LC_ALL=C sort -u > ${tmp}-bndpart
+  awk -v pf=${tmp}-bndpart '
+    BEGIN{ while((getline l<pf)>0){ split(l,a," "); part[a[1]]=part[a[1]] " " a[2] } }
+    { br=$1; pr=$2; if(pr in part){ m=split(part[pr],xs," "); for(i=1;i<=m;i++) if(xs[i]!="") print br, xs[i] } }' \
+    ${tmp}-temp1 | LC_ALL=C sort -u > ${tmp}-bndcand
+  LC_ALL=C comm -23 ${tmp}-bndcand ${tmp}-temp1 > ${tmp}-bndnew
+  cat ${tmp}-temp1 ${tmp}-bndnew | LC_ALL=C sort -u > ${tmp}-temp2
+else cp ${tmp}-temp1 ${tmp}-temp2 ; :> ${tmp}-bndnew ; fi
+LOGSTEP "step110 [INSERT tempreallist バンドル追加作成] 件数:$(wc -l<${tmp}-bndnew)"
+
+# step111 : 生鮮削除 (products[c${SEC_DEPT}=部門]∈生鮮 の productcd を temp2 から除外)
+if [ -f "${SEC_GZ}" ]; then
+  zcat ${SEC_GZ} | awk -v pc=${SEC_PR} -v dc=${SEC_DEPT} -v sf=${tmp}-sen '
+    function nz(v){ sub(/^0+/,"",v); return (v==""?"0":v) }
+    BEGIN{ while((getline x<sf)>0) sen[x]=1 }
+    { 
+      d=nz($dc); 
+      if(d in sen && $pc!="_" && $pc!="") {
+        print nz($pc) 
+      }
+    }' | LC_ALL=C sort -u > ${tmp}-secbad
+  awk -v sf=${tmp}-secbad 'BEGIN{while((getline x<sf)>0)bad[x]=1} { if(!($2 in bad)) print }' \
+    ${tmp}-temp2 > ${tmp}-temp3
+else cp ${tmp}-temp2 ${tmp}-temp3 ; :> ${tmp}-secbad ; fi
+LOGSTEP "step111 [DELETE tempreallist 生鮮削除] 件数:$(( $(wc -l<${tmp}-temp2) - $(wc -l<${tmp}-temp3) ))"
+
+# step112 : products存在しない削除
+[ -f "${PROD_GZ}" ] || ERROR_EXIT "productsgzが無い: ${PROD_GZ}"
+zcat ${PROD_GZ} | awk -v pc=${PROD_PR} \
+  'function nz(v){sub(/^0+/,"",v);return(v==""?"0":v)} $pc!="_"&&$pc!=""{print nz($pc)}' \
+  | LC_ALL=C sort -u > ${tmp}-prodset
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step112 products集合作成失敗"
+[ -s "${tmp}-prodset" ] || ERROR_EXIT "step112 products集合が空: ${PROD_GZ}"
+awk -v sf=${tmp}-prodset 'BEGIN{while((getline x<sf)>0)ok[x]=1} { if($2 in ok) print }' \
+  ${tmp}-temp3 | LC_ALL=C sort -u > ${tmp}-tempfinal
+LOGSTEP "step112 [DELETE masterdb.products存在しない削除] 件数:$(( $(wc -l<${tmp}-temp3) - $(wc -l<${tmp}-tempfinal) ))"
+
+# step113 : 結果作成
+if [ -n "${BASE_GZ}" ] && [ -f "${BASE_GZ}" ]; then zcat ${BASE_GZ} > ${tmp}-existing; else :> ${tmp}-existing; fi
+awk '{print $1, $2}' ${tmp}-existing | LC_ALL=C sort -u > ${tmp}-existkey
+LC_ALL=C sort -u ${tmp}-tempfinal > ${tmp}-tfkey
+LC_ALL=C comm -23 ${tmp}-tfkey ${tmp}-existkey | awk -v now=${now14} '$2!="_"&&$2!=""{print $1, $2, now}' > ${tmp}-new
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step113 新規抽出失敗"
+LOGSTEP "step113 [INSERT pricealter_pre.ProdRealList 結果作成] 件数:$(wc -l<${tmp}-new)"
+
+# step114 : 老化候補確定 (基線にあり・今回対象外・作成日時が now-30day 未満)
+awk -v tf=${tmp}-tfkey -v age=${age14} '
+  BEGIN{ while((getline l<tf)>0){ split(l,a," "); T[a[1] SUBSEP a[2]]=1 } }
+  { k=$1 SUBSEP $2; if( !(k in T) && length($3)==14 && ($3"") < (age"") ) print }' ${tmp}-existing > ${tmp}-left
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step114 老化候補確定失敗"
+LOGSTEP "step114 [INSERT tempreallist_left 30日内実績確定] 件数:$(wc -l<${tmp}-left)"
+
+# step115 : 老化削除 → 保持 = 基線 - 老化候補
+awk -v lf=${tmp}-left 'BEGIN{ while((getline l<lf)>0) del[l]=1 } { if(!($0 in del)) print }' \
+  ${tmp}-existing > ${tmp}-kept
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "step115 老化削除失敗"
+LOGSTEP "step115 [DELETE pricealter_pre.ProdRealList 30日内実績削除] 件数:$(wc -l<${tmp}-left)"
+
+# 完成 = 保持 ∪ 新規 → gz(検証・就地更新)
+cat ${tmp}-kept ${tmp}-new | LC_ALL=C sort -u | gzip > ${tmp}-out.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "完成gz生成失敗"
+gzip -t ${tmp}-out.gz 2>/dev/null || ERROR_EXIT "生成gzが壊れている"
+out_cnt=$(zcat ${tmp}-out.gz | wc -l)
+mkdir -p $(dirname ${OUT_GZ})
+mv -f ${tmp}-out.gz ${OUT_GZ}
+[ $? -eq 0 ] || ERROR_EXIT "prodreallist.gz 書き換え失敗"
+LOGSTEP "完成 保持=$(wc -l<${tmp}-kept) 新規=$(wc -l<${tmp}-new) 完成=${out_cnt} -> ${OUT_GZ}"
+
+#過去履歴削除
+find ${OUT_DIR} -name '*.gz' ! -name "${sday}.gz" -mtime +3 -delete 2>/dev/null
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf ${tmp}-*
+exit 0

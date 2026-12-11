@@ -1,0 +1,13 @@
+#1:ファイル種類ID
+#2:ファイル種類
+#3:メール送信フラグ(0:送信しない、1:送信する)
+#4:宛先(_:空白、カンマで区切り、送信フラグ１時は設定必要)
+#5:Cc(_:空白、カンマで区切り)
+TMACI 買掛 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+TMASI 売上 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+TMDLI 仕入 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+TMICI 棚卸 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+TMMSI マスタ 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+TMODI 発注 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+TMSTI 在庫 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _
+XXXXX その他 1 10047502liu_xianfei@cn.tre-inc.com,liu_xianfei@c.tre-inc.com _

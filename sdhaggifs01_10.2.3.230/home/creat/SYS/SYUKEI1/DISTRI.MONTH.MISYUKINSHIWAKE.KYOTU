@@ -1,0 +1,77 @@
+#!/bin/bash -xv
+#
+# DISTRI.MONTH.MISYUKINSHIWAKE.KYOTU >>> マスタの同期/配信
+# Usage : DISTRI.MONTH.MISYUKINSHIWAKE.KYOTU <YYYYMMDD> <HHMM>
+#
+# Written by Yin.Xuemei(TRE) / Date : 07 May. 2018
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 2 ] ; then
+    bunrui_name=$1
+    smon=$2
+elif [ $# -eq 1 ] ; then
+    bunrui_name=$1
+    sday=$(date +%Y%m%d)            # 当日
+    tmon=$(sdate -m $sday)          # 当日の月
+    smon=$(sdate ${tmon}m/-1)       # 先月
+else
+    exit -1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+bunrui_name=$1                  # 物流フィー/販売奨励金
+#sday=$(date +%Y%m%d)            # 当日
+#tmon=$(sdate -m $sday)         # 当日の月
+#smon=$(sdate ${tmon}m/-1)      # 先月
+logd=/home/creat/LOG            # ログディレクトリ
+semd=/home/creat/SEMAPHORE      # セマフォディレクトリ
+rcvd=/RCV/DATA/ACC
+rsemd=/RCV/SEMAPHORE
+cloudshld=${HOME}/SYS                                #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0)_${smon}.${HOSTNAME}.ERROR.${sday}
+    exit -1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)_${smon}.${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0)_${smon}.${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0)_${smon}.${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${smon}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${smon}.${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#Cloud Shell実行
+shl=DISTRI.MONTH.MISYUKINSHIWAKE.KYOTU
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${bunrui_name}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${smon}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${smon}.${HOSTNAME}.END.${sday}
+
+# 終了
+#rm -rf $tmp-*
+exit 0

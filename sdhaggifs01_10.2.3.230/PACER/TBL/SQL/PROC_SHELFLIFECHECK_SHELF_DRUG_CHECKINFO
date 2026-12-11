@@ -1,0 +1,7 @@
+SELECT branchcd, shelfno, shelfname, zonecd, productcd, checkplanweek, 
+       to_char(bestbefore, 'yyyymmddHH24MISS') as bestbefore,
+        to_char(checkdate, 'yyyymmddHH24MISS') as checkdatee,
+         checkweek, operator, to_char(nextbestbefore, 'yyyymmddHH24MISS') as nextbestbefore,
+          checkflag, author, to_char(registered, 'yyyymmddHH24MISS') as registered,
+           maintainer, to_char(modified, 'yyyymmddHH24MISS') as modified
+  FROM shelflifecheck.shelf_drug_checkinfo;

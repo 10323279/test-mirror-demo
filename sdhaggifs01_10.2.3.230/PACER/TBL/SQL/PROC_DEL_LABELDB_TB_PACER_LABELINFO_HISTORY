@@ -1,0 +1,2 @@
+/*NO LOAD BALANCE*/ delete FROM labeldb.tb_pacer_labelinfo_history
+ WHERE printdate<=to_date(to_char(('${YYYYMMDD}'::timestamp +'-30 days'),'yyyy-mm-dd'),'yyyy-mm-dd');

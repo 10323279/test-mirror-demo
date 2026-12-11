@@ -1,0 +1,10 @@
+SELECT
+  P.ProductCD
+FROM
+  ProductsDB.dbo.Products P WITH(NOLOCK)  
+INNER JOIN
+  MasterDB.dbo.Departments D WITH(NOLOCK) 
+ON
+  P.DepartmentCD = D.DepartmentCD
+WHERE
+  D.LineCD IN (22,23,24,25,26,31,47)

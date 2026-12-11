@@ -1,0 +1,195 @@
+#!/bin/bash -xv
+#
+# DISTRI.DAYJHX.TRAN_DM >>> DMへデータ送信
+# Usage : DISTRI.DAYJHX.TRAN_DM  <filelist> <exectime> <file> <series> <YYYYMMDD>
+# filelist:転送管理リストファイル名 (LIST.DISTRI.DAYJHX.TRAN_DM)
+# exectime:時間点 (0010)
+# file:転送単個ファイル名 (CAOCONFIG)
+# series:シリーズ名 (DM)
+#
+# Written by XieXiaoDan / Date : 20180810
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1_$2_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1_$2_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 5 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series=$4
+    sday=$5
+elif [ $# -eq 4 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series=$4
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 3 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series="_"
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 2 ] ; then 
+    tblst=$1
+    exectime=$2
+    file="_"
+    series="_"
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${tblst}_${exectime}_${series}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#正サーバー・送信
+if [ $(svctl   -job ${jobgroup} -host ${SMART_HOSTNAME} -print msflg) == "M" ] ; then
+
+if [ ${series} == "PACERTANP" -o ${file} == "PDA_CAODATA" -o ${file} == "PDA_PILEDATA" ] ; then
+${sysd}/PACERTANP_FILED.TRAN_DM ${sday}
+fi
+
+${sysd}/FUN.DATKOSIN_LV3SND ${tblst} ${exectime} ${file} ${series} ${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+${sysd}/FUN.DATKOSIN_LV3SNDTGZ ${tblst} ${exectime} ${file} ${series} ${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+:>${tmp}-FUKYU_DATA
+shl=DISTRI_LOGIC.DAYJHX.TRAN_DM
+
+awk '$1!~/^#/{print $0}' ${tbld}/${tblst}                            |
+#1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.配信データ先 8.時間点 9.待ちファイル 10.SEMファイル
+#11.店舗区分 12.外部(orSND)ファイル最新日期 13.待ち時間点 14.tgzファイル区分 15.転送日数 16.外部(orSND)ファイル最新日期
+if [ ${series} != "_" -a ${file} != "_" ] ; then
+    awk '$1=="'${series}'"&&$2=="'${file}'"&&$8=="'${exectime}'"'   
+elif [ ${series} != "_" -a ${file} == "_" ] ; then 
+    awk '$1=="'${series}'"&&$8=="'${exectime}'"'   
+elif [ ${series} == "_" -a ${file} != "_" ] ; then
+    awk '$2=="'${file}'"&&$8=="'${exectime}'"'   
+else
+    awk '$8=="'${exectime}'"'   
+fi                                                                   |
+selcol -c2 -c4,7 -c9,11 -c16                                         >${tmp}-tbl
+#1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.配信先JOBGROUP 5.配信データ先 6.待ちファイル 7.SEMファイル 8.店舗区分 9.外部(orSND)ファイル最新日期
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#ファイル送信リスト作成
+kuniq -k4 ${tmp}-tbl                                                 |
+#1:配信先JOBGROUP
+while read job ; do
+
+    svctl   -ctrl C -job ${job} -print host                          |
+    awk '{print "'${job}'",$1}'                                      |
+    LANG=C sort -k1,1                                                |
+    crossjoin -k4 - <(LANG=C sort -k4 ${tmp}-tbl)
+:; done                                                              |
+#1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.配信先JOBGROUP 5.配信先サーバー 6.配信データ先 7.待ちファイル 8.SEMファイル 9.店舗区分 10.外部(orSND)ファイル最新日期
+selcol -c1 -c3,6 -c8,10                                              > ${tmp}-tbl_list
+#1.ファイル 2.ディレクトリ(SND) 3.配信先JOBGROUP 4.配信先サーバー 5.配信データ先 6.SEMファイル 7.店舗区分 8.外部(orSND)ファイル最新日期
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #初回送信
+  kuniq -k3 ${tmp}-tbl_list                                           |
+  #1.配信先JOBGROUP
+  awk '{print $1,"'${tmp}'-tbl_list","'${sday}'","'${tmp}'-FUKYU_DATA"}'             |
+  sparallel -n3 ${sysd}/${shl}:%1%2%3%4                         > $tmp-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$5=="ERROR"' $tmp-ret_info|rowc) -ne 0 ] && ERROR_EXIT
+
+  #一次送信失敗すれば、下記の処理で送信
+  while [ -s ${tmp}-FUKYU_DATA ] ; do
+
+    sleep 10s
+    # 日付が変わったら処理を終了する。
+    [ $(date +%Y%m%d) -ne "${sday}" ] && break    
+    
+    # 緊急終了フラグが存在する場合は停止する
+    if [ -e ${semd}/$(basename $0)_${jobgroup}.${SMART_HOSTNAME}.STOP.${sday} ] ; then
+      touch ${semd}/$(basename $0)_${jobgroup}.${SMART_HOSTNAME}.STOP_DONE.${sday}_$(date +%H%M%S)
+      break
+    fi
+
+    #データの再転送 begin
+    if [ -s ${tmp}-FUKYU_DATA ];then
+      #復旧データ取得
+      :>${tmp}-data
+      cat ${tmp}-FUKYU_DATA |kuniq -k1,8 > ${tmp}-data
+      #1.ファイル 2.ディレクトリ(SND) 3.配信先JOBGROUP 4.配信先サーバー 5.配信データ先 6.SEMファイル 7.店舗区分 8.外部(orSND)ファイル最新日期 
+      [ $? -eq 0 ] || ERROR_EXIT
+      
+      #復旧用データ削除
+      :> ${tmp}-FUKYU_DATA
+      :>$tmp-ret_info
+
+	kuniq -k3  ${tmp}-data      |
+	#1.配信先JOBGROUP 
+	awk '{print $1,"'${tmp}'-data","'${sday}'","'${tmp}'-FUKYU_DATA"}'             |
+	sparallel -n3 ${sysd}/${shl}:%1%2%3%4                         > $tmp-ret_info
+	[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+	[ $(awk '$5=="ERROR"' $tmp-ret_info|rowc) -ne 0 ] && ERROR_EXIT
+	
+    fi
+    #データの再転送 end
+  :; done
+
+#転送成功した後、sndファイルstock保存
+#1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.配信先JOBGROUP 5.配信データ先 6.待ちファイル 7.SEMファイル 8.店舗区分 9.外部(orSND)ファイル最新日期
+kuniq -k1@3 ${tmp}-tbl |
+#1.データ名 2.ディレクトリ
+selcol -c2 -c1,2       |
+sed 's#/SCP/#/STOCK/#1'|
+#1.ディレクトリ(STOCK) 2.データ名 3.ディレクトリ(SCP)
+while read stockdir sndfile dir ;do
+  [ -e ${stockdir}/${sday} ] || mkdir -p ${stockdir}/${sday}
+  cp ${dir}/${sndfile}* ${stockdir}/${sday}/
+  rm  ${dir}/${sndfile}*
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${tblst}_${exectime}_${series}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

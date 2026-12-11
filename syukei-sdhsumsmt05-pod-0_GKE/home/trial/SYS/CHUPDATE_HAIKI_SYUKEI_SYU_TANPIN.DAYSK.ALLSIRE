@@ -1,0 +1,69 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_HAIKI_SYUKEI_SYU_TANPIN.DAYSK.ALLSIRE >> 週別単品廃棄
+# Usage : CHUPDATE_HAIKI_SYUKEI_SYU_TANPIN.DAYSK.ALLSIRE <YYYYWW>
+#
+# Written by DaiChunqing /Date : 13 Sept. 2011
+# Alter by Qin.Qingwei /Date: 02 Nov. 2015
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+sday=$1
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL                             # 共通テーブルディレクトリ
+lv3d=/SYUKEI5/LV3                            # Level3ディレクトリ
+upday=$(date +%Y%m%d)
+shld=${HOME}/SYS
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+shelld=LOGIC.CHUPDATE_HAIKI_SYUKEI_SYU_TANPIN.DAYSK.ALLSIRE
+
+#フォルダ確認&作成
+[ ! -d ${lv3d}/HAIKI/SYUBETU_TANPIN_HAIKI ] && mkdir -p ${lv3d}/HAIKI/SYUBETU_TANPIN_HAIKI
+
+if [ -e ${lv3d}/HAIKI/TANPIN_HAIKI_WEEKLIST/${sday}.gz ] ; then
+  #週・週の開始日・週の終了日の定義
+  zcat ${lv3d}/HAIKI/TANPIN_HAIKI_WEEKLIST/${sday}.gz            |
+  awk '{print "'${sday}'",$1}'                                   |
+  sparallel -n5 ${shld}/${shelld}:%1%2                       >$tmp-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$3=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

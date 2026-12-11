@@ -1,0 +1,2 @@
+select CompanyCode,BranchCode,BranchName,convert(varchar(10),EntryDate,112) as EntryDate,convert(varchar(10),UpdateDate,112) as UpdateDate,MachineFlg,otherProFlg,PosType,GroupFlg 
+from MoneyManage.dbo.T_M_BranchSecond

@@ -1,0 +1,372 @@
+#!/bin/bash -xv
+#
+#//FUN.ZONE_JAN_ADDINFO >>> 登録データの使用
+#//DB設定データの使用
+#//Usage : FUN.ZONE_JAN_ADDINFO <tencd> <tmpjanfile> <n> <tmpsetupfile> <o> <p> <YYYYMMDD>
+#//<tencd>:処理の店舗CD->設定データの初期選択(対象店舗の設定データ)
+#//<tmpjanfile>:JANリストのデータ,-:pipeから、データ;pass:ファイルのパス
+#//<n>:<tmpjanfile>のJANの列
+#//<tmpsetupfile>:設定データ
+#//    必ず、1~13列が固定
+#//(1:グループ,2:グループ明細,3:支社,4:支店,5:エリア,6:店舗,
+#//7:ゾーン,8:部門,9:カテゴリ,10:サブカテゴリ,11:セグメント,12:サブセグメント,13:JAN)の順で、
+#//    設定データ中存在します
+#//<o>:<tmpsetupfile>の店舗軸優先順位の列(6桁:1.ランク軸>2.グループ>3.個店>[フォーマット]>4.エリア>5.支店>6.支社)
+#//<p>:<tmpsetupfile>の商品軸優先順位の列(7桁:1.JAN>2.サブセグメント>3.セグメント>4.サブカテゴリ>5.カテゴリ>6.部門>7.ゾーン)
+###################//<a>:設定データなしのJANリストデータ、保留するかどうか(1:保留、設定値が_;0:不保留)
+#//<YYYYMMDD>:データ処理日付
+#
+#/作成課題：390010_自動発注新基盤構築_集計SV分
+#/作成時間：20181011
+#/作成者　：10004415邵建成
+#/作成内容：JANリストへ、設定データを追加する
+#/-----------------------------------------------------
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190326
+#/作成者　：10004415邵建成
+#/作成内容：全店全商品の設定データの有効化の対応
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 7 ] && exit 1
+tencd=$1                                        # 店舗CD
+tmpjanfile_tmp=$2                               # 設定データ追加前データ
+if [ ${tmpjanfile_tmp} == "-" ];then
+   tmpjanfile=/dev/stdin
+else
+   tmpjanfile=${tmpjanfile_tmp}
+fi
+jancol=$3                                       # JANの列
+tmpsetupfile=$4                                 # 設定データ
+tcol=$5                                         # 店舗軸優先順位の列
+pcol=$(($6-6))                                  # 商品軸優先順位の列
+#yesno=$7                                        # 設定データなしのJANリストデータ、保留するか
+sday=$7                                         # データ処理日付
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+#   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   rm -rf ${tmp}-* &>/dev/null
+   exit 1
+}
+
+#オッケー時のセマフォ処理定義
+OK_TOUCH(){
+   echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+   rm -rf ${tmp}-* &>/dev/null
+   exit 0
+}
+
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+cat ${tmpjanfile} >${tmp}-janlist-tmp
+cat ${tmpsetupfile} >${tmp}-setupinfo-tmp
+
+#テスト用データ
+AAAAAAAAAAAAAAAA(){
+#ディレクトリの整備
+:>${tmp}-janlist-tmp
+#....n.JAN....
+echo "01 0006 00000002507458000000 00001" >>${tmp}-janlist-tmp
+echo "02 0006 00000002597321000000 00002" >>${tmp}-janlist-tmp
+echo "03 0006 00000002597321000001 00003" >>${tmp}-janlist-tmp
+echo "04 0006 00000002597321000002 00004" >>${tmp}-janlist-tmp
+
+:>${tmp}-setupinfo-tmp
+#1:グループ 2:グループ明細 3:支社 4:支店 5:エリア 6:店舗
+#7:ゾーン 8:部門 9:カテゴリ 10:サブカテゴリ 11:セグメント 12:サブセグメント 13:JAN 14.nifo...
+echo "0000 0000 0001 0000 0000 0000 0083 0000 0000 0000 0000 0000 00000000000000000000 001 100001 0000001 A" >>${tmp}-setupinfo-tmp
+echo "0000 0000 0001 0052 0000 0000 0083 0002 0000 0000 0000 0000 00000000000000000000 002 100011 0000011 B" >>${tmp}-setupinfo-tmp
+echo "0000 0000 0001 0052 0001 0000 0083 0002 0004 0000 0000 0000 00000000000000000000 003 100111 0000111 C" >>${tmp}-setupinfo-tmp
+echo "0000 0000 0001 0052 0001 0006 0083 0002 0004 0001 0000 0000 00000000000000000000 004 101111 0001111 D" >>${tmp}-setupinfo-tmp
+echo "0002 0001 0001 0052 0001 0006 0083 0002 0004 0001 0003 0000 00000000000000000000 005 111111 0011111 E" >>${tmp}-setupinfo-tmp
+echo "0002 0001 0000 0000 0000 0000 0083 0002 0004 0001 0003 0006 00000000000000000000 006 110000 0111111 F" >>${tmp}-setupinfo-tmp
+echo "0000 0000 0001 0052 0001 0006 0083 0002 0004 0001 0003 0006 00000002507458000000 007 101111 1111111 G" >>${tmp}-setupinfo-tmp
+echo "0000 0000 0001 0052 0001 0006 0083 0002 0004 0001 0003 0005 00000000000000000000 008 101111 0111111 H" >>${tmp}-setupinfo-tmp
+echo "0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 00000000000000000000 009 000000 0000000 I" >>${tmp}-setupinfo-tmp
+} #AAAAAAAAAAAAAAAA
+#AAAAAAAAAAAAAAAA
+#cat ${tmp}-janlist-tmp
+#echo "-------------------------------------------"
+
+#データが空場合、処理終了
+[ ! -s ${tmp}-janlist-tmp ] && OK_TOUCH
+[ ! -s ${tmp}-setupinfo-tmp ] && OK_TOUCH
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz    店舗軸情報
+${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH/${sday}.gz グループ_グループ明細_店
+${tbld}/JAN_BUMON_MINIBUMON_HINSYU_HINMOKU_SUBSEG
+${tbld}/JIHA.BUMON_ZONE
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//店舗の階層データの取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+selrow -e '$9=="'${tencd}'"'                                    |
+kuniq -k9@5@3@1                                                 |
+#1.店舗CD 2.エリアCD 3.支店CD 4.支社CD
+tov                                                             |
+hcat <(echo 1 1 6 2 01 5 3 001 4 4 0001 3|tov -n3) -            >${tmp}-ten-sisya
+#1.店舗階層優先順位の長さ 2.店舗階層優先順位の値 3.設定データ中の店舗階層の列 4.店舗階層の値
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//店舗のグループ_グループ明細 データの取得
+zcat ${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH/${sday}.gz     |
+#1.グループ 2.グループ明細 3.店
+selrow -e '$3=="'${tencd}'"'                                    |
+kuniq -k1,2                                                     >${tmp}-group
+#1.グループ 2.グループ明細
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:>${tmp}-setupinfo-ten
+#//設定データ取得(グループ設定)
+cat ${tmp}-setupinfo-tmp                                        |
+#1:グループ 2:グループ明細 3:支社 4:支店 5:エリア 6:店舗
+#7:ゾーン 8:部門 9:カテゴリ 10:サブカテゴリ 11:セグメント 12:サブセグメント 13:JAN 14.nifo...
+#o.店舗階層優先順位 p.部門階層優先順位....
+awk 'substr($'$((${tcol}+0))',2,1)==1'                          |
+ssort -k1,2                                                     |
+hejoin -k1,2 ${tmp}-group                                       |
+#1:グループ 2:グループ明細 3:支社 4:支店 5:エリア 6:店舗
+#7:ゾーン 8:部門 9:カテゴリ 10:サブカテゴリ 11:セグメント 12:サブセグメント 13:JAN 14.nifo...
+#o.店舗階層優先順位 p.部門階層優先順位....
+delcol -c1,6                                                    >>${tmp}-setupinfo-ten
+#1:ゾーン 2:部門 3:カテゴリ 4:サブカテゴリ 5:セグメント 6:サブセグメント 7:JAN 8.nifo...
+#o-6.店舗階層優先順位 p-6.部門階層優先順位....
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//設定データ取得(グループ以外設定)
+cat ${tmp}-ten-sisya                                            |
+#1.店舗階層優先順位の長さ 2.店舗階層優先順位の値 3.設定データ中の店舗階層の列 4.店舗階層の値
+while read flglength flgvalue tencols tenvalue;do
+cat ${tmp}-setupinfo-tmp                                        |
+#1:グループ 2:グループ明細 3:支社 4:支店 5:エリア 6:店舗
+#7:ゾーン 8:部門 9:カテゴリ 10:サブカテゴリ 11:セグメント 12:サブセグメント 13:JAN 14.nifo...
+#o.店舗階層優先順位 p.部門階層優先順位....
+awk 'substr($'$((${tcol}+0))',2,1)!=1&&substr($'$((${tcol}+0))',3,"'${flglength}'")=="'${flgvalue}'"&&$'${tencols}'=="'${tenvalue}'"'|
+delcol -c1,6                                                    >>${tmp}-setupinfo-ten
+#1:ゾーン 2:部門 3:カテゴリ 4:サブカテゴリ 5:セグメント 6:サブセグメント 7:JAN 8.nifo...
+#o-6.店舗階層優先順位 p-6.部門階層優先順位....
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//設定データ取得(店舗軸が設定なし)
+cat ${tmp}-setupinfo-tmp                                        |
+#1:グループ 2:グループ明細 3:支社 4:支店 5:エリア 6:店舗
+#7:ゾーン 8:部門 9:カテゴリ 10:サブカテゴリ 11:セグメント 12:サブセグメント 13:JAN 14.nifo...
+#o.店舗階層優先順位 p.部門階層優先順位....
+awk 'substr($'$((${tcol}+0))',2,5)=="00000"'                    |
+delcol -c1,6                                                    >>${tmp}-setupinfo-ten
+#1:ゾーン 2:部門 3:カテゴリ 4:サブカテゴリ 5:セグメント 6:サブセグメント 7:JAN 8.nifo...
+#o-6.店舗階層優先順位 p-6.部門階層優先順位....
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//JANの階層情報の追加
+cat ${tmp}-janlist-tmp                                          |
+#....n.JAN....
+ssort -k${jancol}                                               |
+ijoin -k${jancol} ${tbld}/JAN_BUMON_MINIBUMON_HINSYU_HINMOKU_SUBSEG |
+#....n.JAN n+1.部門CD n+2.ミニ部門CD n+3.品種CD n+4.品目CD n+5.サブセグメント....
+hijoin -k$((${jancol}+1)) ${tbld}/JIHA.BUMON_ZONE               |
+#....n.JAN n+1.部門CD n+2.ゾーン n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+selcol -c1,${jancol} -c$((${jancol}+2)) -c$((${jancol}+1)) -c$((${jancol}+3)),9999 >${tmp}-janlist
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//列数取得
+janlistcols=$(cat ${tmp}-janlist|colc|head -n1)
+##//設定データのJANの後情報、列数取得
+#infocols=$(($(cat ${tmp}-setupinfo-ten|colc|head -n1)-7))
+
+#---10004415shaojiancheng--20190326--全店全商品の設定データの有効化の対応--start
+#//商品軸設定情報がなし(全商品適用設定)
+cat ${tmp}-setupinfo-ten                                        |
+#1.ゾーン 2.部門 3.カテゴリ 4.サブカテゴリ 5.セグメント 6.サブセグメント 7.JAN 8....p.部門階層優先順位....
+awk '$'$((${pcol}+0))'=="0000000"'                              |
+selcol -c8,9999                                                 |
+#1.....p-6.部門階層優先順位....
+ssort -k1                                                       >${tmp}-setupinfo-alljan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#---10004415shaojiancheng--20190326--全店全商品の設定データの有効化の対応--end
+
+#//設定データ取得(JANまで設定)
+cat ${tmp}-setupinfo-ten                                        |
+#1.ゾーン 2.部門 3.カテゴリ 4.サブカテゴリ 5.セグメント 6.サブセグメント 7.JAN 8....p.部門階層優先順位....
+awk 'substr($'$((${pcol}+0))',1,1)==1'                          |
+selcol -c7 -c8,9999                                             |
+#1.JAN 2.....p-6.部門階層優先順位....
+ssort -k1                                                       >${tmp}-setupinfo-jan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//設定データ取得(ゾーンまで設定)
+cat ${tmp}-setupinfo-ten                                        |
+#1.ゾーン 2.部門 3.カテゴリ 4.サブカテゴリ 5.セグメント 6.サブセグメント 7.JAN 8....p.部門階層優先順位....
+awk '$'$((${pcol}+0))'=="0000001"'                              |
+selcol -c1 -c8,9999                                             |
+#1.ゾーン 2.....p-6.部門階層優先順位....
+ssort -k1                                                       >${tmp}-setupinfo-zone
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//設定データ取得(JANまで,ゾーンまで 以外設定,部門階層設定)
+cat ${tmp}-setupinfo-ten                                        |
+#1.ゾーン 2.部門 3.カテゴリ 4.サブカテゴリ 5.セグメント 6.サブセグメント 7.JAN 8....p.部門階層優先順位....
+awk 'substr($'$((${pcol}+0))',1,1)!=1&&$'$((${pcol}+0))'!="0000001"'|
+delcol -c1 -c7                                                  |
+#1.部門 2.カテゴリ 3.サブカテゴリ 4.セグメント 5.サブセグメント 6 7.....p-2.部門階層優先順位....
+ssort -k1,5                                                     >${tmp}-setupinfo-dept
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//設定情報追加
+:>${tmp}-allinfo
+#---10004415shaojiancheng--20190326--全店全商品の設定データの有効化の対応--start
+#//全商品適用設定、情報追加
+cat ${tmp}-janlist                                              |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+crossjoin - ${tmp}-setupinfo-alljan                             >>${tmp}-allinfo
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+${infocols}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#---10004415shaojiancheng--20190326--全店全商品の設定データの有効化の対応--end
+
+#//:JANまで設定の選択、情報追加
+cat ${tmp}-janlist						|
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+ssort -k${jancol}                                               |
+selcol -c1,9999 -c${jancol}                                     |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+1.JAN
+crossjoin -k$((${janlistcols}+1)) ${tmp}-setupinfo-jan          |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+1.JAN
+#....${janlistcols}+1+${infocols}
+delcol -c$((${janlistcols}+1))                                  >>${tmp}-allinfo
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+#....${janlistcols}+${infocols}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:ゾーンまで設定の選択、情報追加
+cat ${tmp}-janlist                                              |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+ssort -k$((${jancol}+1))                                        |
+selcol -c1,9999 -c$((${jancol}+1))                              |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+1.ゾーン
+crossjoin -k$((${janlistcols}+1)) ${tmp}-setupinfo-zone         |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+1.ゾーン
+#....${janlistcols}+1+${infocols}
+delcol -c$((${janlistcols}+1))                                  >>${tmp}-allinfo
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+#....${janlistcols}+${infocols}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:部門階層設定の選択、情報追加
+echo "1 00001 2 00011 3 00111 4 01111 5 11111"|tov -n2          |
+while read keycols pflg;do
+   #//:各部門階層のデータの分け
+   cat ${tmp}-setupinfo-dept                                    |
+   #1.部門 2.カテゴリ 3.サブカテゴリ 4.セグメント 5.サブセグメント 6 7.....p-2.部門階層優先順位....
+   awk 'substr($'$((${pcol}-2))',2,5)=="'${pflg}'"'             |
+   selcol -c1,${keycols} -c6,NF                                 |
+   #5種部門階層の階層 ....${infocols}
+   ssort -k1,${keycols}                                         >${tmp}-setupinfo-dept-${keycols}
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   
+   #//:情報追加
+   cat ${tmp}-janlist                                                 |
+   #....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+   ssort -k$((${jancol}+2)),$((${jancol}+1+${keycols}))               |
+   selcol -c1,9999 -c$((${jancol}+2)),$((${jancol}+1+${keycols}))     |
+   #....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+1.部門CD...
+   crossjoin -k$((${janlistcols}+1)),$((${janlistcols}+${keycols})) ${tmp}-setupinfo-dept-${keycols} |
+   #....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....${janlistcols}+1.部門CD...
+   #....${janlistcols}+${keycols}+${infocols}
+   delcol -c$((${janlistcols}+1)),$((${janlistcols}+${keycols}))      >>${tmp}-allinfo
+   #....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+   #....${janlistcols}+${infocols}
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-allinfo                                              |
+#....n.JAN n+1.ゾーン n+2.部門CD n+3.ミニ部門CD n+4.品種CD n+5.品目CD n+6.サブセグメント....
+#....${janlistcols}+${infocols}
+delcol -c$((${jancol}+1)),$((${jancol}+6))                      >${tmp}-resultinfo
+#....n.JAN....${infocols}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#if [ ${yesno} -eq 0 ];then
+#   :>${tmp}-resultinfo-no
+#else
+#   #//設定データあるのJANリスト
+#   cat ${tmp}-resultinfo                                        |
+#   #....n.JAN....${infocols}
+#   kuniq -k$((${jancol}+0))                                     >${tmp}-resultinfo-jan
+#   #1.JAN
+#   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#
+#   #設定データ用代替用情報
+#   addstr=$(echo 1|awk '$1>1'|default -i_ -x${infocols})
+#
+#   #//設定データなしのJANリスト
+#   cat ${tmp}-janlist-tmp                                       |
+#   #....n.JAN...
+#   ssort -k$((${jancol}+0))                                     |
+#   ejoin -v -k$((${jancol}+0)) ${tmp}-resultinfo-jan            |
+#   #....n.JAN...
+#   insstr -c-1 -i"${addstr}"                                    >${tmp}-resultinfo-no
+#   #....n.JAN....${infocols}
+#   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#fi
+#
+#cat ${tmp}-resultinfo ${tmp}-resultinfo-no                      |
+
+cat ${tmp}-resultinfo                                            |
+#....n.JAN....${infocols}
+ssort -k$((${jancol}+0))@$((${janlistcols}-6+${pcol}-7))
+#....n.JAN....${infocols}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

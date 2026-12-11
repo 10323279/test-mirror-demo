@@ -1,0 +1,91 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_AZURE_DATA_SPARALLEL.SMART >>> 店舗類
+#
+# Usage : CHUPDATE_AZURE_DATA_SPARALLEL.SMART
+#
+# Written by : chen.baoliang / Date : 2026-02-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 2 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=SYUKEI6        # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  rm -Rf ${tmp}-* &> /dev/null
+  exit 1
+}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+storeCode=$1
+itemCode=$2
+
+#アクセスコードAccessCode  Trialテスト：012345  FCテスト：012345
+#accessCode="012345"
+#azureDomainName="testtrialappgw.posaas.net"
+accessCode="181023"
+companyCode="1"
+#azureDomainName="trialvenusv2.posaas.net"
+azureDomainName="trialmercuryv2.posaas.net"
+
+
+##API実行:店舗別CompanyCodeデータ取得
+store_input_json=$(jq -n \
+  --arg ac "$accessCode" \
+  --arg cc "$companyCode" \
+  --arg sc "$storeCode" \
+  --arg it "$itemCode" \
+  --arg tn "ItemListByStoreAndItem" \
+  '{
+    "AccessCode": $ac,
+    "InputData": {
+      "CompanyCode": $cc,
+      "StoreCodeList": [$sc],
+      "ItemCodeList": [$it],
+      "TableName": $tn
+    }
+  }')
+
+store_url="https://${azureDomainName}/POSLogicWebService.svc/GetAzureDbData"
+store_response=$(curl -s -X POST "$store_url" \
+  -H "Content-Type: application/json" \
+  -d "$store_input_json")
+
+echo "++++++++++++"
+echo $store_response
+echo "++++++++++++"
+
+store_isSuccess=$(echo "$store_response" | jq -e '.IsSuccess')
+[ "$store_isSuccess" = "true" ] || ERROR_EXIT
+
+
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

@@ -1,0 +1,100 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+# Create by wangjun 2014/04/10
+# Usage: smail -v <smtp_sv> -f <from_add> -t <to_add> -s <subject> -a <attach_file> <textfile>
+# メール送信
+# Version 1.1
+# gmail以外の場合、文字化け対応1
+import smtplib 
+import sys,re, getopt
+import os
+from email.MIMEText import MIMEText
+from email.Header import Header
+from email.Utils import formatdate
+from email.MIMEBase import MIMEBase
+from email.MIMEMultipart import MIMEMultipart
+from email import Encoders
+import time
+from datetime import date
+argvs = sys.argv  # コマンドライン引数を格納したリストの取得
+argc = len(argvs) # 引数の個数
+serverip = ""     #メールサーバIP
+fromadd = ""      #from
+toadd = ""        #to
+ccadd = ""        #cc
+subject = ""      #subject
+attach_file = ""  #添付ファイルpath
+texts = ""        #メール内容
+def usage() :
+        sys.stderr.write('Usage:smail -v <smtp_sv> -f <from_add> -t <to_add> -c <cc_add> -s <subject> -a <attach_file> <textfile>\n')
+#引数判断
+if ( argc < 7 ):
+        usage()
+        sys.exit(1)         # プログラムの終了
+try:
+        opts, args = getopt.getopt(sys.argv[1:], 'v:f:t:c:s:a:d',['help'])
+        # オプションのチェック
+        for x,y in opts:
+                if x == '-v':
+			serverip=y
+                elif x == '-f':
+                        fromadd=y
+		elif x == '-t':
+			toadd=y
+		elif x == '-c':
+			ccadd=y
+		elif x == '-s':
+			subject=y
+                elif x == '-a':
+                        attach_file=y
+		elif x in('-h','--help'):
+			usage()
+except getopt.GetoptError:
+	usage()        
+	sys.exit(1)
+if args:
+	for line in open(args[0]):
+                line = line.strip()
+                texts += line+"\n"
+else:
+	for line in sys.stdin:
+                line = line.strip()
+                texts += line +"\n"
+def sendmail(sv,fromadd,toadd,ccadd,subject,attach_file,text):
+	from_address = fromadd
+	to_address   = toadd.split(",")
+	cc_address = ccadd.split(",")
+	charset = "utf-8"
+        subject = unicode(subject, "utf-8")
+	#text    = unicode(text, "utf-8")
+	msg = MIMEMultipart()
+        msg["Subject"] = Header(subject,charset)
+	msg["From"]    = from_address
+	msg["To"]      = ', '.join(to_address)
+	msg["Cc"]      = ', '.join(cc_address)
+	msg["Date"]    = formatdate(localtime=True)
+	body = MIMEText(text,'plain',charset)
+	msg.attach(body)
+        today = date.today().isoformat()
+        attachname=attach_file.split("/")[-1]
+        #添付ファイル
+        #mime={'type':'application', 'subtype':'vnd.ms-excel'}
+        mime={'type':'application', 'subtype':'zip'}
+        #attach={'name':'result_'+today+'.xls', 'path':attach_file}
+        attach={'name':attachname, 'path':attach_file}
+	# 添付ファイルのMIMEタイプを指定する
+        #attachment = MIMEBase(mime['type'],mime['subtype'])
+        attachment = MIMEBase(mime['type'],mime['subtype'])
+	# 添付ファイルのデータをセットする
+        file = open(attach['path'])
+        attachment.set_payload(file.read())
+        file.close()
+        Encoders.encode_base64(attachment)
+        msg.attach(attachment)
+        attachment.add_header("Content-Disposition","attachment", filename=attach['name'])
+        smtp = smtplib.SMTP(sv)
+    	smtp.sendmail(msg["From"], msg["To"].split(",") + msg["Cc"].split(","), msg.as_string())
+    	smtp.close()
+
+if __name__ == "__main__":
+        sendmail(serverip,fromadd,toadd,ccadd,subject,attach_file,texts)

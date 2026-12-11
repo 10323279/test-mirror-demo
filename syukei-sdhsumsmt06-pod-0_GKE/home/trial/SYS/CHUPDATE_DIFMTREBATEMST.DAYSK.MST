@@ -1,0 +1,140 @@
+#!/bin/sh -xv
+#
+# CHUPDATE_DIFMTREBATEMST.DAYSK.MST: リベートマスタデータ作成
+#
+# Usage :CHUPDATE_DIFMTREBATEMST.DAYSK.MST  <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :yuali  Date :20160802
+															
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+															
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+															
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file1=MST_PROD_DIFMTREBATE
+file2=MST_PROD_DIFMTREBATEITEM
+file3=MST_PROD_DIFMTREBATEORG
+															
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+															
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+															
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+															
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#zcat ${lv3d}/MST/MST_PROD_DIFMTREBATE.gz  |
+zcat ${lv2d}/MST/${file1}/${sday}/${smind}.gz  |
+#1、有効開始日　2、有効終了日　3、リベートID　4、リベート番号　5、リベート名称　6、取引先コード　7、伝票区分
+#8、リベート支払区分 9、リベート対象実績区分 10、リベート設定値区分 11、リベート計算実施区分 12、単品リベート種類区分
+#13、目標値 (1000倍) 14、PB除外フラグ 15、商談ID  16、削除フラグ 17、登録日  18、登録時分秒 19、登録者コード 
+#20、登録機能コード 21、登録操作コード  22、更新日 23、更新時分秒  24、更新者コード  25、更新機能コード 26、更新操作コード 
+selcol -c4 -c1,2 -c8,9 -c11 -c15 -c12         |
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分 7、商談ID 8、単品リベート種類区分
+ssort -k1                                 > $tmp-dataRebate
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分 7、商談ID 8、単品リベート種類区分
+ [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#zcat ${lv3d}/MST/MST_PROD_DIFMTREBATEITEM.gz  |
+zcat ${lv2d}/MST/${file2}/${sday}/${smind}.gz  |
+#1、リベート番号 2、商品コード 3、商品ID管理区分ID 4、除外フラグ 5、リベート設定値 (1000倍) 6、商談ID 7、削除フラグ
+#8、登録日 9、登録時分秒 10、登録者コード 11、登録機能コード  12、登録操作コード 13、更新日 14、更新時分秒 15、更新者コード 
+#16、更新機能コード 17、更新操作コード 18、上位分類コード１ 19、上位分類コード２ 20、上位分類コード３ 21、上位分類コード４
+#22、上位分類コード５ 23、上位分類コード６ 24、上位分類コード７ 25、上位分類コード８ 26、上位分類コード９ 27、上位分類コード１０
+selcol -c1,2 -c5  			      |
+#1、リベート番号 2、商品コード 3、リベート設定値 (1000倍)
+hijoin -k1 $tmp-dataRebate -	             |
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分
+#7、商談ID  8、単品リベート種類区分  9、商品コード 10、リベート設定値 (1000倍)
+ssort -k1                                   >$tmp-dataRebateItemCD
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分
+#7、商談ID  8、単品リベート種類区分  9、商品コード 10、リベート設定値 (1000倍)
+ [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#zcat  ${lv3d}/MST/MST_PROD_DIFMTREBATEORG.gz  |
+zcat ${lv2d}/MST/${file3}/${sday}/${smind}.gz  |
+#1、リベート番号 2、組織コード 3、商品属性用組織区分 4、除外フラグ 5、商談ID  6、削除フラグ 7、登録日
+#8、登録時分秒 9、登録者コード 10、登録機能コード 11、登録操作コード  12、更新日 13、更新時分秒 14、更新者コード 
+#15、更新機能コード 16、更新操作コード  17、上位組織コード１ 18、上位組織コード２ 19、上位組織コード３ 20、上位組織コード４
+#21、上位組織コード５ 22、上位組織コード６ 23、上位組織コード７ 24、上位組織コード８
+#25、上位組織コード９ 26、上位組織コード１０ 27、上位分類コード１０
+selcol -c1,2 -c6                              |    
+#1、リベート番号 2.組織コード  3、削除フラグ
+ssort -k1                                     |
+crossjoin -k1 $tmp-dataRebateItemCD           |
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分
+#7、商談ID  8、単品リベート種類区分  9、商品コード 10、リベート設定値 (1000倍) 11.組織コード 12、削除フラグ
+awk '{print $0,($4==1&&$5==1)?"1":(($4==1&&$5==2)?"2":(($4==2&&$5==1)?"4":(($4==2&&$5==2)?"5":(($6==2)?"3":"0"))))}'    |
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分
+#7、商談ID  8、単品リベート種類区分  9、商品コード 10、リベート設定値 (1000倍) 11.組織コード 12、削除フラグ 13.リベートタイプ
+awk '{print $0,($13==0)?"0":"1"}'             |
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分
+#7、商談ID  8、単品リベート種類区分  9、商品コード 10、リベート設定値 (1000倍) 11.組織コード 12、削除フラグ 13.リベートタイプ14.リベート有無
+awk '{print $1,$12==1?"_":$2,$12==1?"0":$3,$4,$5,$6,$7,$8,$9,$12==1?"0":$10,$11,$12,$12==1?"0":$13,$12==1?"0":$14}'    |
+#1、リベート番号 2、有効開始日　3、有効終了日 4、リベート支払区分 5、リベート対象実績区分 6、リベート計算実施区分
+#7、商談ID  8、単品リベート種類区分  9、商品コード 10、リベート設定値 (1000倍) 11.組織コード 12、削除フラグ 13.リベートタイプ14.リベート有無
+awk '{print $9,$11,$7,$14,sprintf("%.3f",$10/1000),$2,$3,$13,$8,$12 }'       >$tmp-RetateAll
+#1、商品コード 2.組織コード 3.商談ID 4. リベート有無 5.リベート設定値 (1000倍) 6.有効開始日 7.有効終了日 8.リベートタイプ  9、単品リベート種類区分 10、削除フラグ
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT; 				
+
+
+#Mst_Rebate.gzファイル差分更新
+if [ -e ${lv3d}/MST/Mst_Rebate.gz ] ;then
+kuniq -k1,2 $tmp-RetateAll  >$tmp-key
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#1、商品コード 2.組織コード
+zcat  ${lv3d}/MST/Mst_Rebate.gz                         |
+#1、商品コード 2.組織コード 3.商談ID 4. リベート有無 5.リベート設定値 (1000倍) 6.有効開始日 7.有効終了日 8.リベートタイプ  9、単品リベート種類区分 10、削除フラグ
+hejoin -v -k1,2 $tmp-key -                           |
+cat - $tmp-RetateAll      >$tmp-data3
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#1、商品コード 2.組織コード 3.商談ID 4. リベート有無 5.リベート設定値 (1000倍) 6.有効開始日 7.有効終了日 8.リベートタイプ  9、単品リベート種類区分 10、削除フラグ
+cat $tmp-data3  |
+gzip -cf         >${lv3d}/MST/Mst_Rebate.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT;
+else
+
+gzip -cf  $tmp-RetateAll        >${lv3d}/MST/Mst_Rebate.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT;
+
+fi
+
+
+
+
+
+
+										
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

@@ -1,0 +1,2 @@
+ /*NO LOAD BALANCE*/ delete FROM tb_cyplate_localitycheckhistory
+     where modified<=to_date(to_char(('${YYYYMMDD}'::timestamp +'-1 years'),'yyyy-mm-dd'),'yyyy-mm-dd')

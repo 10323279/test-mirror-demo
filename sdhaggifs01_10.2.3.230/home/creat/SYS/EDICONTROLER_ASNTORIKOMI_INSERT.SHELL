@@ -1,0 +1,152 @@
+#!/bin/bash -xv
+#
+# EDICONTROLER_ASNTORIKOMI_INSERT.SHELL >> ASN取込ファイル取得
+# Usage : EDICONTROLER_ASNTORIKOMI_INSERT.SHELL <FILENAME>
+#
+# Written by lu.zejian /Date : 20170301
+# Modified by luhuabin 20180308 BHR,BMR,BSR特殊対応
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+HOME=/home/creat
+logd=${HOME}/LOG                     # ログディレクトリ
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+sday=$(date +%Y%m%d)                             # 日付
+filePath=/SND/MNT/EDISHARE_ShipmentNEW                       # 処理したファイルパス
+#/SND/MNT/EDISHARE
+server=10.2.3.94
+db=ASNNew
+user=manager
+password=__REDACTED__
+tb_in=tmp_ASNchkFile
+
+fileSname=$1
+
+
+# ヘッダ出力
+echo "Content-type:text/xml;charset=UTF-8"
+echo ""
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: get file $1 failed"
+  fi
+  exit 1
+}
+
+#ファイル取得
+if [ ${fileSname:0:6} == SHIPM_ -o ${fileSname:0:6} == PSHIP_ ]; then
+  vendorCD=${fileSname:6:6}
+  fileTime=${fileSname:13:14}
+elif [ ${fileSname:0:9} == SHIPMENT_ ];then
+  vendorCD=0
+  num=${fileSname:24:4}
+  fileTime=${fileSname:9:14}
+else
+  exit 0;
+fi
+
+# 共配ベンダー
+cat << EOF >${tmp}-vendors
+000495 000495
+000495 001254
+EOF
+
+if [ "${vendorCD}" -eq "0" ]; then
+  # ファイル検索修正対応 20171023　luzejian update
+  find ${filePath} -path ${filePath}/BMSTEST -prune -o -type f -name "Cpasn*${fileTime}${num}*"          |
+  grep 'Cpasn'                 >${tmp}-path
+else
+  awk '$1=='"${vendorCD}"'{print $2}' ${tmp}-vendors >${tmp}-vendor
+  if [ -s ${tmp}-vendor ]; then
+    cat ${tmp}-vendor   |
+    while read vendorCD; do
+      find ${filePath} -path ${filePath}/BMSTEST -prune -o -type f -name "Cpasn*${vendorCD}_${fileTime}*"|
+      grep 'Cpasn'                 >>${tmp}-path
+    : ; done
+  else
+    find ${filePath} -path ${filePath}/BMSTEST -prune -o -type f -name "Cpasn*${vendorCD}_${fileTime}*"|
+    grep 'Cpasn'                 >${tmp}-path
+  fi
+
+fi
+ 
+# 1.受信日時 2.ファイル名 3.vendor_code 4.ファイルに明細数 5.伝票番号 6.店舗コード 7.部門コード 8.発注日 9.納品日
+if [ -s ${tmp}-path ]; then
+ cat ${tmp}-path |
+ #xargs cat               |
+  while read file1; do
+    # 明細数と伝票数検索修正対応　20171023　luzejian update
+    detailNum=$(grep -o -E 'BMR[0-9]{13}' $file1|wc -l)                    #ファイルの明細数
+    # 10097454 20180517 Cpasn003041_201805170940290025 文件名对应
+    fileNameLen=$(echo $file1|cln -d/| tov | tail -n1 |awk '{print length($0)}')
+    if [ ${fileNameLen}=30 ]; then
+      fileName=$(echo $file1 | cln -d/| tov | tail -n1 | substr -c1.1.30)       #ファイル名
+    else
+      fileName=$(echo $file1 | cln -d/| tov | tail -n1 | substr -c1.1.26)       #ファイル名
+    fi
+    # fileName=$(echo $file1 | cln -d/| tov | tail -n1 | substr -c1.1.26)        #ファイル名
+    fileTime=$(echo $fileName | cln -d_| tov | tail -n1 | substr -c1.1.12)    #受信日時
+    vendors=$(echo $fileName | cln -d_| tov | head -n1 | substr -c1.6.6)
+   
+    nkf -wxLu $file1        |
+    sed 's/://g'            |
+    #sed 's/BSR/:/g'         |
+    sed 's/BSR\([0-9]\{39\}\)/:\1/g'         |
+    cut -d \: -f 1          |
+    sed 's/ /_/g'           |
+    tr -s [:space:]         |
+    sed 's/ //g'            |
+    sed 's/BHR\([0-9]\{13\}\)/\n\1/g'              |
+    sed /^$/d               |
+    selcol -c1 -c1 -c1 -c1 -c1                     |
+    substr -c1.1.8          |
+    substr -c2.16.6         |
+    substr -c3.22.4         |
+    substr -c4.28.6         |
+    substr -c5.34.6         |
+    sed 's/_//g'            |
+    awk '{print '$fileTime',"'${fileName}'","'${vendors}'",'$detailNum',$1,$2,$3,$4,$5}'>> ${tmp}-data
+
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+    # 履歴データ削除
+    echo "DELETE FROM ASNNew.dbo.TB_WK_ASNchkFile WHERE filename='"${fileName}"'">${tmp}-sqlscript
+    jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscript
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    # 履歴データ削除
+    echo "DELETE FROM ASNNew.dbo.tmp_ASNchkFile WHERE filename='"${fileName}"'">${tmp}-sqlscript
+    jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscript
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    # ファイルデータDBに取込
+    java -jar /home/SMART_TRIAL/jdfs.jar -s${server}:${db}:${tb_in}:${user}:${password} -f${tmp}-data &> /dev/null
+    #dbset -C EDICONTROLER -d ${db} -t ${tb_in} ${tmp}-data &> /dev/null
+
+    [ $? -eq 0 ] || ERROR_EXIT
+    # DB明細数取得
+    echo "EXEC UP_ASN_Insert_FileCheck '"${fileName}"'">${tmp}-sqlscript
+    #jd2s.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscript
+    jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscript
+    [ $? -eq 0 ] || ERROR_EXIT
+  done
+fi
+
+
+# 終了処理
+rm -Rf ${tmp}-* &>/dev/null
+exit 0

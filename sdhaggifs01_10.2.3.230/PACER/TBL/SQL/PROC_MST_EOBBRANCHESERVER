@@ -1,0 +1,3 @@
+SELECT [StoreCD]
+      ,[ServerFlg]
+  FROM [dbOrder].[dbo].[MST_EOBBrancheServer]

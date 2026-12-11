@@ -1,0 +1,10 @@
+#/////////////////////////////////////////////////////////////////////////////////////////
+#
+# FTPSEND.DAYMSK.MISYUKIN トランワークーFTP用送信ファイルリスト
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード
+# 7:送信先ディレクトリ 8:処理時刻 9:コメント
+#
+#/////////////////////////////////////////////////////////////////////////////////////////
+ORDERSLIP_TRAN /SND/ODR ORDERSLIP_TRAN 10.2.3.238 odr_tmd __REDACTED__ /ODR/RCV 0000 発注伝票ODR
+DELISLIP_TRAN /SND/ODR DELISLIP_TRAN 10.2.3.238 odr_tmd __REDACTED__ /ODR/RCV 0000 発注振分伝票ODR
+ORDERDATA_TRAN /SND/ODR ORDERDATA_TRAN 10.2.3.238 odr_tmd __REDACTED__ /ODR/RCV 0000 発注データODR

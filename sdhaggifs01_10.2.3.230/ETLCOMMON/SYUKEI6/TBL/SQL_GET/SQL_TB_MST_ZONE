@@ -1,0 +1,13 @@
+SELECT ZoneCD
+      ,ZoneName
+      ,DivisionCD
+      ,PriceAlterFlag
+      ,OrderStopCheckFlag
+      ,IsOrderByExposure
+      ,IsItemFlag
+      ,IsPlatFlag
+      ,Author
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Registered,120),' ',''),'-',''),':','') as Registered
+      ,Maintainer
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Modified,120),' ',''),'-',''),':','') as Modified
+  FROM ShelfDB.dbo.TB_Mst_Zone with(NOLOCK)

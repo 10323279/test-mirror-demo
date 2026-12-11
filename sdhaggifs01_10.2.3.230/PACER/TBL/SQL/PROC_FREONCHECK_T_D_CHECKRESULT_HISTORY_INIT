@@ -1,0 +1,18 @@
+SELECT history_id, 
+        resultid, 
+        periodcd,
+        branchcd,
+        placecd,
+        equicd, 
+        equistate, 
+        equino,
+        errorcode,
+        replace(comment,' ','　'),
+        replace(imgs,' ','　'), 
+        hitflag,
+        to_char(createtime, 'yyyymmddHH24MISS') as createtime, 
+        createemoployee, 
+         to_char(modifytime, 'yyyymmddHH24MISS') as modifytime,
+        modifyemployee
+FROM t_d_checkresult_history
+where modifytime::date<=to_date(to_char((now() +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')

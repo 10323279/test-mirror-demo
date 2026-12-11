@@ -1,0 +1,52 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+# Create by wangjun 2010/6/24
+# Update by wangjun 2011/1/25 webfocus対応
+
+# fileName cgSoap
+
+# Version 2.0
+
+
+from xml.dom.minidom import parse, parseString
+import sys
+
+
+for line in sys.stdin:
+    # remove leading and trailing whitespace
+    line = line.strip()
+    # split the line into words
+    words = line.split("\n")
+    # increase counters
+    for word in words:
+        soapStr=word
+
+
+#soapメッセージのdomオブジェクト作成
+dom = parseString(soapStr)
+
+#関数getTextの定義
+#text nodeの場合、内容を戻す
+def getText(nodelist):
+    rc = []
+    for node in nodelist:
+        if node.nodeType == node.TEXT_NODE:
+            rc.append(node.data)
+    return ''.join(rc)
+
+
+#soapメッセージ解析開始
+#
+#key-value
+#
+slides = dom.firstChild.childNodes[0].childNodes[0]
+#最後のnodeTypeはTEXT_NODEではない場合、次のNODEに指向
+if slides.childNodes[0].childNodes[0].nodeType != 3:
+	slides = slides.childNodes[0]
+n=slides.childNodes.length
+for i in range(0,n):
+	#パラメータのname＆valueを戻る
+	print "%s %s" % (slides.childNodes[i].localName,getText(slides.childNodes[i].childNodes))
+#命名スペースを取得
+print "NSURL %s" % dom.firstChild.childNodes[0].childNodes[0].namespaceURI;
+

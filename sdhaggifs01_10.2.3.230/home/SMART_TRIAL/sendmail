@@ -1,0 +1,87 @@
+#!/usr/bin/python3
+# coding: UTF-8
+# Create by wangjun 2012/06/18
+# Usage: smail -v <smtp_sv> -f <from_add> -t <to_add> -s <subject>  <textfile>
+# メール送信
+# Version 1.0
+import smtplib 
+import sys,re, getopt
+import os
+#from email.MIMEText import MIMEText
+#from email.Header import Header
+#from email.Utils import formatdate
+from email.mime.text import MIMEText
+from email.header import Header
+from email.utils import formatdate
+
+argvs = sys.argv  # コマンドライン引数を格納したリストの取得
+argc = len(argvs) # 引数の個数
+serverip = ""     #メールサーバIP
+fromadd = ""      #from
+toadd = ""        #to
+cc= ""            #cc
+subject = ""      #subject
+texts = ""        #メール内容
+port = 25
+password = ""
+def usage() :
+        sys.stderr.write('Usage:smail -v <smtp_sv> -p <smtp_prot> -w <smtp_password> -f <from_add> -t <to_add> -s <subject>  <textfile>\n')
+#引数判断
+if ( argc < 5 ):
+        usage()
+        sys.exit(1)         # プログラムの終了
+try:
+        opts, args = getopt.getopt(sys.argv[1:], 'v:p:f:t:s:c:w:',['help'])
+        # オプションのチェック
+        for x,y in opts:
+                if x == '-v':
+                        serverip=y
+                elif x == '-f':
+                        fromadd=y
+                elif x == '-t':
+                        toadd=y
+                elif x == '-c':
+                        cc=y
+                elif x == '-s':
+                        subject=y
+                elif x == '-p':
+                        port=y
+                elif x == '-w':
+                        password=__REDACTED__
+                elif x in('-h','--help'):
+                        usage()
+except getopt.GetoptError:
+        usage()        
+        sys.exit(1)
+if args:
+        for line in open(args[0]):
+                line = line.strip()
+                texts += line+"\n"
+else:
+        for line in sys.stdin:
+                line = line.strip()
+                texts += line +"\n"
+def sendmail(sv,fromadd,toadd,cc,subject,text,port):
+        from_address = fromadd
+        to_address   = toadd.split(",")
+        cc_address   = cc.split(",")
+        charset = "UTF-8"
+        #subject = unicode(subject, "UTF-8")
+        #text    = unicode(text, "UTF-8")
+        msg = MIMEText(text.encode(charset),"plain",charset)
+        msg["Subject"] = Header(subject,charset)
+        msg["From"]    = from_address
+        msg["To"]      = ', '.join(to_address)
+        if cc_address:
+                msg["Cc"]      = ', '.join(cc_address)
+        msg["Date"]    = formatdate(localtime=True)
+        smtp = smtplib.SMTP(sv,port)
+        if len(password) > 0:
+                smtp.starttls()
+                smtp.login(from_address, password)
+        #smtp.sendmail(from_address,to_address,msg.as_string())
+        smtp.send_message(msg)
+        smtp.close()
+
+if __name__ == "__main__":
+        sendmail(serverip,fromadd,toadd,cc,subject,texts,port)

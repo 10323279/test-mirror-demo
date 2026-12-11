@@ -1,0 +1,12 @@
+SELECT 	
+	convert(char(10),BusinessDate,112)  as BusinessDate
+	,BranchCode
+	,PosNumber
+	,DivisionCode
+	,ISNULL(FixedCost,0) FixedCost
+	FROM MoneyManage.dbo.T_D_PosAdjust
+	WHERE 
+        BusinessDate = dateadd(d,-DD,convert(char(10),getdate(),120))
+        AND 
+        CompanyCode = 1
+

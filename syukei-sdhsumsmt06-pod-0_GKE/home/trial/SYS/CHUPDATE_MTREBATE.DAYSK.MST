@@ -1,0 +1,96 @@
+#!/bin/sh -xv
+#
+# CHUPDATE_DIFMTREBATE.DAYSK.MST: リベートヘッダーデータ作成
+#
+# Usage :CHUPDATE_DIFMTREBATE.DAYSK.MST  <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :yuali  Date :20160802
+															
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+															
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+															
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_PROD_MTREBATE
+file3=MST_PROD_DIFMTREBATE
+															
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+															
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+															
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+															
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+mkdir -p ${lv3d}/MST
+
+# リベートヘッダー  マスタデータ作成
+if [ -e ${lv3d}/MST/${file3}.gz ] ;then
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz         |
+tee $tmp-data2					     |
+#1、有効開始日　2、有効終了日　3、リベートID　4、リベート番号　5、リベート名称　6、取引先コード　7、伝票区分
+#8、リベート支払区分 9、リベート対象実績区分 10、リベート設定値区分 11、リベート計算実施区分 12、単品リベート種類区分
+#13、目標値 (1000倍) 14、PB除外フラグ 15、商談ID  16、削除フラグ 17、登録日  18、登録時分秒 19、登録者コード 
+#20、登録機能コード 21、登録操作コード  22、更新日 23、更新時分秒  24、更新者コード  25、更新機能コード 26、更新操作コード 
+kuniq -k4@6,7 >$tmp-key
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${lv3d}/MST/${file3}.gz  	                     |
+#1、有効開始日　2、有効終了日　3、リベートID　4、リベート番号　5、リベート名称　6、取引先コード　7、伝票区分
+#8、リベート支払区分 9、リベート対象実績区分 10、リベート設定値区分 11、リベート計算実施区分 12、単品リベート種類区分
+#13、目標値 (1000倍) 14、PB除外フラグ 15、商談ID  16、削除フラグ 17、登録日  18、登録時分秒 19、登録者コード 
+#20、登録機能コード 21、登録操作コード  22、更新日 23、更新時分秒  24、更新者コード  25、更新機能コード 26、更新操作コード 
+selcol -c4 -c6,7 -c1,3 -c5 -c8,26                    |	 
+#1、リベート番号  2、取引先コード　3、伝票区分 4、有効開始日　5、有効終了日　6、リベートID　7、リベート名称　
+#8、リベート支払区分 9、リベート対象実績区分 10、リベート設定値区分 11、リベート計算実施区分 12、単品リベート種類区分
+#13、目標値 (1000倍) 14、PB除外フラグ 15、商談ID  16、削除フラグ 17、登録日  18、登録時分秒 19、登録者コード 
+#20、登録機能コード 21、登録操作コード  22、更新日 23、更新時分秒  24、更新者コード  25、更新機能コード 26、更新操作コード
+hejoin -v -k1,3 $tmp-key - 			     |
+cat - $tmp-data2      >$tmp-data3
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+cat $tmp-data3  |
+gzip -cf         >${lv3d}/MST/${file3}.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT;
+else
+
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz         |
+gzip -cf         >${lv3d}/MST/${file3}.gz                                       
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT;
+
+fi  	 
+
+
+										
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

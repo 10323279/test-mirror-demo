@@ -1,0 +1,20 @@
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 転送用配信リスト
+# 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分:
+# JB：ジョブグループ IP:IPアドレス DB:SQL-DB PR:ストアドの実行 
+# BCP:SQL-DB 十万レベルデータ量＋SQL2008以上（/home/DB/SQLSVR_CONNに設定する必要IPはキーワードにする)
+# 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+# 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+# 11：目的表操作用SQL文[ストアド] 12：フラグ
+# ※ 09 & 10 指定のストアドは /JobGP/TBL/SQL_PROC/下に置くこと必要です。
+#//////////////////////////////////////////////////////////////////////////////////////////
+###売上(下記)
+DWH_M_AREA_MANAGER DWH_M_AREA_MANAGER.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_SALESREAL_REPORT_LEVEL2 DWH_M_SALESREAL_REPORT_LEVEL2.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_SALESREAL_REPORT_LEVEL1 DWH_M_SALESREAL_REPORT_LEVEL1.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_SALESREAL_REPORT_LEVEL3 DWH_M_SALESREAL_REPORT_LEVEL3.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_STORE_GROUPING DWH_M_STORE_GROUPING.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_BRANCH_MANAGER DWH_M_BRANCH_MANAGER.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_BLOCK_MANAGER DWH_M_BLOCK_MANAGER.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_GROUPING DWH_M_GROUPING.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1
+DWH_M_SALESREAL_REPORT_DRINKTARGET DWH_M_SALESREAL_REPORT_DRINKTARGET.${sday}_1900.${sday} /RCV/DATA JB MASTER /RCV/DATA _ trial _ _ _ 1

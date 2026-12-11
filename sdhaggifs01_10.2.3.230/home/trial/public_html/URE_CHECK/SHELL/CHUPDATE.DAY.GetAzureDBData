@@ -1,0 +1,165 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAY.GetAzureDBData >>> アジュールDBデータ取得
+# Usage : CHUPDATE.DAY.GetAzureDBData <tablename> <storecode> <fromdate> <todata> <terminalno>
+#
+# Author :gao.changshui  Date :2025-09-10
+
+HOME=/home/trial
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$(date +%Y%m%d)
+shld=${HOME}/SYS/SYUKEI1                     #IDCのシールディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 引き数の確認
+if [ $# -ne 5 ] ; then
+   echo "Parameter error: expected 5 arguments, but got $#."
+   echo "Usage: $0 <tablename> <storecode> <fromdate> <todata> <terminalno>"
+   echo
+   echo "  tablename   : AccountingCashTerminal | AccountingCashTotal 「必須」"
+   echo "  storecode   : 店舗コード（例: 27） 「必須」"
+   echo "  fromdate    : 開始日（yyyymmdd形式） 「必須」"
+   echo "  todate      : 終了日（yyyymmdd形式）"
+   echo "  terminalno  : 端末番号（数値）"
+   echo
+   echo "※ 値がない場合は '_' を指定してください。"
+   ERROR_EXIT
+fi
+
+tablename=$1
+storecode=$2
+fromdate=$3
+todata=$4
+terminalno=$5
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; ERROR_EXIT ; }
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+if [ "${tablename}" != "AccountingCashTerminal" -a "${tablename}" != "AccountingCashTotal" ];then
+    echo "Parameter:[tablename]には「AccountingCashTerminal」または「AccountingCashTotal」を指定する必要があります。"
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1 
+fi
+
+storecode=$(echo ${storecode}|fmtfixed -w5 -c1)
+fromdate="${fromdate:0:4}-${fromdate:4:2}-${fromdate:6:2}"
+todata="${todata:0:4}-${todata:4:2}-${todata:6:2}"
+
+if [ ${storecode} -eq "00007" -o ${storecode} -eq  "00024" -o ${storecode} -eq "00142" ]
+then 
+    companycode=201
+else 
+    companycode=1
+fi
+
+header="Content-Type: application/json"
+
+# テスト環境
+# azureApi="https://testtrialappgw.posaas.net/POSLogicWebService.svc/GetAzureDbData" 
+# companycode="1405000001"
+# accesscode="012345"
+
+# 本番環境
+azureApi="https://trialvenusv2.posaas.net/POSLogicWebService.svc/GetAzureDbData" 
+#companycode="1"
+accesscode="181023"
+
+if [ "${tablename}" == "AccountingCashTerminal" ];then
+    activeKey="TerminalNo"
+    activeVue="${terminalno}"
+else
+    activeKey="DateTo"
+    activeVue="${todata}"
+fi
+
+payload=$(cat << EOF
+{
+    "AccessCode": "${accesscode}",
+    "InputData": {
+        "CompanyCode": "${companycode}",
+        "TableName": "${tablename}",
+        "StoreCode": "${storecode}",
+        "DateFrom": "${fromdate}",
+        "${activeKey}": "${activeVue}"
+    }
+}
+EOF
+)
+
+curl --location "$azureApi" --header "$header" --data "$payload" > $tmp-outfile
+[ $? -ne 0 ] && ERROR_EXIT
+
+# 先检查 IsSuccess
+is_success=$(jq -r '.IsSuccess' "$tmp-outfile")
+
+if [ "$is_success" != "true" ]; then
+    # 如果不是 true，输出错误信息并退出
+    jq -r '. | "ErrorMessage: \(.ErrorMessage)\nErrorCodeDetail: \(.ErrorCodeDetail)\nWarningCode: \(.WarningCode)\nWarningMessage: \(.WarningMessage)\nWarningCodeDetail: \(.WarningCodeDetail)"' "$tmp-outfile"
+    echo "API_URL: "${azureApi}
+    ERROR_EXIT
+fi
+
+# head 取得
+keys=$(jq -r '.Datas | fromjson | .[0] | keys_unsorted | @tsv' "$tmp-outfile")
+fields=($keys)
+
+# 构造 jq 表达式字符串
+jq_expr=""
+for f in "${fields[@]}"; do
+    # 拼接成 \(.字段名) 空格
+    jq_expr+="\\(.\"$f\")@"
+done
+
+# 末尾の「@」を削除する
+jq_expr=${jq_expr%@}
+
+# 結果変換(json -> smartfile)
+jq -r ".Datas | fromjson[] | \"$jq_expr\""  $tmp-outfile > $tmp-result
+[ $? -eq 0 ] || ERROR_EXIT
+
+#時刻処理
+echo $keys
+sed 's/[ |:|]//g' $tmp-result |
+sed 's/@/ /g'                
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

@@ -1,0 +1,17 @@
+SELECT DISTINCT s.BranchCD,
+        s.ShelfNO,
+        s.Stage,
+        s.Range,
+        s.Face,
+        s.ProductCD,
+        REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR(10),s.SaleStart,120),' ',''),'-',''),':','') as SaleStart,
+        s.PileNum,
+        s.ExposureMaxNum,
+        s.DuplicationFlag,
+        s.MaintainerCode,
+        REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,s.Modified,120),' ',''),'-',''),':','') as Modified,
+        s.OrderUserType,
+        s.NewRange,
+        s.Stack,
+        '0'
+FROM ShelfDB.dbo.mst_shelf AS s WITH(NOLOCK)

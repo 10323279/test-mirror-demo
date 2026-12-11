@@ -1,0 +1,192 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_BAIHEN_MEISAI.DAYSK.BAIHEN >>> 売変明細データ 作成
+#   入力パラメータYYYYMMDDの日単位で、売変履歴 から
+#  
+# Usage : CHUPDATE_BAIHEN_MEISAI.DAYSK.BAIHEN YYYYMMDD
+#
+# Written by Chen.Changjie /Date: 27 Jul. 2011
+# Altered by Dai.Chunqing /Date: 13 Sept. 2011 /WEEKLIST追加
+# Altered by Yang.Xuhui    /Date: 18 May. 2012 /KEY追加
+# Altered by Qin.Qingwei  /Date: 04 Nov.2015 新MD対応
+# Alter by Wang.Jing   /Date: 20260712 ベンダーCD9桁対応
+#
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+yday=$(sdate   ${sday}/-1)
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tmpd=/SYUKEI5/TMP
+smin=$(date +%Y%m%d%H%M%S)
+shld=${HOME}/SYS
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+shelld=LOGIC.CHUPDATE_BAIHEN_MEISAI.DAYSK.BAIHEN
+
+shelld_zaimu=LOGIC.CHUPDATE_BAIHEN_MEISAI_ZAIMU.DAYSK.BAIHEN
+
+cat << FIN | awk '$1!~/^#/{print $1}' > ${tmp}-list
+0071 売変区分
+0082 売変区分
+0084 売変区分
+FIN
+
+mkdir -p ${lv3d}/BAIHEN/TANPIN_BAIHEN_MEISAI
+mkdir -p ${lv3d}/BAIHEN/TANPIN_BAIHEN_DAYLIST
+mkdir -p ${lv3d}/BAIHEN/BAIHEN_MEISAI_KEY
+mkdir -p ${lv3d}/BAIHEN/MEISAI_KEY_DAYLIST
+mkdir -p ${lv3d}/BAIHEN/TANPIN_BAIHEN_MONTHLIST
+mkdir -p ${lv3d}/BAIHEN/TANPIN_BAIHEN_WEEKLIST
+
+mkdir -p ${lv3d}/BAIHEN/TANPIN_BAIHEN_MEISAI_ZAIMU
+mkdir -p ${lv3d}/BAIHEN/TANPIN_BAIHEN_ZAIMU_DAYLIST
+
+
+cat ${tmpd}/TMP/HAIKI/${sday}/*                          |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG　50.新売単価 51.伝票ID 52.伝票履歴先頭ID 
+hejoin -k12 ${tmp}-list                                  |
+awk '{print $41,$3,$2,$1,$5,$6,$7,$8,\
+     '"${sday}"',"000000000",1,$10,-1*$43,$45,$50,($45-$50)*$43*-1,\
+     0,$16,$16,$17,$51,$52}'                                 |
+fmtfixed -w7 -c5                                         |
+round -tA -c16.0                                         |
+fmtfloat -c6                                             |
+#　1.JAN　2.店舗CD　3.売変日　4.伝票NO　5.行NO　6.更新種別　7.更新日付　8.財務計上日
+# 9.処理日 10.ベンダーCD 11.性格区分 12.部門CD 13.売変数 14.当初売単価 15.変更売単価 16.売変高
+# 17.削除FG 18.登録日 19.変更日 20.担当CD 21.伝票ID 22.伝票履歴先頭ID 
+tee ${tmp}-baihen                                        |
+kuniq -k3                                                > ${tmp}-days-new
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#対象日チェック
+if [ -s ${lv3d}/BAIHEN/TANPIN_BAIHEN_DAYLIST/${sday}.gz ]; then
+  zcat ${lv3d}/BAIHEN/TANPIN_BAIHEN_DAYLIST/${sday}.gz   > ${tmp}-days-old
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+[ ! -e ${tmp}-days-old ] && touch ${tmp}-days-old
+
+# 日別ループ処理 ${tmp}-days
+cat ${tmp}-days-old ${tmp}-days-new                      |
+kuniq -k1                                                |
+awk '{print "'${sday}'",$1,"'${tmp}'-baihen"}'           |
+sparallel -n4 ${shld}/${shelld}:%1%2%3                   >$tmp-ret_info
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ $(awk '$4=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+
+#財務計上日別データ作成
+cat ${tmp}-baihen                                        |
+#　1.JAN　2.店舗CD　3.売変日　4.伝票NO　5.行NO　6.更新種別　7.更新日付　8.財務計上日
+# 9.処理日 10.ベンダーCD 11.性格区分 12.部門CD 13.売変数 14.当初売単価 15.変更売単価 16.売変高
+# 17.削除FG 18.登録日 19.変更日 20.担当CD 21.伝票ID 22.伝票履歴先頭ID 
+kuniq -k8                                                >${tmp}-days-zaimu
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#対象日チェック
+if [ -s ${lv3d}/BAIHEN/TANPIN_BAIHEN_ZAIMU_DAYLIST/${sday}.gz ]; then
+  zcat ${lv3d}/BAIHEN/TANPIN_BAIHEN_ZAIMU_DAYLIST/${sday}.gz   > ${tmp}-days-old-zaimu
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+[ ! -e ${tmp}-days-old-zaimu ] && touch ${tmp}-days-old-zaimu
+
+cat ${tmp}-days-old-zaimu ${tmp}-days-zaimu              |
+kuniq -k1                                                |
+awk '{print "'${sday}'",$1,"'${tmp}'-baihen"}'           |
+sparallel -n4 ${shld}/${shelld_zaimu}:%1%2%3             >$tmp-ret_info
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ $(awk '$4=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+
+cat ${tmp}-days-zaimu                                   |
+gzip -cf                                                > ${lv3d}/BAIHEN/TANPIN_BAIHEN_ZAIMU_DAYLIST/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#日付リスト
+cat ${tmp}-days-new                                      |
+gzip -cf                                                 > ${lv3d}/BAIHEN/TANPIN_BAIHEN_DAYLIST/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 対象月リスト
+cat ${tmp}-days-new                                      |
+# 1:日付
+sdate -m 1d                                              |
+kuniq -k2                                                |
+# 1:月
+gzip -cf                                                 > ${lv3d}/BAIHEN/TANPIN_BAIHEN_MONTHLIST/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 対象週リスト
+cat ${tmp}-days-new                                      |
+# 1:日付
+sdate -w 1d                                              |
+# 1:日付 2:週
+kuniq -k2                                                |
+# 1:週
+gzip -cf                                                 > ${lv3d}/BAIHEN/TANPIN_BAIHEN_WEEKLIST/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 更新キー処理
+#/////////////////////////////////////////////////////////////////////////
+cat ${tmp}-baihen                                        |
+#　1.JAN　2.店舗CD　3.売変日　4.伝票NO　5.行NO　6.更新種別　7.更新日付　8.財務計上日
+# 9.処理日 10.ベンダーCD 11.性格区分 12.部門CD 13.売変数 14.当初売単価 15.変更売単価 16.売変高
+# 17.削除FG 18.登録日 19.変更日 20.担当CD 21.伝票ID
+selcol -c3 -c2 -c1 -c9                                   |
+# 1.売変日 2.店舗CD 3.JAN 4.処理日
+kuniq -k1,4                                              |
+gzip  -cf                                                >${lv3d}/BAIHEN/BAIHEN_MEISAI_KEY/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+kuniq -k9 ${tmp}-baihen                                  |
+#処理日
+gzip  -cf                                                >${lv3d}/BAIHEN/MEISAI_KEY_DAYLIST/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

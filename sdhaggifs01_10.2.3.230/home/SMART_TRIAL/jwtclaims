@@ -1,0 +1,24 @@
+#!/bin/bash
+#
+# ussage : jwtclaims はcookieの指定cookie名の
+
+#HTTP_COOKIE="MSPACEDGOURDLP=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.Le8O_liSa4tKCCSLRRtP9xN5_QE6AyK1zre_Y040nYs"
+
+NAME=$1
+[ -z $NAME ] && exit 1
+
+#echo "============="                    >&2
+#echo ${HTTP_COOKIE} 			>&2
+#echo "============="                    >&2
+
+echo ${HTTP_COOKIE}  			|  
+sed 's/;/\&/g'				|
+tr -d ' '				|
+qsstr 					| 
+readvalue -u${NAME} 		| 
+tr '.' ' '				|
+awk '{print $2}'			|
+awk '{len=length($0); padding=(len%4==0?0:4-len%4); print $0substr("====",0,padding)"Cg=="}' | 
+base64 -d
+
+exit 0

@@ -1,0 +1,25 @@
+SELECT	
+	right(replicate('0',10)+cast(BusinessTalksID as varchar),10) AS BusinessTalksID
+	,right(replicate('0',6)+cast(BusinessTalksLine as varchar),6) AS BusinessTalksLine
+	,right(replicate('0',4)+cast(BranchCD as varchar),4) AS BranchCD
+	,right(replicate('0',20)+cast(REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProductCD, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') as varchar),20) AS ProductCD
+	,right(replicate('0',2)+cast(EntryType as varchar),2) AS EntryType
+	,cast(round(SalesPrice,2) as varchar) AS SalesPrice
+	,right(replicate('0',1)+cast(TransFlag as varchar),1) AS TransFlag
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified
+FROM 
+    TRN_POSDELIDATA WITH(NOLOCK)
+WHERE
+    EXISTS( 
+        SELECT 
+              * 
+        FROM 
+            Transfer_ProdImportRegInfo
+        WHERE 
+            Transfer_ProdImportRegInfo.ProcessID=trn_PosDeliData.BusinessTalksID 
+            AND Transfer_ProdImportRegInfo.ProcessLine=trn_PosDeliData.BusinessTalksLine 
+            AND Transfer_ProdImportRegInfo.Status=3
+    )

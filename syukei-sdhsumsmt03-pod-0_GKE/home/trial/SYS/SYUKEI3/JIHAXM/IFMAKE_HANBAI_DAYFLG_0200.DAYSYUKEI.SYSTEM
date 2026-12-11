@@ -1,0 +1,165 @@
+#!/bin/bash -xv
+#
+# IFMAKE_HANBAI_DAYFLG_0200.DAYSYUKEI.SYSTEM >>> 自動発注へ２時分DAYFLG送信データ作成
+# Usage : IFMAKE_HANBAI_DAYFLG_0200.DAYSYUKEI.SYSTEM
+#
+# Written by : You.Yuanbao / Date : 2016/06/08
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI3/LV3
+tbld=/SYUKEI3/TBL
+sndd=/SND/SCP/SYUKEI3
+lockfile=/tmp/DAILY.DAY.FLG.LIST.lock
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/JIHAXM/HANBAI_DAY_FLG_0200
+# 10142916
+gcs_common=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH_COMMON)
+gcsd_common=${gcs_common}/HANBAI/HANBAI_DAY_FLG
+
+yday=$(sdate yday)                      # 昨日
+nexthh=$(date -d '1 hour' +%H)          # 翌時間
+timeout=2000
+#引数処理
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+   hhmm="0200"
+elif [ $# -eq 1 ] ; then
+   sday=$1
+   hhmm="0200"
+else
+   sday=$1
+   hhmm="0200"
+fi
+
+#引数チェック
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+[ $(seq 0 23 | fmtfixed -w2 -c1 | awk '{print $1"00"}' | awk '$1=="'${hhmm}'"' | rowc) -eq 0 ] && exit 1
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+    unlock -f ${lockfile}
+    exit 1
+}
+
+# 正サーバーのみ送信
+[ $(svctl -host ${HOSTNAME} -job SYUKEI3 -print msflg) == "M" ] || exit 0
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}  \
+       ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}    \
+       ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 送信フォルダー
+mkdir -p ${sndd}/HANBAI_DAY_FLG_${hhmm}
+# 目標ファイル作成
+touchg ${tmp}-HANBAI_DAY_FLG.${sday}_${hhmm}.gz
+
+# 一時データ作成
+# 1.全店作成
+rjoin -k1 ${tbld}/BRANCH_PERIOD ${tbld}/BRANCH                                  |
+# 1.拠点CD 2.開始日 3.閉店日 4.拠点名 5.タイプ
+awk '$2<="'${yday}'" && "'${yday}'"<=$3 && $5!="TEC-K"'                         |
+selcol -c1                                                                      |
+# 1.拠点CD
+awk '{print "'${yday}'",$1}'                                                    |
+ssort -k1,2                                                                     > ${tmp}-mst
+# 1.売上日 2.拠点CD
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#ファイルLOCK
+lock -f ${lockfile} -t${timeout}
+if [ $? -eq 2 ]; then
+    # タイムアウトの場合、全店精度未確保データ作成
+    awk '{print $1,$2,0,"'$(date +%Y%m%d%H%M%S)'"}' ${tmp}-mst                  |
+    ssort -k1,2                                                                 |
+    gzip -f                                                                     > ${tmp}-HANBAI_DAY_FLG.${sday}_${hhmm}.gz
+    # 1.売上日 2.拠点CD 3.データ状況フラグ 4.更新日時
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    ### 昨日全店分のデータを作成する
+    if [ ! -e ${lv3d}/DAILY_DAY_FLG/${yday}.gz ]; then 
+        # データが無い場合、全店精度未確保データ作成
+        awk '{print $1,$2,0,"'$(date +%Y%m%d%H%M%S)'"}' ${tmp}-mst              |
+        ssort -k1,2                                                             |
+        gzip -f                                                                 > ${tmp}-HANBAI_DAY_FLG.${sday}_${hhmm}.gz
+        # 1.売上日 2.拠点CD 3.データ状況フラグ 4.更新日時
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    else
+        zcat ${lv3d}/DAILY_DAY_FLG/${yday}.gz                                   |
+        # 1.売上日 2.拠点CD 3.データ状況フラグ 4.更新日時
+        ssort -k1@2@4                                                           |
+        lstrow -k1,2                                                            |
+        delcol -c4                                                              |
+        # 1.売上日 2.拠点CD 3.データ状況フラグ
+        ssort -k1,2                                                             |
+        # マスタに存在しない店舗は初期の0に設定する
+        hrjoin -i"0" -k1,2 - ${tmp}-mst                                         |
+        awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                              |
+        ssort -k1,2                                                             |
+        gzip -f                                                                 > ${tmp}-HANBAI_DAY_FLG.${sday}_${hhmm}.gz
+        # 1.売上日 2.拠点CD 3.データ状況フラグ 4.更新日時
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    fi
+fi
+
+# 無効データ削除(前回Gcsへ転送失敗防止)
+rm -f ${sndd}/HANBAI_DAY_FLG_${hhmm}/*
+# データ作成
+mv ${tmp}-HANBAI_DAY_FLG.${sday}_${hhmm}.gz ${sndd}/HANBAI_DAY_FLG_${hhmm}/${sday}.gz
+[ $? -eq 0 ] || ERROR_TOUCH
+touch ${sndd}/HANBAI_DAY_FLG_${hhmm}/HANBAI_DAY_FLG.${sday}
+[ $? -eq 0 ] || ERROR_TOUCH
+# Gcsへ転送
+rclone copy -v ${sndd}/HANBAI_DAY_FLG_${hhmm}/ gs:${gcsd}/
+[ $? -eq 0 ] || ERROR_TOUCH
+
+# 10142916 自動発注転送
+rclone copy -v ${sndd}/HANBAI_DAY_FLG_${hhmm}/ gs:${gcsd_common}/
+[ $? -eq 0 ] || ERROR_TOUCH
+#10142916 空白semapphore作成
+:>${semd}/HANBAI_DAY_FLG.${sday}
+rclone copy -v ${semd}/HANBAI_DAY_FLG.${sday} gs:${gcs_common}/SEMAPHORE/
+[ $? -ne 0 ] && ERROR_TOUCH
+rm -f ${semd}/HANBAI_DAY_FLG.${sday}
+
+# 転送後データ削除
+rm -f ${sndd}/HANBAI_DAY_FLG_${hhmm}/*
+
+# リストファイルロックを解除
+unlock -f ${lockfile}
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,2 @@
+select name from (SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo')) T
+where T.name like 'JISHA_POS_%' order by T.name;

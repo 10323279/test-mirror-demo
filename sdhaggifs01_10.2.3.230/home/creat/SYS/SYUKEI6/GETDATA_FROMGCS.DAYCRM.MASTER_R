@@ -1,0 +1,81 @@
+#!/bin/bash -xv
+#
+# 処理名   : GETDATA_FROMGCS.DAYCRM.MASTER_R >>> GCSからデータ取得の共通処理(リアル用)
+# Usage    : GETDATA_FROMGCS.DAYCRM.MASTER_R <YYYYMMDDHHMMSS> データタイプ(LV2/LV3)> <データファイル名> < マスタ種類(MST/SEISEN)>
+#
+# Author   : Lv.xuanxuan / Date : 2022-02-19
+# Comment  : 集計６クラウド化対応
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -ne 4 ] && exit 1
+
+smin=$1
+lv=$2
+data=$3
+mst=$4
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+jobgroup=SYUKEI6
+if [ "${lv}" == "LV2" ] ; then
+   datad=/${jobgroup}/${lv}/MST
+elif [ "${lv}" == "LV3" ] ; then
+   datad=/${jobgroup}/${lv}/${mst}
+else
+   exit 1
+fi
+tbld=/${jobgroup}/TBL
+sday=${smin:0:8}
+#HHmm=$(date +%H%M)         # 当前時分
+HHmm=${HHmm:0:3}
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#GCS受信場所取得
+gcsd=$(awk '$1!~/#/&&$1=="CLONDTOIDC"' ${tbld}/GCS_PATH | cln | selcol -c2 | sed 's/XXLVXX/'${lv}'/g' | sed 's/XXMASTERXX/'${mst}'/g')
+
+#IDC受信パース確保
+[ -d ${datad}/${data} ] || mkdir -p ${datad}/${data}/
+
+# GCSからデータ前、昔のデータ削除する（３日保留）
+find ${datad}/${data}/ -mtime +3 -type f -exec rm {} \;
+[ $? -ne 0 ] && ERROR_EXIT
+
+# GCSからデータ取得
+rclone copy -v gs:${gcsd}/${data}/ ${datad}/${data}/
+[ $? -ne 0 ] && ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,362 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+
+# Written by frank.jiao
+
+import os, sys, re, getopt
+import signal
+import tempfile
+from datetime import datetime
+import subprocess
+import StringIO
+import codecs
+
+#全体関数
+def show_help_and_exit():
+	print >>sys.stderr, 'Usage:  dbset [options] [DATAFILE]'
+
+	print >>sys.stderr, '引数一覧:'
+	print >>sys.stderr, '\t-C 接続名'
+	print >>sys.stderr, '\t-d データベース'
+	print >>sys.stderr, '\t-t テーブル'
+
+	print >>sys.stderr, '説明:'
+	print >>sys.stderr, '\t-C [接続名]は/home/DB/SQLSVR_CONNに設定する必要があります'
+	
+	print >>sys.stderr, 'Version: 1.0'
+	
+	sys.exit(1)
+
+#conn info
+# /home/FMT/SQLSVR_CONN
+# 1.名前 2.Server/ip 3.uid 4.pwd
+def read_conninfo(cname):
+	path = '/home/DB/SQLSVR_CONN'
+	result = []
+	try:
+		f = open(path)
+		line = f.readline()
+		while line:
+			li = re.split('[ ]+', line[:-1])
+			if len(li) < 4:
+				continue
+			if li[0] == cname:
+				result.append((li[1],(li[2], li[3])))
+				break
+			line = f.readline()
+	except IOError, (errno, strerror):
+		print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, path)
+	if len(result) == 0:
+		print >>sys.stderr, '%s 接続名が存在しません' % __cname
+        	print >>sys.stderr, 'システム管理者と連絡してください'	
+		return None
+	else:
+		return result[0]
+
+#meta
+def call_meta(metafile, table):
+	dic = {'DT':[], 'OTHER':[]}
+	metalist = []
+	try:
+                f = open(metafile)
+                line = f.readline()
+                while line:
+			metalist.append(line[:-1].split(','))
+                        line = f.readline()
+                f.close()
+        except IOError, (errno, strerror):
+                print >>sys.stderr, "Meta file I/O error(%s):%s,%s" % (errno, strerror, metafile)
+                return None
+	if len(metalist) == 0:
+		print >>sys.stderr, "table: %s のメタ情報取得失敗" % table
+		return None
+
+	for item in metalist:
+		if item[1] == "1":
+			if item[2] == "0":
+				dic['DT'].append((int(item[0]),'@'))	#NULL禁止
+			else:
+				dic['DT'].append((int(item[0]),'_'))
+		else:
+			if  item[2] == "0":
+				dic['OTHER'].append(int(item[0])) #NULL禁止
+				
+	return dic
+
+
+#cleaning call
+def call_cleaning(tempfile, datafile, formatdic):
+	bash = []
+	bash.extend(['cat'])
+	#\t削除
+	bash.extend(['|', 'tr', '-d', '\'\\t\''])
+	#指定null処理
+
+	#DTの場合
+	dt_items = formatdic['DT']
+	for item in dt_items:
+                bash.extend(['|', 'dbset_datetime', '-c', str(item[0]), '-n', item[1]])	
+
+	#norの場合
+	other_items = formatdic['OTHER']
+	if len(other_items ) > 0:
+		bash.extend(['|', 'dbset_normal', " ".join(map(lambda x: "-c"+str(x), other_items)) ])
+		
+	#nullの処理(\_の場合は_が出力されます)
+	bash.extend(['|', 'dbset_null'])
+	#列区切り\t, \nへ変換
+	bash.extend(['|', 'tr', '\' \'', '\'\\t\'' ])
+	#\_をエスケープへ _をスペースへ変更
+	bash.extend(['|', 'dbset_escape'])
+	#UTF-16へ変換
+	bash.extend(['|', 'iconv', '-f', 'UTF-8', '-t', 'UTF-16'])
+	
+	#エラーチェック
+	bash.extend([';'])
+	bash.extend(['exit', '$(errchk ${PIPESTATUS[@]})'])
+
+	print >>sys.stderr, " ".join(bash)
+
+	f = None
+	fo = None
+	try:
+		if datafile == "-":
+        		f = sys.stdin
+        	else:
+        		f = open(datafile)
+	except IOError, (errno, strerror):
+                print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, datafile)	
+		return -1;
+
+	try:
+        	fo = open(tempfile, "w")
+        except IOError, (errno, strerror):
+                print >>sys.stderr, "I/O error(%s):%s,%s" % (errno, strerror, tempfile) 
+                return -1;
+
+	#サブプロセス
+	child = 0       
+        try:
+                #サブプロセス起動＆終了待ち
+                child = subprocess.call(" ".join(bash), shell=True, stdin=f, stdout = fo)
+        except OSError, (errno, strerror):
+                print >>sys.stderr, "前処理 error(%s):%s" % (errno, strerror)
+		if f != None:
+			f.close()
+		if fo != None:
+			fo.close()
+                return errno
+	if f != None:
+		f.close()
+	if fo != None:
+		fo.close()
+	return child
+
+
+
+#bcp get meta info
+def call_getmeta(metafile, table, conninfo, database):
+	tsql = "\"select column_id, \
+case system_type_id \
+when '40' then '1' \
+when '42' then '1' \
+when '61' then '1' \
+when '58' then '1' \
+else 0 \
+end as is_date, \
+is_nullable from sys.columns \
+where \
+object_id = ( \
+select OBJECT_ID from sys.tables where name = '"+ table + "'\
+) \
+order by column_id\""
+
+	bcp_args = ['bcp', tsql, 'queryout', metafile, '-c', '-t,', '-r\\\\n',  \
+                        '-S',conninfo[0], '-U', conninfo[1][0], '-P', conninfo[1][1], '-d', database]
+
+	#print >>sys.stderr, " ".join(bcp_args)	
+	child = 0
+        try:
+                #サブプロセス起動＆終了待ち
+                child = subprocess.call(" ".join(bcp_args), shell=True, stdout = sys.stderr)
+        except OSError, (errno, strerror):
+                print >>sys.stderr, "dbset:bcp error(%s):%s" % (errno, strerror)
+                return errno
+
+        print >>sys.stderr, 'dbset: bcp queryout 実行終了, 終了状態: %d' % child
+        return child		
+
+
+#bcp call
+def call_bcp(tempfile, table, conninfo, database):
+	#file count取得
+	dataCount = 0;
+	try :
+		dataCount = sum(1 for line in codecs.open(tempfile,'r','utf-16')) 
+	except IOError, (errno, strerror):
+		print >>sys.stderr, strerror
+		return errno
+
+	if dataCount == -1:
+		dataCount = 0
+	#print >>sys.stderr, dataCount
+	
+	#SQL起動
+	# 1. 列区切り：0x01 行区切り: 0x02
+	#database 指定の場合
+	bcp_args = ['bcp', '\"'+table+'\"', 'in', tempfile, '-w', '-t\\\\t', '-r\\\\n',  \
+		'-S',conninfo[0], '-U', conninfo[1][0], '-P', conninfo[1][1], '-d', database, '-m', '1', '-a', '65535']
+	print >>sys.stderr, " ".join(bcp_args)
+
+	child = 0
+	try:
+		#サブプロセス起動＆終了待ち
+		child = subprocess.call(" ".join(bcp_args), shell=True, stdout = open(__errfile,'w'))
+		bcpStr = open(__errfile).read()
+		print >> sys.stderr,bcpStr
+		
+		#行数取得
+		tCount = -1
+		r = re.compile('([0-9]+)[ ]+rows copied.')
+		m = r.search(bcpStr)
+		if m != None:
+			tCount = int(m.group(1))
+		if ( tCount != -1 and tCount != dataCount ) :
+			print >>sys.stderr,"データ件数は"+str(dataCount)+"行、DBへ投入件数は"+str(tCount)+"件,投入失敗しました"	
+			return 1
+	except OSError, (errno, strerror):
+		print >>sys.stderr, "bcp error(%s):%s" % (errno, strerror)
+		return errno
+
+	print >>sys.stderr, 'dbset: bcp in 実行終了, 終了状態: %d' % child
+	return child 
+
+#全体変数
+__cname = ""
+__datafile ="" 
+__tempfile = ""
+__errfile=""
+__database = ""
+__table = ""
+__metafile = ""
+
+#ユーザーより終了の場合
+def allterm(num, frame) :
+	try:
+		os.remove(__tempfile)
+		os.remove(__errfile)
+		os.remove(__metafile)
+	except:
+		pass
+        sys.exit(1)
+
+signal.signal(signal.SIGINT, allterm)
+signal.signal(signal.SIGTERM, allterm)
+
+
+
+#オプションチェック
+try:
+	opts, args = getopt.getopt(sys.argv[1:], 'C:t:d:h')
+	if len(opts) == 0 :
+		show_help_and_exit()
+	#オプションチェック
+	for x, y in opts:
+		if x == '-C':
+			__cname = y
+		elif x == '-d':
+			__database = y
+		elif x == '-t':
+			__table = y
+		elif x == '-h':
+        		show_help_and_exit()
+except getopt.GetoptError, (errno, strerror):
+	print >>sys.stderr, "Option処理エラー(%s):%s" % (errno, strerror ) 
+	print >>sys.stderr, "dbset -h ヘルプご参照ください" 
+	sys.exit(1)
+
+
+#必須OPT
+if __cname == "":
+	print >>sys.stderr, '-C 接続名 の指定が必要です'
+	print >>sys.stderr, "dbset -h ヘルプご参照ください" 
+	sys.exit(1)
+
+if __database == "":
+	print >>sys.stderr, '-d データベース名　の指定が必要です'
+	print >>sys.stderr, "dbset -h ヘルプご参照ください" 
+	sys.exit(1)
+
+if __table == "":
+	print >>sys.stderr, '-t テーブル名　の指定が必要です'
+        print >>sys.stderr, "dbset -h ヘルプご参照ください"
+        sys.exit(1)
+
+#引数チェック
+if args:
+	__datafile = args[0]
+else:
+	__datafile = "-" 
+
+
+#一時ファイル作成
+tstr = datetime.now().strftime('%Y%m%d%H%M%S')
+fd, __tempfile = tempfile.mkstemp('.dat','dbset.'+tstr,'/tmp')
+os.close(fd)
+
+#一時ファイル作成（meta）
+tstr = datetime.now().strftime('%Y%m%d%H%M%S')
+fd, __metafile =  tempfile.mkstemp('.dat','dbset.'+tstr,'/tmp')
+os.close(fd)
+
+#エラーメッセージ
+tstr = datetime.now().strftime('%Y%m%d%H%M%S')
+fd, __errfile =  tempfile.mkstemp('.dat','dbset.'+tstr,'/tmp')
+os.close(fd)
+
+#接続情報取得
+conninfo = read_conninfo(__cname)
+if conninfo == None:
+	os.remove(__tempfile)
+	os.remove(__errfile)
+	os.remove(__metafile)
+	sys.exit(1)
+
+
+
+#メタデータ取得
+print >>sys.stderr, "メタデータ取得開始..."
+rt= call_getmeta(__metafile, __table, conninfo, __database)
+if rt != 0:
+        sys.exit(1)
+
+#メタデータ処理（日付フィルド確認＋null)
+metadic = call_meta(__metafile, __table)
+if metadic == None:
+        sys.exit(1)
+
+print >>sys.stderr, "メタデータ取得成功"
+
+print >>sys.stderr, "データ変換開始..."
+#データcleaning
+rt = call_cleaning(__tempfile, __datafile, metadic)
+if rt != 0:
+        sys.exit(1)
+print >>sys.stderr, "データ変換成功"
+
+print >>sys.stderr, "データロード開始..."
+#SQL起動
+rt = call_bcp(__tempfile, __table, conninfo, __database)
+if rt != 0:
+	sys.exit(1)
+print >>sys.stderr, "データロード成功"
+
+#一時ファイル削除
+os.remove(__tempfile)
+os.remove(__errfile)
+os.remove(__metafile)
+sys.exit(0)
+
+
+
+	

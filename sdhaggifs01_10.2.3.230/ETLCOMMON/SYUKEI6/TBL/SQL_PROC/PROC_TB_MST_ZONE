@@ -1,0 +1,18 @@
+DELETE FROM ShelfDB.dbo.TB_Mst_Zone
+
+INSERT INTO ShelfDB.dbo.TB_Mst_Zone
+SELECT 
+      ZoneCD
+      ,ZoneName
+      ,DivisionCD
+      ,PriceAlterFlag
+      ,OrderStopCheckFlag
+      ,IsOrderByExposure
+      ,IsItemFlag
+      ,IsPlatFlag
+      ,Author
+      ,Registered
+      ,Maintainer
+      ,Modified
+FROM RCV_SINMD.dbo.wrk_TB_Mst_Zone WITH(NOLOCK)
+

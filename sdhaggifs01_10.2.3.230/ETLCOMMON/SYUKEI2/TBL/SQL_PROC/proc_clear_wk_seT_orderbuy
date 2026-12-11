@@ -1,0 +1,1 @@
+TRUNCATE TABLE [ETL_db].[dbo].[wk_seT_orderbuy]

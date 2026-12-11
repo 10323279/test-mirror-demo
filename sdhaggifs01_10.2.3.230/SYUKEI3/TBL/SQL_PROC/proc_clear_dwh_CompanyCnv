@@ -1,0 +1,1 @@
+TRUNCATE TABLE [TRIAL_DWH].[dbo].[WK_mst_CompanyCnv_DM]

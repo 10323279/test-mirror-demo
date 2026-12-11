@@ -1,0 +1,118 @@
+#!/bin/bash -xv
+# SALESPURCHASE_SANTYOKU_FUKYU.SHELL >>> 売上復旧分売上仕入伝票作成
+# Usage : SALESPURCHASE_SANTYOKU_FUKYU.SHELL
+# Written by : Tang.Xiaohua
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI1/LV3
+tbld=/SYUKEI1/TBL
+preday=$(sdate yday/-10)  # 昨日より10日前
+#preday=20200918
+yday=$(sdate yday/-1)     # 昨日
+#yday=20200927
+sday=$(sdate today)       # 当日
+#sday=20200915
+shellc=SALESPURCHASE_COMMON_FUKYU_SIRE.SHELL    #  通常分売上仕入作成shell
+shells=SALESPURCHASE.FTPSEND_SIRE               #  仕入伝票転送shell
+
+shld=${HOME}/SYS/SYUKEI1                        #IDCのシールディレクトリ
+cloudshld=${HOME}/SYS                           #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk       #dockerのシールディレクトリ
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}  \
+       ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}    \
+       ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+############################復旧売上データ取得######################################
+:> ${tmp}-Result
+#Cloud Shell実行
+shl=SALESPURCHASE_FUKYU.SHELL
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} >${tmp}-Result
+[ $? -ne 0 ] && ERROR_EXIT
+
+#############################①産直分##############################################
+#①売上仕入伝票作成
+updatetimes=${sday}999999
+sendfile_names=TMDLI0010_${updatetimes}.txt
+trandata_santyoku=/SND/FTP/SLDL/SIRE_SANCHOKU
+:>${trandata_santyoku}/${sendfile_names}
+if [  -s ${tmp}-Result ];then
+  cat ${tmp}-Result                                                                |
+  #1.売上日 2.店舗CD 3.更新日
+  selcol -c1                                                                       |
+  ssort -k1                                                                        |
+  uniq                                                                             |
+  while read day; do
+    shella=SALESPURCHASE_SANTYOKU_FUKYU_URE.SHELL
+    ${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shella} ${day}
+    [ $? -ne 0 ] && exit 1
+    shellf=SALESPURCHASE_SANTYOKU_FUKYU_SIRE.SHELL
+    ${shld}/${shellf} ${uday}
+    [ $? -ne 0 ] && exit 1
+  :;done
+fi
+#②仕入伝票転送
+${shld}/${shells} ${sendfile_names} ${updatetimes} ${sday}
+[ $? -ne 0 ] && exit 1
+#####################################################################################
+
+#############################②通常分##############################################
+#①売上仕入伝票作成
+updatetimec=${sday}999998
+sendfile_namec=TMDLI0010_${updatetimec}.txt
+trandata_common=/SND/FTP/SLDL/SIRE_COMMON
+:>${trandata_common}/${sendfile_namec}
+if [  -s ${tmp}-Result ];then
+  cat ${tmp}-Result                                                                |
+  #1.売上日 2.店舗CD 3.更新日
+  selcol -c1                                                                       |
+  ssort -k1                                                                        |
+  uniq                                                                             |
+  awk '{print "1",$1,$1,$1}'                                                       | 
+  sparallel -n5 ${shld}/${shellc}:%1%2%3%4                                         >${tmp}-ret_info
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ $(awk '$5=="ERROR"' $tmp-ret_info|rowc) -ne 0 ] && ERROR_EXIT
+fi
+#②仕入伝票転送
+${shld}/${shells} ${sendfile_namec} ${updatetimec} ${sday}
+[ $? -ne 0 ] && exit 1
+
+####################################################################################
+
+
+##/////////////////////////////////////////////////////////////////////////
+## 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

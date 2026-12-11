@@ -1,0 +1,209 @@
+#! /bin/bash -xv
+#
+# DATAOUT_PGSQL.WEBUPLOAD.IF >> DBOUT
+# Usage : DATAOUT_PGSQL.WEBUPLOAD.IF <転送管理リストtmp> <表示ラベル> <USERCD> <対象日時分秒>
+#//例 :DATAOUT_PGSQL.WEBUPLOAD.IF  <tmpファイル> <lable> <XXXXXX> <YYYYMMDDHHMMSS>
+#
+#/作成課題：50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20200722
+#/作成者　：jianghuifen
+#/作成内容：ﾌﾟﾛﾓｰｼョﾝ大量データupload
+#/-----------------------------------------------------
+#走行ログの記録
+usercdlog="_"$3
+echo   "${HOME}/LOG/LOG.$(basename $0)_$2${usercdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$2${usercdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 4 ];then
+filelist=$1
+lablename=$2
+usercd=$3
+jikan=$4
+else
+exit 1
+fi
+
+#日付変数
+sday=$(date +%Y%m%d)
+# ディレクトリ定義
+uploaddir=/home/trial/APDATA/PROMOTION_UPLOAD
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+usercdstr="_"${usercd}
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${lablename}${usercdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${jikan}
+  cat ${tmp}-tranlog  |gzip -f >${uploaddir}/${lablename}/${lablename}_${usercd}_${jikan}_LOG.gz
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${lablename}${usercdstr}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${lablename}${usercdstr}_${jobgroup}@${SMART_HOSTNAME}@START@${jikan}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+/home/DB/SQLSVR_CONN                DBサーバー管理ファイル
+${tbld}/${filelist}                 DBOUTのリストUPLOAD用-----処理後リスト
+#${uploaddir}/${lablename}/${lablename}_${usercd}_${jikan}
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送管理ファイルから転送リストを取得
+cat ${tbld}/${filelist}               |
+#1.表示ラベル 2.データ元(UPLOAD) 3.データ先類型 4.データ先 5.データベース 6.臨時表 7.ストアド 8.USERCD 9.有効FLG
+awk '$1=="'${lablename}'"&&$9==1'      |
+#1.表示ラベル 2.データ元(UPLOAD) 3.データ先類型 4.データ先 5.データベース 6.臨時表 7.ストアド 8.USERCD 9.有効FLG
+#重複設定防止ため
+head -n1                              |
+sed 's/{usercd}/'${usercd}'/g'       >${tmp}-fileflg
+#1.表示ラベル 2.データ元(UPLOAD) 3.データ先類型 4.データ先 5.データベース 6.臨時表 7.ストアド 8.USERCD 9.有効FLG
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+[ ! -s ${tmp}-fileflg ] && ERROR_TOUCH
+
+#//ディレクトリの整備
+mkdir -p ${uploaddir}/${lablename}
+
+#//DBサーバー管理ファイル
+cat /home/DB/SQLSVR_CONN                |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+cln                                     |
+awk '$1!~/^#/{print $1,$2,$3,$4}'   |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+kuniq -k1,4                             >${tmp}-config-dbsv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#k  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCエラーファイル
+:>${tmp}-createtable_err
+:>${tmp}-send_err
+:>${tmp}-store_err
+   
+:>${tmp}-tranlog
+cat ${tmp}-fileflg                               |
+#1.表示ラベル 2.データ元(UPLOAD) 3.データ先類型 4.データ先 5.データベース 6.臨時表 7.ストアド 8.USERCD 9.有効FLG
+hrjoin_default -k4 -i@ -M4 ${tmp}-config-dbsv -  |
+#1.表示ラベル 2.データ元(UPLOAD) 3.データ先類型 4.データ先 5.IP 6.ユーザ 7.パスワード 8.データベース 9.臨時表 10.ストアド 11.USERCD 12.有効FLG
+delcol -c3,4                                     >${tmp}-dbfile
+#1.表示ラベル 2.データ元(UPLOAD) 3.IP 4.ユーザ 5.パスワード 6.データベース 7.臨時表 8.ストアド 9.USERCD 10.有効FLG
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+dbcheck=$(selcol -c3 ${tmp}-dbfile|head -n1)
+if [ ${dbcheck} == "@" ];then
+  echo "設定DB エラー" >>${tmp}-tranlog
+  ERROR_TOUCH
+else
+cat ${tmp}-dbfile                      |
+#1.表示ラベル 2.データ元(UPLOAD) 3.IP 4.ユーザ 5.パスワード 6.データベース 7.臨時表 8.ストアド 9.USERCD 10.有効FLG
+while read lablenamefile sourcedir dbip dbuser dbpasswd database tmptable execpro execusercd runstatus ; do
+   #tmptable_true=$(echo ${tmptable}|sed 's/{usercd}/'${usercd}'/g;')
+   tmptable_true=$(echo ${tmptable})
+
+   #//SMARTからDBに転送する
+   #//1.データフィールド編集
+   echo "■転送データのデータ転換" >>${tmp}-tranlog
+   ${sysd}/${lablename}_FILED_UPLOAD.TENKAN ${lablename} ${usercd} ${jikan}      >${tmp}-data
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "${sysd}/${lablename}_FILED_UPLOAD.TENKAN ${lablename} ${usercd} ${jikan} の実行が失敗しました。" >>${tmp}-tranlog
+      ERROR_TOUCH
+   fi
+ 
+   #//臨時表作成
+   echo "■DB中臨時表作成" >>${tmp}-tranlog
+   #//:例:commondb.common.mt_promotion_volumeset_by_store_uptmp{usercd}->:commondb.common.mt_promotion_volumeset_by_store_uptmp10120242
+   cat ${tbld}/DBOUT_CREATETABLE/${lablename}|sed 's/{tmptable_true}/'${tmptable_true}'/g' >${tmp}-createtable-sql
+   jrun_pg -P -s${dbip}:${database}:${dbuser}:${dbpasswd} -q ${tmp}-createtable-sql 2>${tmp}-createtable_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "DB中、${tmptable_true}の作成、失敗しました。" >>${tmp}-tranlog
+      cat ${tmp}-createtable_err  >>${tmp}-tranlog
+      ERROR_TOUCH
+   fi
+
+   #//臨時表クリア後で、転送始まる
+   echo "■臨時表クリア,DBまでの転送" >>${tmp}-tranlog
+   echo "truncate table ${tmptable_true}"|\
+   jrun_pg -P -s${dbip}:${database}:${dbuser}:${dbpasswd} -q-;\
+   [ $? -eq 0 ]&&cat ${tmp}-data           |\
+   #dbset -C ${svname} -d ${database} -t ${tmptable_true} - ; 2>${tmp}-send_err
+   jdfs_pg -P -s${dbip}:${database}:${tmptable_true}:${dbuser}:${dbpasswd} -f- 2>$tmp-send_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "${uploaddir}/${lablename}/${lablename}_${usercd}_${jikan}が${tmptable_true}までの転送、失敗しました。">>${tmp}-tranlog
+      cat ${tmp}-send_err  >>${tmp}-tranlog
+      ERROR_TOUCH
+   fi
+
+   #//DBにストアド処理
+   if [ ${execpro} == "_" ];then
+      echo "■DB中ストアド実行がない >>${tmp}-tranlog"
+   else 
+      echo "■DB中ストアドの実行" >>${tmp}-tranlog
+      echo "select  ${execpro} ('${usercd}')"|\
+      jrun_pg -P -s${dbip}:${database}:${dbuser}:${dbpasswd} -q- 2>${tmp}-store_err
+      if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+         echo "異常なし" >>${tmp}-tranlog
+      else
+         echo "エラー内容：" >>${tmp}-tranlog
+         echo "DB中、${execpro}のストアドの実行、失敗しました。" >>${tmp}-tranlog
+         cat ${tmp}-store_err  >>${tmp}-tranlog
+         ERROR_TOUCH
+      fi
+   fi
+   #//DBに臨時表削除処理
+#   echo "■DB中臨時表削除の実行" >>${tmp}-tranlog
+#   echo "DROP TABLE IF EXISTS ${tmptable_true}" >${tmp}-droptable-sql
+#   jrun_pg -P -s${dbip}:${database}:${dbuser}:${dbpasswd} -q ${tmp}-droptable-sql 2>${tmp}-droptable_err
+#   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+#      echo "異常なし" >>${tmp}-tranlog
+#   else
+#      echo "エラー内容：" >>${tmp}-tranlog
+#      echo "DB中、${tmptable_true}の削除、失敗しました。" >>${tmp}-tranlog
+#      cat ${tmp}-droptable_err  >>${tmp}-tranlog
+#      ERROR_TOUCH
+#   fi
+
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//DB更新成功後、実行状態結果を記録する
+cat ${tmp}-tranlog             |
+gzip -f >${uploaddir}/${lablename}/${lablename}_${usercd}_${jikan}_LOG.gz
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了部分
+#/////////////////////////////////////////////////////////////////////////
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${lablename}${usercdstr}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${lablename}${usercdstr}_${jobgroup}@${SMART_HOSTNAME}@END@${jikan}
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

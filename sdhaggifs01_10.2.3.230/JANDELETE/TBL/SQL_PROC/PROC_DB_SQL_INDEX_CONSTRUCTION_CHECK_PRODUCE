@@ -1,0 +1,1 @@
+IF OBJECT_ID('dbo.JANDELETE_RebuildFragmentedIndexes', 'P') IS NOT NULL DROP PROCEDURE dbo.JANDELETE_RebuildFragmentedIndexes;

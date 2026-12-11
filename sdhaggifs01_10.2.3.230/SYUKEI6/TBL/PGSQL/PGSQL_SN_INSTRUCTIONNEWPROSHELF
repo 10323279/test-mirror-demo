@@ -1,0 +1,30 @@
+DELETE FROM SCHEMA.sn_instruction_new_pro_shelf AS bpi                                
+WHERE EXISTS(                           
+             SELECT *
+             FROM rcv_coresaver.wrk_sn_instruction  wdi
+             WHERE bpi.instruction_id = wdi.instructionid  
+             AND bpi.branch_cd = wdi.branchcd   
+);      
+                                
+INSERT INTO SCHEMA.sn_instruction_new_pro_shelf                               
+  SELECT id
+   , instructionid
+   , branchcd
+   , productcd
+   , shelfno
+   , stage
+   , "range"
+   , stack
+   , face
+   , exposurenum
+   , actualizedflag
+   , actualizeddate
+   , author
+   , maintainer
+   , registered
+   , modified
+   , businesstalksid
+   , reorganizegroupcd
+FROM rcv_coresaver.wrk_sn_instructionnewproshelf                  
+WHERE                           
+    delflag = 0 ;

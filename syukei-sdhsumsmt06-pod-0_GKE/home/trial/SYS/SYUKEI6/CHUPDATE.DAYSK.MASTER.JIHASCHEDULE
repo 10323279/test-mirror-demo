@@ -1,0 +1,189 @@
+#!/bin/bash -xv
+#
+# PJ    : 店舗別の自動発注用スケジュールマスタ LV3作成
+# SHELL : CHUPDATE.DAYSK.MASTER.JIHASCHEDULE >>>店舗別の自動発注用スケジュールマスタ LV3作成
+# Usage : CHUPDATE.DAYSK.MASTER.JIHASCHEDULE
+#
+# Author :   Lv.xuanxuan  / Date :2019-02-19
+# Comment  : 店舗別の自動発注用スケジュールマスタLV3作成
+# Author :   Su.huihui  / Date :2020-04-21
+# Comment  : 店別マスタ履歴データ作成不要
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_ORDER_JIHASCHEDULE
+shld=/home/creat/SYS/SYUKEI6
+shlName=CHUPDATE.DAYSK.MASTER.JIHASCHEDULE.SPARALLEL
+shlPlus=CHUPDATE.DAYSK.MASTER.JIHASCHEDULE.PLUS.SPARALLEL
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+count=6
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+##### 全店の自動発注用スケジュールマスタ 作成
+# パース確報
+[ ! -e ${lv3d}/MST/JIHASCHEDULE/SABUN ] && mkdir -p ${lv3d}/MST/JIHASCHEDULE/SABUN
+
+touchg ${lv3d}/MST/JIHASCHEDULE/SABUN/${sday}.gz
+zcat ${lv3d}/MST/JIHASCHEDULE/SABUN/${sday}.gz                         > ${tmp}-t_sabun
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+mtfile=$(ls ${lv3d}/MST/MTLOGIMAIL/VALID/*.gz | tov | ssort -k1 | tail -n1)
+mtday=$(echo ${mtfile} | sed 's/\// /g;s/.gz//g' | selcol -cNF)
+swait -f ${semd}/CHUPDATE.DAYSK.MASTER.MTLOGIMAIL.${HOSTNAME}.END.${mtday} -T 2359 || exit 1
+
+## 配送便発注洗替管理(店JAN便リスト取る)
+zcat ${mtfile}                                                         |
+# 1.有効開始日 2.有効終了日 3.商品コード 4.店舗コード 5.便 6.削除フラグ 
+# 7.登録日 8.登録時刻 9.登録者ID 10.登録機能コード 11.登録操作コード 
+# 12.更新日 13.更新時刻 14.更新者コード 15.更新機能コード 16.更新操作コード
+kuniq -k3,5                                                            > ${tmp}-jantenbin
+# 1.商品コード 2.店舗コード 3.便
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#差分
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz                           |
+# 1.削除フラグ 2.店舗コード 3.商品コード 4.月曜LT 5.火曜LT 6.水曜LT 7.木曜LT 8.金曜LT
+# 9.土曜LT 10.日曜LT 11.便
+awk '{print sprintf("%020d",$3),sprintf("%04d",$2),$11,$4,$5,$6,$7,$8,$9,$10,$11,$1}' |
+# 1.商品コード 2.店舗コード 3.便 4.月曜LT 5.火曜LT 6.水曜LT 7.木曜LT 8.金曜LT 9.土曜LT
+# 10.日曜LT 11.便 12.削除フラグ 
+tee ${tmp}-sabun                                                       |
+hejoin -k1,3 ${tmp}-jantenbin -                                        |
+delcol -c3                                                             > ${tmp}-tsabun
+# 1.商品コード 2.店舗コード 3.月曜LT 4.火曜LT 5.水曜LT 6.木曜LT 7.金曜LT 8.土曜LT
+# 9.日曜LT 10.便 11.削除フラグ 
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##差分
+kuniq -k1,2 ${tmp}-tsabun                                              |
+# 1.商品コード 2.店舗コード
+hejoin -v -k1,2 - ${tmp}-sabun                                         |
+selrow -e '$3==1'                                                      |
+# 1.商品コード 2.店舗コード 3.便 4.月曜LT 5.火曜LT 6.水曜LT 7.木曜LT 8.金曜LT 9.土曜LT
+# 10.日曜LT 11.便 12.削除フラグ 
+delcol -c3                                                             |
+cat - ${tmp}-tsabun                                                    > ${tmp}-tsabun2
+# 1.商品コード 2.店舗コード 3.月曜LT 4.火曜LT 5.水曜LT 6.木曜LT 7.金曜LT 8.土曜LT
+# 9.日曜LT 10.便 11.削除フラグ
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+kuniq -k1,2 ${tmp}-tsabun2                                             |
+# 1.商品コード 2.店舗コード
+hejoin -v -k1,2 - ${tmp}-sabun                                         |
+# 1.商品コード 2.店舗コード 3.便 4.月曜LT 5.火曜LT 6.水曜LT 7.木曜LT 8.金曜LT 9.土曜LT
+# 10.日曜LT 11.便 12.削除フラグ 
+ssort -k1,3                                                            |
+fstrow -k1,2                                                           |
+delcol -c3                                                             |
+cat - ${tmp}-tsabun2                                                   |
+ssort -k1,2                                                            |
+lstd -k1,2 ${tmp}-t_sabun                                              |
+uniq                                                                   |
+tee ${tmp}-tvalid                                                      |
+# 1.商品コード 2.店舗コード 3.月曜LT 4.火曜LT 5.水曜LT 6.木曜LT 7.金曜LT 8.土曜LT
+# 9.日曜LT 10.便 11.削除フラグ
+gzip                                                                   > ${lv3d}/MST/JIHASCHEDULE/SABUN/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+ 
+##### 2.店舗別の自動発注用スケジュールマスタ 作成
+# 1.店舗フォルダ確保
+kuniq -k2 ${tmp}-tvalid                                                |
+# 1.店舗コード
+tee ${tmp}-stores                                                      |
+while read store; do
+    [ -d ${lv3d}/MST/JIHASCHEDULE_TEN/SABUN/${store} ]  || mkdir -p ${lv3d}/MST/JIHASCHEDULE_TEN/SABUN/${store}
+    [ -d ${lv3d}/MST/JIHASCHEDULE_TEN/VALID/${store} ]  || mkdir -p ${lv3d}/MST/JIHASCHEDULE_TEN/VALID/${store}
+   # [ -d ${lv3d}/MST/JIHASCHEDULE_TEN/RIREKI/${store} ] || mkdir -p ${lv3d}/MST/JIHASCHEDULE_TEN/RIREKI/${store}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 2.店別差分データ作成
+cat ${tmp}-tvalid                                                      |
+# 1.商品コード 2.店舗コード 3.月曜LT 4.火曜LT 5.水曜LT 6.木曜LT 7.金曜LT 8.土曜LT
+# 9.日曜LT 10.便 11.削除フラグ 
+ssort -k2@1                                                            |
+fsplit -z ${lv3d}/MST/JIHASCHEDULE_TEN/SABUN/%2/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 3.店別差分データより店別全件と店別履歴データ更新する
+:> ${tmp}-runHistory
+cat ${tmp}-stores                                                      |
+awk '{print $1,"'${sday}'"}'                                           |
+# 1.店舗CD 2.処理日
+sparallel -n${count} ${shld}/${shlName}:%1%2                           >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$3=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+ls -d ${lv3d}/MST/JIHASCHEDULE_TEN/VALID/[0-9][0-9][0-9][0-9]          |
+tov                                                                    |
+sed 's/\// /g'                                                         |
+selcol -cNF                                                            |
+# 1.全店舗リスト
+hejoin -v -k1 ${tmp}-stores -                                          |
+awk '{print $1,"'${sday}'"}'                                           |
+# 1.店舗CD 2.処理日
+sparallel -n${count} ${shld}/${shlPlus}:%1%2                           >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$3=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,263 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : CHUPDATE.DAYSK.MASTER.DIFBRANCHSALESINFO >>> 3次店別販売差分LV3作成
+# Usage : CHUPDATE.DAYSK.MASTER.DIFBRANCHSALESINFO
+#
+# Author :ChenYuanXin  Date :20170815
+# Alter by : You.Yuanbao / Date : 2017-12-09
+# Comment  : (通常)売価、(通常)販売開始日と(通常)販売終了日の取得ロジック修正
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+#if [ $# -eq 1 ] ; then
+#  smin=$1
+#else
+#  smin=$(date +%Y%m%d%H%M%S)
+#fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+shld=/home/creat/SYS/SYUKEI6
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+smin=$1
+sday=$2
+#sday=${smin:0:8}
+smind=${smin:8:4}
+msday=${smin:0:8}
+yday=$(sdate ${sday}/-1)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+#swait -f ${semd}/CHUPDATE.DAYSK.MASTER.DIFBRANCHSALESINFO_R.${HOSTNAME}.END.${sday}.1900 -T 2359 || exit 1
+
+[ ! -e ${lv3d}/MST/DIFBRANCHSALESINFO/SABUN ] && mkdir -p ${lv3d}/MST/DIFBRANCHSALESINFO/SABUN
+[ ! -e ${lv3d}/MST/DIFBRANCHSALESINFO/RIREKI ] && mkdir -p ${lv3d}/MST/DIFBRANCHSALESINFO/RIREKI
+[ ! -e ${lv3d}/MST/DIFBRANCHSALESINFO/ESC ] && mkdir -p ${lv3d}/MST/DIFBRANCHSALESINFO/ESC
+
+:>${tmp}-tyotatu-koten
+:>${tmp}-tyotatu-kijyun
+:>${tmp}-koten
+:>${tmp}-kijyun
+
+#-------------------------------------店舗商品データ--------------------------
+if [ $(zcat ${lv2d}/MST/MST_PROD_DIFTENPO/${msday}/${smind}.gz | rowc) -gt 0 ] ; then
+    zcat ${lv2d}/MST/MST_PROD_DIFTENPO/${msday}/${smind}.gz                        |
+    # 1.有効開始日 2.有効終了日 3.商品コード 4.店舗コード 5.商品属性用組織区分 6.仕入先コード
+    # 7.仕入原価(税抜) 8.仕入原価(税込) 9.入数 10.入数単位 11.リードタイム 12.便区分 13.納品経路区分
+    # 14.通過在庫区分 15.納品形式区分 16.物流タイプ 17.納品先センターコード 18.最小発注数量 19.最大発注数量
+    # 20.発注開始日 21.発注終了日 22.販売開始指示日 23.発注停止区分 24.返品可フラグ25.伝票振分番号 26.商談ID
+    # 27.条件変更（調達） 28.削除フラグ 29.売価(税抜) 30.売価(税込) 31.販売開始日 32.販売終了日 33.重点管理区分
+    # 34.POS通過不可フラグ 35.ランク売価適用フラグ 36.条件変更（販売）37.削除フラグ 38.売価ランクコード
+    # 39.登録日 40.登録時分秒 41.登録者コード 42.登録機能コード 43.登録操作コード 
+    # 44.更新日 45.更新時分秒 46.更新者コード 47.更新機能コード 48.更新操作コード 49.登録日(販売) 50.登録時分秒
+    # 51.登録者コード52.登録機能コード 53.登録操作コード 54.更新日 55.更新時分秒 56.更新者コード 57.更新機能コード 
+    # 58.更新操作コード 59.店舗名 60.商品名 61.部門コード62.部門名 63.ライン 64.発注停止理由
+    # 65.取引先名称 66.取引先略称
+    awk '$37=="0"{print sprintf("%04d",$4),sprintf("%020d",$3),$30,$30,$31,$32,\
+                        $26,sprintf("%.3f",$7/1000),$36,$51,$56,\
+                        length($50)<5?$49"00"$50:length($50)<6?$49"0"$50:$49$50,\
+                        length($55)<5?$54"00"$55:length($55)<6?$54"0"$55:$54$55}' |
+    # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+    # 7.商談ID 8.仕入原価(税抜) 9.条件変更(販売) 10.登録者コード 11.更新者コード
+    # 12.登録日(販売) 13.更新日
+    ssort -k1,2                                                                   > ${tmp}-tenpo-prod
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    kuniq -k2 ${tmp}-tenpo-prod                                                   > ${tmp}-janlist
+    # 1.商品コード
+    [ $? -eq 0 ] || ERROR_EXIT
+    
+    #------------------------------個店データ作成------------------------------------
+    #販売個店BRANCH_SALESデータ
+    touchg ${lv3d}/MST/BRANCHSALES/VALID/${sday}.gz  
+    zcat ${lv3d}/MST/BRANCHSALES/VALID/${sday}.gz                                 |
+    # 1.商品コード 2.店舗コード 3.処理ID 4.処理明細ID 5.条件区分 6.基準価格
+    # 7.販売開始日 8.販売終了日 9.MD 10.売価ランク区分 11.発生元 12.追加項目１
+    # 13.追加項目２ 14.追加項目３ 15.追加項目４ 16.追加項目５ 17.登録担当者
+    # 18.更新担当者 19.登録日時 20.更新日時 21.削除フラグ
+    hejoin -k1 ${tmp}-janlist                                                     |
+    awk '{print $2,$1,"0"}'                                                       |
+    # 1.店舗CD 2.商品コード 3.販売グループCD
+    ssort -k1,2                                                                   > ${tmp}-sale-koten
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  
+    ijoin -k1,2 ${tmp}-sale-koten ${tmp}-tenpo-prod                               |
+    # 1.店舗コード 2.商品コード 3.販売グループCD 4.売価(税込) 5.売価(税込) 6.販売開始日 7.販売終了日
+    # 8.商談ID 9.仕入原価(税抜) 10.条件変更(販売) 11.登録者コード 12.更新者コード 13.登録日(販売) 14.更新日
+    selcol -c1,2 -c4,7 -c3 -c5,7 -c3 -c8,14                                       > ${tmp}-koten
+    # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+    # 7.販売グループCD 8.売価(税込) 9.販売開始日 10.販売終了日 11.販売グループCD
+    # 12.商談ID 13.仕入原価(税抜) 14.条件変更(販売) 15.登録者コード
+    # 16.更新者コード 17.登録日(販売) 18.更新日
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    kuniq -k1,2 ${tmp}-koten                                                      > ${tmp}-tenjan
+    # 1.店舗コード 2.商品コード
+    [ $? -eq 0 ] || ERROR_EXIT
+    #------------------------------個店データ作成------------------------------------
+    
+    #------------------------------基準データ作成------------------------------------
+    touchg ${lv3d}/MST/PURCHASEGROUPBRANCHES/VALID/${sday}.gz  
+    zcat ${lv3d}/MST/PURCHASEGROUPBRANCHES/VALID/${sday}.gz                       |
+    # 1.調達Grコード 2.拠点コード 3.登録担当者 4.更新担当者 5.登録日時 6.更新日時 7.削除フラグ
+    selcol -c2 -c1                                                                |
+    # 1.拠点コード 2.調達Grコード
+    ssort -k1                                                                     > ${tmp}-group
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ## hrjoin異常防止
+    if [ ! -s ${tmp}-group ]; then
+        echo "* *"         > ${tmp}-group
+    fi
+    
+    hejoin -v -k1,2 ${tmp}-tenjan ${tmp}-tenpo-prod                               |
+    # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+    # 7.商談ID 8.仕入原価(税抜) 9.条件変更(販売) 10.登録者コード 11.更新者コード
+    # 12.登録日(販売) 13.更新日
+    hrjoin -i'0' -k1 ${tmp}-group -                                               |
+    # 1.店舗コード 2.調達Grコード 3.商品コード 4.売価(税込) 5.売価(税込) 6.販売開始日
+    # 7.販売終了日 8.商談ID 9.仕入原価(税抜) 10.条件変更(販売) 11.登録者コード
+    # 12.更新者コード 13.登録日(販売) 14.更新日
+    selcol -c1 -c3 -c4,7 -c2 -c5,7 -c2 -c8,14                                     > ${tmp}-kijyun
+    # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+    # 7.調達Grコード 8.売価(税込) 9.販売開始日 10.販売終了日 11.調達Grコード
+    # 12.商談ID 13.仕入原価(税抜) 14.条件変更(販売) 15.登録者コード 16.更新者コード
+    # 17.登録日(販売) 18.更新日
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  
+    touchg ${lv3d}/MST/DIFBRANCHSALESINFO/SABUN/${sday}_R.gz
+    cat ${tmp}-koten ${tmp}-kijyun                                                |
+    # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+    # 7.販売グループCD 8.売価(税込) 9.販売開始日 10.販売終了日 11.販売グループCD
+    # 12.商談ID 13.仕入原価(税抜) 14.条件変更(販売) 15.登録者コード 16.更新者コード
+    # 17.登録日(販売) 18.更新日
+    awk '$17!=0{print sprintf("%020d",$2=="_"?"0":$2),sprintf("%04d",$1=="_"?"0":$1),\
+                      $3=="_"?"0":$3,$4,$5,$6,\
+                      $15,"0000",sprintf("%02d",$14=="2"?"02":"00"),sprintf("%04d",$7=="_"?"0":$7),\
+                      $8,$9,$10,$15,"0000",sprintf("%04d",$11=="_"?"0":$11),\
+                      $15,$16,$17,$18,"'${smin}'",$12,$13,$14=="2"?"2":0}'        |
+    # 1.商品コード 2.店舗CD 3.(適用)POS売価 4.(適用)基準売価 5.(適用)販売開始日 6.(適用)販売終了日
+    # 7.(適用)MdCD 8.(適用)導入季節 9.(適用)条件区分 10.(適用)販売グループCD
+    # 11.(通常)売価 12.(通常)販売開始日 13.(通常)販売終了日 14.(通常)MdCD 15.(通常)導入季節 16.(通常)販売グループCD
+    # 17.登録担当者 18.更新担当者 19.登録日時 20.更新日時 21.処理日時 22.商談ID 23.仕入原価(税抜) 24.条件変更(販売)
+    substr -c17.1.64 -c18.1.64                                                    |
+    ssort -k1,2                                                                   |
+    lstd -k1,2 <(zcat ${lv3d}/MST/DIFBRANCHSALESINFO/SABUN/${sday}_R.gz)          |
+    tee ${tmp}-tsabun                                                             |
+    gzip                                                                          > ${lv3d}/MST/DIFBRANCHSALESINFO/SABUN/${sday}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    #### TBLのJAN売価更新
+    if [ -s ${tmp}-tsabun ] ; then
+        shlname=CHUPDATE.DAYSK.MASTER.JAN_BAIKA
+        ${shld}/${shlname} ${tmp}-tsabun
+        [ $? -eq 0 ] || ERROR_EXIT
+    fi
+
+
+    #履歴
+    #touchg ${lv3d}/MST/DIFBRANCHSALESINFO/RIREKI/${yday}.gz
+    #zcat ${lv3d}/MST/DIFBRANCHSALESINFO/RIREKI/${yday}.gz                         |
+    # 1.JAN 2.店舗CD 3.(適用)POS売価 4.(適用)基準売価 5.(適用)販売開始日 6.(適用)販売終了日
+    # 7.(適用)MdCD 8.(適用)導入季節 9.(適用)条件区分 10.(適用)販売グループCD 11.(通常)売価
+    # 12.(通常)販売開始日 13.(通常)販売終了日 14.(通常)MdCD 15.(通常)導入季節 16.(通常)販売グループCD
+    # 17.登録担当者 18.更新担当者 19.登録日時 20.更新日時 21.データ作成日 22.商談ID
+    # 23.仕入原価(税抜) 24.条件変更(販売)
+    #cat ${tmp}-tsabun -                                                           |
+    #ssort -k1,2                                                                   |
+    #gzip                                                                          > ${lv3d}/MST/DIFBRANCHSALESINFO/RIREKI/${sday}.gz
+    #[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  
+    #異常データ
+    touchg ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${yday}.gz
+    touchg ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${sday}.gz
+    if [ $(zcat ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${sday}.gz | rowc) -gt 0 ] ; then
+        cat ${tmp}-koten ${tmp}-kijyun                                            |
+        # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+        # 7.販売グループCD 8.売価(税込) 9.販売開始日 10.販売終了日 11.販売グループCD
+        # 12.商談ID 13.仕入原価(税抜) 14.条件変更(販売) 15.登録者コード 16.更新者コード
+        # 17.登録日(販売) 18.更新日
+        awk '$17==0{print sprintf("%020d",$2=="_"?"0":$2),sprintf("%04d",$1=="_"?"0":$1),\
+                          $3=="_"?"0":$3,$4,$5,$6,\
+                          $15,"0000",sprintf("%02d",$14=="2"?"02":"00"),sprintf("%04d",$7=="_"?"0":$7),\
+                          $8,$9,$10,$15,"0000",sprintf("%04d",$11=="_"?"0":$11),\
+                          $15,$16,$17,$18,"'${smin}'",$12,$13,$14}'               |
+        # 1.商品コード 2.店舗CD 3.(適用)POS売価 4.(適用)基準売価 5.(適用)販売開始日 6.(適用)販売終了日
+        # 7.(適用)MdCD 8.(適用)導入季節 9.(適用)条件区分 10.(適用)販売グループCD
+        # 11.(通常)売価 12.(通常)販売開始日 13.(通常)販売終了日 14.(通常)MdCD 15.(通常)導入季節 16.(通常)販売グループCD
+        # 17.登録担当者 18.更新担当者 19.登録日時 20.更新日時 21.処理日時 22.商談ID 23.仕入原価(税抜) 24.条件変更(販売)
+        cat - <(zcat ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${sday}.gz)               |
+        ssort -k1,2                                                               > ${tmp}-esc
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+        cat ${tmp}-esc                                                            |
+        gzip                                                                      > ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${sday}.gz
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  
+    else
+        cat ${tmp}-koten ${tmp}-kijyun                                            |
+        # 1.店舗コード 2.商品コード 3.売価(税込) 4.売価(税込) 5.販売開始日 6.販売終了日
+        # 7.販売グループCD 8.売価(税込) 9.販売開始日 10.販売終了日 11.販売グループCD
+        # 12.商談ID 13.仕入原価(税抜) 14.条件変更(販売) 15.登録者コード 16.更新者コード
+        # 17.登録日(販売) 18.更新日
+        awk '$17==0{print sprintf("%020d",$2=="_"?"0":$2),sprintf("%04d",$1=="_"?"0":$1),\
+                          $3=="_"?"0":$3,$4,$5,$6,\
+                          $15,"0000",sprintf("%02d",$14=="2"?"02":"00"),sprintf("%04d",$7=="_"?"0":$7),\
+                          $8,$9,$10,$15,"0000",sprintf("%04d",$11=="_"?"0":$11),\
+                          $15,$16,$17,$18,"'${smin}'",$12,$13,$14}'               |
+        # 1.商品コード 2.店舗CD 3.(適用)POS売価 4.(適用)基準売価 5.(適用)販売開始日 6.(適用)販売終了日
+        # 7.(適用)MdCD 8.(適用)導入季節 9.(適用)条件区分 10.(適用)販売グループCD
+        # 11.(通常)売価 12.(通常)販売開始日 13.(通常)販売終了日 14.(通常)MdCD 15.(通常)導入季節 16.(通常)販売グループCD
+        # 17.登録担当者 18.更新担当者 19.登録日時 20.更新日時 21.処理日時 22.商談ID 23.仕入原価(税抜) 24.条件変更(販売)
+        cat - <(zcat ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${yday}.gz)               |
+        ssort -k1,2                                                               |
+        gzip                                                                      > ${lv3d}/MST/DIFBRANCHSALESINFO/ESC/${sday}.gz
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+     [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

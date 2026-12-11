@@ -1,0 +1,189 @@
+#!/bin/bash -xv
+#
+# DISTRI_KOSIN.DAYSM.TYOTATUHANBAISEND >>> マスタSVに受信SVの店別TBL更新処理起動
+# Usage : DISTRI_KOSIN.DAYSM.TYOTATUHANBAISEND [<YYYYMMDD>]
+#
+# Written by L.xuanxuan / Date : 2022-04-21
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+shld=${HOME}/SYS                                     # バッチシェルディレクトリ
+jobgrp_total=SMASTER1                                # JOBグループ
+tbld=/${jobgrp_total}/TBL                            # 共通テーブルディレクトリ
+sndtime=$(date +%H%M%S)                              # 送信時分秒
+# 起動日時の定義
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+   exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信先処理コントロールテーブルの作成
+#/////////////////////////////////////////////////////////////////////////
+# テーブル作成リストの取得
+# ${tbld}/LIST.TBLMAKE.DAYSM.TYOTATUHANBAISEND    
+# 1:テーブル名 2:作成元マスタディレクトリ 3:作成元マスタ 4:元マスタのキーフィールド(固定値"1@2")
+# 5:元マスタの属性フィールド 6:最新テーブル対象 7:差分テーブル対象 8:処理時刻(固定値"-")
+# 9:テーブルのキーフィールド数(固定値"2") 10:テーブルのソート順指定(固定値"-") 
+# 11:差分テーブルの更新日フィールド 12:～内容/コメント
+cat ${tbld}/LIST.TBLMAKE.DAYSM.TYOTATUHANBAISEND                     |
+awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6,$7,$8,$9,$10=="-"?$4:$10,$11}' |
+LANG=C sort                                       > $tmp-LIST.TBLMAKE.DAYSM.TYOTATUHANBAISEND
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 配信リストの取得
+# ${tbld}/LIST.DISTRI_TBL.DAYSM.TYOTATUHANBAISEND 
+# 1:テーブル名 2:配信元ディレクトリ 3:配信先JOBGRP名 4:差分/全件フラグ 5:配信対象バッチ時刻 
+# 6:日次/リアルフラグ 7:全グループ生成フラグ
+cat ${tbld}/LIST.DISTRI_TBL.DAYSM.TYOTATUHANBAISEND       |
+awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6,$7}'                |
+LANG=C sort                                               > $tmp-LIST.DISTRI_TBL.DAYSM.TYOTATUHANBAISEND
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 連結
+crossjoin -k1 $tmp-LIST.DISTRI_TBL.DAYSM.TYOTATUHANBAISEND \
+             $tmp-LIST.TBLMAKE.DAYSM.TYOTATUHANBAISEND    > $tmp-LIST.ALL
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:配信元ディレクトリ 3:配信先JOBGRP名 4:差分/全件フラグ 5:配信対象バッチ時刻
+# 6:日次/リアルフラグ 7:全グループ生成フラグ 8:作成元マスタディレクトリ 9:作成元マスタ 
+# 10:元マスタのキーフィールド(固定値"1@2")  11:元マスタの属性フィールド 12:最新テーブル対象 
+# 13:差分テーブル対象 14:処理時刻(固定値"-") 15:テーブルの���ーフィールド数(固定値"2") 
+# 16:ソート順指定(固定値"-") 17:更新日フィールド
+# ※$差分/全件フラグ 1:差分 2:全件    日次/リアルフラグ 1:日次 2:リアル
+
+# 日次差分更新 TBLKOSIN_SABUN.DAY.TYOTATUHANBAIYAKAN用テーブル作成
+awk '$4=="1"&&$6=="1"{print $1,$3,$15,$16,$7}' $tmp-LIST.ALL |
+LANG=C sort                                       |
+uniq                                              > ${tbld}/LIST.TBLKOSIN_SABUN.DAY.TYOTATUHANBAIYAKAN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:配信先JOBGRP名 3:キーフィールド数 4:ソート順 5:全グループ生成フラグ
+
+
+# 日次全件配信 TBLKOSIN_VALID.DAY.TYOTATUHANBAIYAKAN用テーブル作成
+awk '$4=="2"&&$6=="1"{print $1,$3,$7}' $tmp-LIST.ALL |
+LANG=C sort                                       |
+uniq                                              > ${tbld}/LIST.TBLKOSIN_VALID.DAY.TYOTATUHANBAIYAKAN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:配信先JOBGRP名 3:全グループ生成フラグ
+
+
+# リアル差分更新 TBLKOSIN_SABUN.LOOP.TYOTATUHANBAIREAL用テーブル作成
+awk '$4=="1"&&$6=="2"{print $1,$3,$15,$16,$17,$7}' $tmp-LIST.ALL |
+LANG=C sort                                       |
+uniq                                              > ${tbld}/LIST.TBLKOSIN_SABUN.LOOP.TYOTATUHANBAIREAL
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:配信先JOBGRP名 3:キーフィールド数 4:ソート順 5:更新日フィールド 6:全グループ生成フラグ
+
+
+# ※エラー分(リアル全件配信はなし)テーブル作成
+awk '$4=="2"&&$6=="2"{print $1,$2,$3,$4,$5,$6,$7}' $tmp-LIST.ALL \
+                                                  > ${tbld}/LIST.DISTRI_TBL.DAYSM.TYOTATUHANBAISEND.ERROR
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#副サーバの起動不可制限
+#if [ $(svctl -host ${HOSTNAME} -job ${jobgrp_total} -print msflg) == "M" ] ; then
+  # 配信先テーブル日次差分更新の停止
+  shl=TBLKOSIN_SABUN.DAY.TYOTATUHANBAIYAKAN
+  cat ${tbld}/LIST.${shl} |
+  cln |
+  selcol -c2 | LANG=C sort -k1 | uniq |
+  while read job ; do
+     svctl -ctrl C -job ${job} -print host >> $tmp-host.${shl}
+  done
+  for host in $(selcol -c1 $tmp-host.${shl} | LANG=C sort -k1 | uniq ) ; do
+     ssh ${host} "(pkill -f "${shl}")"
+  done
+
+
+  # 配信先テーブル日次全件更新の停止
+  shl=TBLKOSIN_VALID.DAY.TYOTATUHANBAIYAKAN
+  : > $tmp-host.${shl}
+  cat ${tbld}/LIST.${shl} |
+  selcol -c2  | LANG=C sort -k1 | uniq |
+  while read job ; do
+     svctl -ctrl C -job ${job} -print host >> $tmp-host.${shl}
+  done
+  for host in $(selcol -c1 $tmp-host.${shl} | LANG=C sort -k1 | uniq ) ; do
+     ssh ${host} "(pkill -f "${shl}")"
+  done
+
+  # テーブルの配信
+  shl=DISTRI_TBL.DAYSM.TYOTATUHANBAISEND
+  ${shld}/${jobgrp_total}/${shl} ${sday} ${sndtime}
+  [ $? -ne 0 ] && ERROR_EXIT
+  
+
+  # 配信先テーブル日次差分更新の起動
+  shl=TBLKOSIN_SABUN.DAY.TYOTATUHANBAIYAKAN
+  cat ${tbld}/LIST.${shl}  |
+  selcol -c2 | LANG=C sort -k1 | uniq |
+  while read job ; do
+     svctl -ctrl C -job ${job} -print host >> $tmp-host.${shl}
+  done
+  for host in $(selcol -c1 $tmp-host.${shl} |LANG=C sort -k1 | uniq ) ; do
+     ssh ${host} ${shld}/${shl} ${sday} ${sndtime} &
+     [ $? -ne 0 ] && exit 1
+  done
+
+
+  # 配信先テーブル日次全件更新の起動
+  shl=TBLKOSIN_VALID.DAY.TYOTATUHANBAIYAKAN
+  : > $tmp-host.${shl}
+  cat ${tbld}/LIST.${shl}  |
+  selcol -c2  | LANG=C sort -k1 | uniq |
+  while read job ; do
+     svctl -ctrl C -job ${job} -print host >> $tmp-host.${shl}
+  done
+  for host in $(selcol -c1 $tmp-host.${shl} | LANG=C sort -k1 | uniq ) ; do
+     ssh ${host} ${shld}/${shl} ${sday} &
+     [ $? -ne 0 ] && exit 1
+  done
+
+#fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -f $tmp-*
+echo "$(basename $0) exit 0"
+exit 0
+

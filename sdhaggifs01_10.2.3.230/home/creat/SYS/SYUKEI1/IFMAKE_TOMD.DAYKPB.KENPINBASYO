@@ -1,0 +1,84 @@
+#!/bin/bash -xv
+#
+# IFMAKE_TOMD.DAYKPB.KENPINBASYOIN >>>  検品場所修正自動化
+# Usage :IFMAKE_TOMD.DAYKPB.KENPINBASYO <file>
+#
+# Written by zhengjihui /Date:20170626
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -lt 1 -o $# -gt 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+shld=${HOME}/SYS/SYUKEI1               # シェルパス
+logd=${HOME}/LOG                       # ログディレクトリ
+semd=${HOME}/SEMAPHORE                 # セマフォディレクトリ
+sndd=/SND/SCP/MISYUKIN                 # 外部へ転送データディレクトリ
+smdd=/SND/SEMAPHORE                    # 外部へ転送セマフォディレクトリ
+mskd=/SYUKEI1/LV3/MISYUKIN             # 未収金lv3ディレクトリ
+rbtd=/SYUKEI1/LV3/RIBETO               # リベートlv3ディレクトリ
+tbld=${mskd}/TBL                       # テーブルディレクトリ
+mstbld=/SYUKEI1/TBL                    # 共通TBL
+filename=$1                            # 送信データ名称(FTPSEND.DAYMSK.MISYUKIN対応)
+filetime=$(date +%Y%m%d%H%M%S)         # ファイル生成日時
+
+if [ $# -eq 1 ];then
+    sday=$(date +%Y%m%d)                   # 今日
+
+fi
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+  #unlock -f ${mskd}/SYOKAIHISTORY/LOCK.$(basename $0).${filename}
+  
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${sndd}
+mkdir -p ${smdd}
+
+echo "select * from dbDaily.dbo.T_WORK_仕入伝票_取込" |
+jd2s.jar -s10.2.3.106:dbDaily:__REDACTED__:__REDACTED__ -q -       |
+sed 's/ /\t/g'                                        |
+sed 's/_//g' >${sndd}/${filename}_${filetime}.txt
+[ $? -eq 0 ] || ERROR_EXIT
+
+# セマフォファイル作成
+:> ${smdd}/${filename}_${filetime}.txt
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+#rm -Rf ${tmp}-* &>/dev/null
+
+# ロック
+#unlock -f ${mskd}/SYOKAIHISTORY/LOCK.$(basename $0).${filename}
+
+echo "$(basename $0) exit 0"
+exit 0

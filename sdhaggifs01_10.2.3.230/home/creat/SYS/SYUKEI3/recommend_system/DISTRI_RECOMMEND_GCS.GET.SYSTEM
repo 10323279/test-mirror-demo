@@ -1,0 +1,63 @@
+#!/bin/bash -xv
+#
+# DISTRI_RECOMMEND_GCS.GET.SYSTEM >>> Gcsから売RECOMMENDデータ取得
+# Usage : DISTRI_RECOMMEND_GCS.GET.SYSTEM
+#
+# Author : You.yuanbao Date :2022-03-29
+# Comment : 集計SVクラウド化対応
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/RECOMMEND
+rcvd=/RCV/GCS/SDHSUMSMT03/RECOMMEND
+sday=$(date +%Y%m%d)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# IDC上、前回分データ削除
+rm -f ${rcvd}/*
+[ $? -eq 0 ] || ERROR_EXIT
+
+# smart-cloud rclone
+[ -d ${rcvd} ] || mkdir -p ${rcvd}
+rclone copy -v gs:${gcsd}/ ${rcvd}/
+[ $? -eq 0 ] || ERROR_EXIT
+
+# gcsからファイル削除
+rclone delete -v gs:${gcsd}/
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf ${tmp}-*
+exit 0

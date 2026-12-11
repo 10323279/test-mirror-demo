@@ -1,0 +1,15 @@
+SELECT                      
+    StoreCD AS StoreCD,                 
+    ID AS ID,                   
+    ProdCode AS ProdCode,                   
+    ProdName AS ProdName,                   
+    Color AS Color,                 
+    NULL AS Size,                   
+    Quantity AS Quantity,                   
+    InputDate AS InputDate,                 
+    ShelfNo AS ShelfNo,                 
+    UserCode AS UserCode,                   
+    UpdateTime AS UpdateTime                    
+FROM dbo.View_PDAData                       
+WHERE InputDate >= DATEADD(DAY,-3,CONVERT(NVARCHAR,GETDATE(),111))                      
+AND InputDate < CONVERT(NVARCHAR,GETDATE(),111)                     

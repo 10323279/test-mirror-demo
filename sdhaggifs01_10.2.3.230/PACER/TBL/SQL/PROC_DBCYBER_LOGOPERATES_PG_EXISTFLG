@@ -1,0 +1,5 @@
+Select count(*) 
+	From information_schema.tables 
+	Where  table_type = 'BASE TABLE'
+	and table_schema ='public'
+	And table_name ='logoperates_${yyyymm}';

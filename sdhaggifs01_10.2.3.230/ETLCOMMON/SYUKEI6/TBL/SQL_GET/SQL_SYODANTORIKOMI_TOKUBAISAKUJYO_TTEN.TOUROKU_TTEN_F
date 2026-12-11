@@ -1,0 +1,41 @@
+SELECT  
+    right(replicate('0',10)+cast(VMPGB.BizTalksID as varchar),10) AS BizTalksID            
+    ,right(replicate('0',6)+cast(VMPGB.DetailID as varchar),6) AS DetailID
+    ,right(replicate('0',4)+cast(VMPGB.BranchCD as varchar),4) AS BranchCD              
+    ,right(replicate('0',8)+cast(VMPGB.SupplierCD as varchar),8) AS SupplierCD       
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,OrderStartDate,112),' ',''),'-',''),':','')  AS OrderStartDate              
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,OrderEndDate,112),' ',''),'-',''),':','')  AS OrderEndDate                
+    ,cast(MinOrderQty as varchar) AS MinOrderQty               
+    ,cast(MaxOrderQty as varchar) AS MaxOrderQty                    
+    ,right(replicate('0',2)+cast(OrderUnit as varchar),2) AS OrderUnit                 
+    ,cast(OrderUnitQty as varchar) AS OrderUnitQty                 
+    ,right(replicate('0',2)+cast(ShippingType as varchar),2) AS ShippingType             
+    ,right(replicate('0',4)+cast(StoreHouseCD as varchar),4) AS StoreHouseCD                
+    ,cast(round(CostPrice,2)as varchar) AS CostPrice                    
+    ,cast(round(SalePrice,2)as varchar) AS SalePrice                      
+    ,cast(HEAD.BuyerCD as varchar) AS MdCD  
+    ,right(replicate('0',1)+cast(IsRebated as varchar),1) AS IsRebated  
+    ,ISNULL(cast(0 as varchar),'_') AS LimitQty
+    ,ISNULL(cast(round(RebatePrice,2)as varchar),'_') AS RebatePrice   
+    ,ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,VMPGB.RebateStartDate ,112),' ',''),'-',''),':',''),'19000101') AS RebateStartDate1
+    ,ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,VMPGB.RebateEndDate,112),' ',''),'-',''),':',''),'99999999') AS RebateEndDate 
+    ,right(replicate('0',1)+cast(VMPGB.RebateType as varchar),1) AS RebateType
+    ,right(replicate('0',1)+cast(VMPGB.ReturnType as varchar),1) AS ReturnType 
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,'19000101',112),' ',''),'-',''),':','') as ReturnStartDate 
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,'20991231',112),' ',''),'-',''),':','') as ReturnEndDate   
+    ,ISNULL(cast(SortSlipNo as varchar),'_') AS SortSlipNo  
+    ,right(replicate('0',1)+cast(0 as varchar),1) AS IsLimitBargain
+    ,right(replicate('0',4)+cast(VMPGBH.PurchaseGroupCD as varchar),4) AS PurchaseGroupCD 
+    ,right(replicate('0',4)+cast(UG.UpperCD as varchar),4) AS UpperCD  
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(VMPGB.author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author  
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(VMPGB.maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer  
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,VMPGB.registered,120),' ',''),'-',''),':','')  AS registered 
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,VMPGB.modified,120),' ',''),'-',''),':','')  AS modified
+FROM dbo.TrnSpecialPurchaseBranch AS VMPGB
+INNER JOIN dbo.BizTalksHeader HEAD
+ON HEAD.BizTalksID = VMPGB.BizTalksID
+INNER JOIN v_MstPurchaseGroupBranch AS VMPGBH   
+ON VMPGBH.BranchCD = VMPGB.BranchCD   
+INNER JOIN MasterDB.dbo.UpperPurchaseGroups AS UG   
+ON  UG.PurchaseGroupCD = VMPGBH.PurchaseGroupCD 
+WHERE ( VMPGB.OrderDeleteFlg = 2 OR VMPGB.DeleteFlg = 2 ) AND VMPGB.modified >= CONVERT(VARCHAR(10),GETDATE(),111) AND VMPGB.DeleteFlg <> 1

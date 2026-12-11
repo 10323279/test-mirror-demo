@@ -1,0 +1,39 @@
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_Departments
+FROM MasterDB.dbo.Departments
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_SubDepartments
+FROM MasterDB.dbo.SubDepartments
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_Varieties
+FROM MasterDB.dbo.Varieties
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_Items
+FROM MasterDB.dbo.Items
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_SubSegments
+FROM MasterDB.dbo.SubSegments
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_Lines
+FROM MasterDB.dbo.Lines
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_Divisions
+FROM MasterDB.dbo.Divisions
+WHERE 1 = 0;
+
+SELECT * 
+INTO {DB_BK_SCHEMA}.MasterDB_dbo_Organizations
+FROM MasterDB.dbo.Organizations
+WHERE 1 = 0;

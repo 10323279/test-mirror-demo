@@ -1,0 +1,38 @@
+#################################################################################################################################################
+# 機能：確定サーバより各下位サーバへ送信のコントロールマスタ表
+# 1.SND対象データ 2.SND対象データ名 3.ジョブグループ 4.送信方式(scp、rsync) 5.送信種類(SMT、USP)
+# 6.下位データファイル受信パス 7.下位受信データ 8.下位締めファイル受信パス 9.有効FLG (0:無効 1:有効)
+# 5.送信種類(SMT、USP)について
+# SMT: SMARTの標準パスに送信する形、データファイルと締めファイルは同じパスに送信する
+#      通常の送信パスは /RCV/SCP/JOBGROUP/ の形
+# USP: 既存のUSP標準の送信する形、データファイルと締めファイルは分けて送信する
+#      通常の送信パスは データファイル /RCV/DATA/ に、締めファイルは /RCV/SEAMPHORE/ に送信の形    
+##################################################################################################################################################
+DAILY_DAY_CM         DAY_CM           DWH        SCP USP /RCV/DATA                         DAY_CM           /RCV/SEMAPHORE                    0
+DAILY_DAY_D          DAY_D            DWH        SCP USP /RCV/DATA                         DAY_D            /RCV/SEMAPHORE                    0
+DAILY_DAY_DP         DAY_DP           DWH        SCP USP /RCV/DATA                         DAY_DP           /RCV/SEMAPHORE                    0
+DAILY_DAY_H          DAY_H            DWH        SCP USP /RCV/DATA                         DAY_H            /RCV/SEMAPHORE                    0
+DAILY_DAY_PT         DAY_PT           DWH        SCP USP /RCV/DATA                         DAY_PT           /RCV/SEMAPHORE                    0
+DAILY_TM_CM          TM_CM            DWH        SCP USP /RCV/DATA                         TM_CM            /RCV/SEMAPHORE                    0
+DAILY_TM_DP          TM_DP            DWH        SCP USP /RCV/DATA                         TM_DP            /RCV/SEMAPHORE                    0
+DAILY_TM_PT          TM_PT            DWH        SCP USP /RCV/DATA                         TM_PT            /RCV/SEMAPHORE                    0
+REAL_DAY_CM          URERIARU_DAY_CM  DWH        SCP USP /RCV/DATA                         URERIARU_DAY_CM  /RCV/SEMAPHORE                    0
+REAL_DAY_D           URERIARU_DAY_D   DWH        SCP USP /RCV/DATA                         URERIARU_DAY_D   /RCV/SEMAPHORE                    0
+REAL_DAY_DP          URERIARU_DAY_DP  DWH        SCP USP /RCV/DATA                         URERIARU_DAY_DP  /RCV/SEMAPHORE                    0
+REAL_DAY_H           URERIARU_DAY_H   DWH        SCP USP /RCV/DATA                         URERIARU_DAY_H   /RCV/SEMAPHORE                    0
+REAL_DAY_PT          URERIARU_DAY_PT  DWH        SCP USP /RCV/DATA                         URERIARU_DAY_PT  /RCV/SEMAPHORE                    0
+REAL_TM_CM           URERIARU_TM_CM   DWH        SCP USP /RCV/DATA                         URERIARU_TM_CM   /RCV/SEMAPHORE                    0
+REAL_TM_DP           URERIARU_TM_DP   DWH        SCP USP /RCV/DATA                         URERIARU_TM_DP   /RCV/SEMAPHORE                    0
+REAL_TM_PT           URERIARU_TM_PT   DWH        SCP USP /RCV/DATA                         URERIARU_TM_PT   /RCV/SEMAPHORE                    0
+#OTBへ日別単品送信
+DAILY_DAY_PT_OTB     DAY_PT           OTB        SCP USP /RCV/DATA                         DAY_PT           /RCV/SEMAPHORE                    0
+#CRMへ日別ヘッダ、明細送信
+DAILY_DAY_H          DAY_H            CRM        SCP SMT /RCV/SCP/CRM/URE_HEADER           DAY_H            /RCV/SCP/CRM/URE_HEADER           1
+DAILY_DAY_D          DAY_D            CRM        SCP SMT /RCV/SCP/CRM/URE_DETAIL           DAY_D            /RCV/SCP/CRM/URE_DETAIL           1
+#DAILY_DAY_H          DAY_H            CRM02      SCP SMT /RCV/SCP/CRM02/URE_HEADER         DAY_H            /RCV/SCP/CRM02/URE_HEADER         1
+#DAILY_DAY_D          DAY_D            CRM02      SCP SMT /RCV/SCP/CRM02/URE_DETAIL         DAY_D            /RCV/SCP/CRM02/URE_DETAIL         1
+#顧客DNAへ日別ヘッダ、明細送信
+DAILY_DAY_H          DAY_H            UREUP03    SCP SMT /RCV/SCP/UREUP03                  DAY_H            /RCV/SCP/UREUP03                  0
+DAILY_DAY_D          DAY_D            UREUP03    SCP SMT /RCV/SCP/UREUP03                  DAY_D            /RCV/SCP/UREUP03                  0
+#商品管理へ日別客数データ送信
+#DAILY_DAY_CM         DAY_CM           ZKC02      SCP SMT /RCV/SCP/ZKC02/DAILY_DAY_CM       DAY_CM           /RCV/SCP/ZKC02/DAILY_DAY_CM       0

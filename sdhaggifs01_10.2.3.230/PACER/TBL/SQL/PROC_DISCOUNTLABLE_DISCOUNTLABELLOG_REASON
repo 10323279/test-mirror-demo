@@ -1,0 +1,9 @@
+SELECT id, branchcode, employeecd, productcode, discountmodeid, originalprice, 
+       discountedprice, pop, labelcount, 
+       to_char(labelprintdatetime, 'yyyymmddHH24MISS') as labelprintdatetime, 
+       createusercd, to_char(createdatetime, 'yyyymmddHH24MISS') as createdatetime,
+        updateusercd, to_char(updatedatetime, 'yyyymmddHH24MISS') as updatedatetime, reasoncd,
+         to_char(bestbefore, 'yyyymmddHH24MISS') as bestbefore, hourflag
+  FROM discountlable.discountlabellog_reason
+ where labelprintdatetime>=to_date(to_char(('${YYYYMMDD}'::timestamp +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')
+AND 	labelprintdatetime<to_date(to_char('${YYYYMMDD}'::timestamp,'yyyy-mm-dd'),'yyyy-mm-dd');

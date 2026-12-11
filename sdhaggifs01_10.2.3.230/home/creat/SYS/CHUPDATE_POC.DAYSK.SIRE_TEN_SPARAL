@@ -1,0 +1,97 @@
+#!/bin/bash -xv
+# CHUPDATE_POC.DAYSK.STOCK_TEN_SPARAL >>営業在庫計算
+# Usage : CHUPDATE_POC.DAYSK.STOCK_TEN_SPARAL
+# sday: 店別
+#
+# Written by zhang yunfeng / Date: 2023.09.15
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+
+sqld=/home/DB
+pserver=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="stock_poc"'|selcol -c2)
+puser=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="stock_poc"'|selcol -c3)
+ppwd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="stock_poc"'|selcol -c4)
+pdb=stock_poc
+tbl_in=stock.tb_slips_detail
+port=5432
+
+sday=$(date +%Y%m%d)
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+ten=$1
+file=$2
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)*${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#/////////////////////////////////////////////////////////////////////////
+#テーブルデータの削除
+cat <<FIN >${tmp}-sqlscript
+DELETE FROM ${tbl_in}_@ten WHERE deliverydate='@day'::timestamp
+FIN
+
+awk '$6=="'${ten}'"{print $1}'  ${file}              |
+# 1:納品日
+kuniq -k1                                            |
+# 1:納品日
+while read day ;do
+  #テーブルデータの削除
+  sed 's/@ten/'${ten}'/g' ${tmp}-sqlscript |sed 's/@day/'${day:0:8}'/g' >${tmp}-delsql
+  [ $? -eq 0 ] || ERROR_EXIT
+  jrun.jar -P -s${pserver}:${pdb}:${puser}:${ppwd} -q${tmp}-delsql   &> /dev/null
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT ${ten}"データの削除が失敗した"
+:;done
+
+#Postgresへ転送
+:>${tmp}-result
+awk '$6=="'${ten}'"{print $0}'  ${file}              |
+# 1:納品日 2:伝票NO 3:行NO 4:検品場所 5:ベンダーCD 6:店舗CD 7:JAN 8:区分 9:納品数 10:伝票区分 11:物流タイプ 12:伝票日付 13:担当CD 14:転送時間
+fmtfloat -c3,7 -c9,13                                                >${tmp}-result
+# 1:納品日 2:伝票NO 3:行NO 4:検品場所 5:ベンダーCD 6:店舗CD 7:JAN 8:区分 9:納品数 10:伝票区分 11:物流タイプ 12:伝票日付 13:担当CD 14:転送時間
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#データ挿入
+jdfs_pg.jar -P -s${pserver}:${pdb}:${tbl_in}_${ten}:${puser}:${ppwd} -f${tmp}-result   &> /dev/null
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ]|| ERROR_EXIT ${ten}"データ挿入が失敗しました。"
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

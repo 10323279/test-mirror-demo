@@ -1,0 +1,191 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.HOURMDI.MDREADERROR >> MD取込エラーファイル整理
+# Usage : CHUPDATE.HOURMDI.MDREADERROR [<YYYYMMDD> <HH>]
+#
+# Written by luhuabin /Date : 20180315
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# パラメータ判定
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sname=$(basename $0)
+
+lv2d=/SYUKEI1/LV2                                # LV2ディレクトリ
+lv3d=/SYUKEI1/LV3                                # LV3ディレクトリ
+tbld=/SYUKEI1/TBL                                # TBLディレクトリ
+dir=MDREADERROR                                       # エラーファイルディレクトリ
+
+mailcmd=${HOME}/SYS/SYUKEI1/MD_DATACHECK_SENDMAIL
+til=取込異常
+
+# ディフォルト日付：当日
+if [ $# -eq 0 ];then
+  sday=$(date +%Y%m%d)
+  hh=$(date +%H)
+elif [ $# -eq 2 ]; then
+  sday=$1
+  hh=$2
+else
+  echo "Usage: ${sname} [<YYYYMMDD> <HH>]"
+  exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+   exit 1
+}
+NORMAL_EXIT(){
+  echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+  touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+  rm -rf ${tmp}*
+  exit 0
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+
+
+lv2f=${lv2d}/${dir}/${sday}
+mkdir -p ${lv2f}
+ls -1 ${lv2f}                           >${tmp}-dir-file
+# ファイル名
+[ $? -eq 0 ] || ERROR_EXIT
+
+# エラーファイルがない時、終了
+[ ! -s ${tmp}-dir-file ] && NORMAL_EXIT
+
+fdir=${lv3d}/${dir}/ERRFILE/${sday}
+mkdir -p ${fdir}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# ファイル種類ごとに処理する
+cat ${tbld}/MDREADERROR_TYPE            |
+sed '/^#/d'                             |
+cln                                     |
+while read ftype fname flg to cc; do
+  mkdir -p ${fdir}/${ftype}
+  [ $? -eq 0 ] || ERROR_EXIT
+  mkdir -p ${lv3d}/${dir}/FILELIST
+  [ $? -eq 0 ] || ERROR_EXIT
+  touch ${lv3d}/${dir}/FILELIST/${sday}-${ftype}
+  [ $? -eq 0 ] || ERROR_EXIT
+  
+  # 当種類のエラーファイルを洗い出す
+  grep ${ftype} ${tmp}-dir-file         >${tmp}-${ftype}-all
+
+  if [ -s ${tmp}-${ftype}-all ]; then
+    # ファイルコピー
+    cat ${tmp}-${ftype}-all            |
+    while read fp; do
+      cp ${lv2f}/${fp} ${fdir}/${ftype}/
+      [ $? -eq 0 ] || ERROR_EXIT
+    : ; done
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    grep -v -f ${lv3d}/${dir}/FILELIST/${sday}-${ftype} ${tmp}-${ftype}-all >${tmp}-${ftype}-new
+
+    if [ -s ${tmp}-${ftype}-new ]; then
+      files=$(awk '{print "'${lv2f}/'"$1}' ${tmp}-${ftype}-new |toh)
+      zipf=${lv3d}/${dir}/MAILATTACH/$(date +%Y%m%d%H%M%S)-${ftype}.zip
+      zip -j -q ${zipf} ${files}
+      # 担当者へ送信
+      if [ ${flg} -eq 1 ]; then
+        # [ ${cc} == "_" ] && cc=""
+        ${mailcmd} ${to} ${cc} ${zipf} ${til} ${fname}
+        : ;
+      fi
+      # ファイルリスト更新
+      cat ${tmp}-${ftype}-new >>${lv3d}/${dir}/FILELIST/${sday}-${ftype}
+    fi
+  
+    sed -i '/'${ftype}'/d' ${tmp}-dir-file
+  fi
+: ; done
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+# 残ったのは　「その他」ファイル
+if [ -s ${tmp}-dir-file ]; then
+  # ファイル種類ごとに処理する
+  cat ${tbld}/MDREADERROR_TYPE            |
+  sed '/^#/d'                             |
+  cln                                     |
+  selrow -e '$1=="XXXXX"'                 |
+  while read ftype fname flg to cc; do
+    ftype=XXXXX
+    mkdir -p ${fdir}/${ftype}
+    [ $? -eq 0 ] || ERROR_EXIT
+    touch ${lv3d}/${dir}/FILELIST/${sday}-${ftype}
+    [ $? -eq 0 ] || ERROR_EXIT
+    
+    cat ${tmp}-dir-file                   >${tmp}-${ftype}-all
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ -s ${tmp}-${ftype}-all ]; then
+      # ファイルコピー
+      cat ${tmp}-${ftype}-all            |
+      while read fp ftime fn; do
+        cp ${lv2f}/${fp} ${fdir}/${ftype}/${fn}
+        [ $? -eq 0 ] || ERROR_EXIT
+      : ; done
+      [ $? -eq 0 ] || ERROR_EXIT
+
+      grep -v -f ${lv3d}/${dir}/FILELIST/${sday}-${ftype} ${tmp}-${ftype}-all >${tmp}-${ftype}-new
+
+      # ファイルリスト更新
+      if [ -s ${tmp}-${ftype}-new ]; then
+        files=$(awk '{print "'${lv2f}/'"$1}' ${tmp}-${ftype}-new |toh)
+        zipf=${lv3d}/${dir}/MAILATTACH/$(date +%Y%m%d%H%M%S)-${ftype}.zip
+        zip -j -q ${zipf} ${files}
+        # 担当者へ送信
+        if [ ${flg} -eq 1 ]; then
+          # [ ${cc} == "_" ] && cc=""
+          ${mailcmd} ${to} ${cc} ${zipf} ${til} ${fname}
+          : ;
+        fi
+        # ファイルリスト更新
+        cat ${tmp}-${ftype}-new >>${lv3d}/${dir}/FILELIST/${sday}-${ftype}
+      fi
+    fi
+  : ; done  
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+
+# 終了
+rm -rf ${tmp}*
+exit 0

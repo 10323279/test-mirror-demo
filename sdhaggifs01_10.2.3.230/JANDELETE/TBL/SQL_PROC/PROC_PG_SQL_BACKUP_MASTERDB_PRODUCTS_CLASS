@@ -1,0 +1,90 @@
+DELETE FROM {DB_BK_SCHEMA}.masterdb_departments where departmentcd in (
+select distinct departmentcd from masterdb.products 
+where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)
+);
+
+insert INTO {DB_BK_SCHEMA}.masterdb_departments (
+select * from masterdb.departments 
+where departmentcd in (select distinct departmentcd from masterdb.products 
+where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+);
+
+DELETE FROM {DB_BK_SCHEMA}.masterdb_subdepartments p 
+USING (select distinct departmentcd,subdeptcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np
+WHERE p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd;
+
+insert INTO {DB_BK_SCHEMA}.masterdb_subdepartments (
+select p.* from masterdb.subdepartments p 
+inner join (select distinct departmentcd,subdeptcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd
+);
+
+DELETE FROM {DB_BK_SCHEMA}.masterdb_varieties p 
+USING (select distinct departmentcd,subdeptcd,varietycd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+WHERE p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd and p.varietycd=np.varietycd;
+
+insert INTO {DB_BK_SCHEMA}.masterdb_varieties (
+select p.* from masterdb.varieties p 
+inner join (select distinct departmentcd,subdeptcd,varietycd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd and p.varietycd=np.varietycd
+);
+
+DELETE FROM {DB_BK_SCHEMA}.masterdb_items p 
+USING (select distinct departmentcd,subdeptcd,varietycd,itemcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+WHERE p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd and p.varietycd=np.varietycd and p.itemcd=np.itemcd;
+
+insert INTO {DB_BK_SCHEMA}.masterdb_items (
+select p.* from masterdb.items p 
+inner join (select distinct departmentcd,subdeptcd,varietycd,itemcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd and p.varietycd=np.varietycd and p.itemcd=np.itemcd
+);
+
+DELETE FROM {DB_BK_SCHEMA}.masterdb_subsegments p 
+USING (select distinct departmentcd,subdeptcd,varietycd,itemcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+WHERE p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd and p.varietycd=np.varietycd and p.itemcd=np.itemcd;
+
+insert INTO {DB_BK_SCHEMA}.masterdb_subsegments (
+select p.* from masterdb.subsegments p 
+inner join (select distinct departmentcd,subdeptcd,varietycd,itemcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.departmentcd=np.departmentcd and p.subdeptcd=np.subdeptcd and p.varietycd=np.varietycd and p.itemcd=np.itemcd
+);
+
+
+DELETE FROM {DB_BK_SCHEMA}.masterdb_lines 
+where linecd in (
+select distinct linecd from masterdb.departments 
+where departmentcd in (select distinct departmentcd from masterdb.products 
+where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+);
+
+insert INTO {DB_BK_SCHEMA}.masterdb_lines (
+select * from masterdb.lines where linecd in (
+select distinct linecd from masterdb.departments 
+where departmentcd in (select distinct departmentcd from masterdb.products 
+where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+)
+);
+
+DELETE FROM {DB_BK_SCHEMA}.masterdb_divisions p 
+USING (select distinct divisioncd from masterdb.lines li 
+inner join masterdb.departments de 
+on li.linecd=de.linecd 
+where de.departmentcd in (select distinct departmentcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+) np 
+WHERE p.divisioncd=np.divisioncd;
+
+insert INTO {DB_BK_SCHEMA}.masterdb_divisions (
+select p.* from masterdb.divisions p 
+inner join (select distinct divisioncd from masterdb.lines li 
+inner join masterdb.departments de 
+on li.linecd=de.linecd 
+where de.departmentcd in (select distinct departmentcd from masterdb.products where productcd in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+) np 
+on p.divisioncd=np.divisioncd
+);
+
+delete from {DB_BK_SCHEMA}.masterdb_organizations;
+insert INTO {DB_BK_SCHEMA}.masterdb_organizations (select * from masterdb.organizations);
+delete from {DB_BK_SCHEMA}.masterdb_eightregion;
+insert INTO {DB_BK_SCHEMA}.masterdb_eightregion (select * from masterdb.eightregion);
+

@@ -1,0 +1,147 @@
+#!/bin/bash -xv
+#
+# FTPSEND_FTP.MONTH.ZAIKOSIWAKE  >> 在庫仕訳転送
+#  
+# Usage : FTPSEND_FTP.MONTH.ZAIKOSIWAKE YYYYMMDD
+#
+# Written by 10058798 /Date: 20200220
+# Altered by: Jiang.Lan Date :20220128 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG                            # ログディレクトリ
+semd=${HOME}/SEMAPHORE                      # セマフォディレクトリ
+jobgrp=SYUKEI2
+lv3=/${jobgrp}/LV3/ACC
+lv3d=/${jobgrp}/LV3/ACC/ZAIKOSIWAKE
+tbl=/${jobgrp}/TBL
+setday=$1                                   # 日付
+smon=$2
+datanm=$3
+sday=$setday
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT02
+rcvd=/RCV/GCS/SYUKEI2
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# FTP送信処理
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード
+# 7:送信先ディレクトリ 8:コメント
+#/////////////////////////////////////////////////////////////////////////
+rclone copy -v gs:${gcsd}/FTPSEND/ZAIKOSIWAKE/TRN_JOURNAL_${datanm}_${smon}.gz ${rcvd}/
+#GCSから送信TBL取得
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v gs:${gcsd}/FTPSEND/ZAIKOSIWAKE/LIST.DISTRI_LIST.DAY.ZAIKOSHIWAKE ${rcvd}/
+#GCSから送信TBL取得
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 受信用コマンドファイル作成
+zcat ${rcvd}/TRN_JOURNAL_${datanm}_${smon}.gz                  |
+#1:会社コード 2:作成アプリケーション 3:作成アプリケーション分類 4:並列処理用キー 5:作成アプリケーション番号
+#6:修正元作成アプリケーション番号 7:元帳区分 8:仕訳種類 9:訂正区分 10:間接税計算区分
+#11:計上日 12:伝票摘要 13:起票組織コード 14:計上組織コード 15:照合キー 16:取引先コード
+#17:社員コード 18:債権債務明細消込フラグ 19:行番号 20:貸借区分 21:勘定科目コード 22:補助科目コード
+#23:残高明細管理状態 24:入力金額 25:基準金額 26:入力税額 27:基準税額 28:税処理区分
+#29:間接税コード 30:通貨コード 31:明細摘要 32:入金支払手段コード 33:入金支払予定日
+#34:社内口座コード 35:決済日 36:振込先金融機関コード 37:振込先店舗コード 38:振込先預金種別
+#39:振込先口座番号 40:振込先口座名義人名 41:手数料負担区分 42:分析テキスト 43:会計種類
+kuniq -k1@43                                                                   |
+#1:会社コード 2：会計種類
+while read companycode flg ;do
+  sed '/^#/d' ${rcvd}/LIST.DISTRI_LIST.DAY.ZAIKOSHIWAKE                         |
+  #1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード
+  #7:送信先ディレクトリ 8:コメント
+  #
+  selrow -e '$1=="'$datanm'"'                                                  |
+  awk '$1!~/^#/{print $2,$3,$4,$5,$6,$7}'                                      |
+  #1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ
+  sed -e 's/\${setday}/'${setday}'/g'                                          |
+  sed -e 's/\${companycode}/'${companycode}'/g'                                |
+  sed -e 's/\${flg}/'${flg}'/g'                                     >${tmp}-list
+  #1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ
+  [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+  cat ${tmp}-list                                                             |
+  while read sndd file rhost ftpuser ftppw ftpdir ; do
+    rclone copy -v gs:${gcsd}/FTPSEND/ZAIKOSIWAKE/${file} ${rcvd}/
+    #GCSから送信対象取得
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    if [ -e ${rcvd}/${file} ] ;then
+
+cat << FIN > $tmp-command
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${rcvd}
+bin
+put ${file}
+quit
+FIN
+
+      # ファイルの送信起動
+      ftp -i -n -v ${rhost} < $tmp-command > ${tmp}-ftpret 2>&1
+      [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { echo ${file} NG >> $tmp-errorfile ; }
+      # FTP実施結果から "226 Transfer complete." の行数を取得する
+      ftp_kekka=$(cat ${tmp}-ftpret | grep '^226 Transfer complete' | rowc )
+      [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { echo ${file} NG >> $tmp-errorfile ; }
+      # 成功チェック
+      [ ${ftp_kekka} -ne 1 ] && { echo ${file} NG >> $tmp-errorfile ; }
+    else
+      echo ${file} NG >> $tmp-errorfile
+    fi
+
+    mkdir -p /RCV/STOCK/GCS/${sday}
+    mv ${rcvd}/${file} /RCV/STOCK/GCS/${sday}
+    #転送後、STOCKへ移動
+    [ $? -eq 0 ] || ERROR_EXIT
+      
+    rclone delete -v gs:${gcsd}/FTPSEND/ZAIKOSIWAKE/${file}
+    #GCSの削除ファイル
+    [ $? -eq 0 ] || ERROR_EXIT
+
+  : ; done
+: ; done
+
+[ ! -s $tmp-errorfile ] || ERROR_EXIT
+
+mv ${rcvd}/TRN_JOURNAL_${datanm}_${smon}.gz /RCV/STOCK/GCS/${sday}
+mv ${rcvd}/LIST.DISTRI_LIST.DAY.ZAIKOSHIWAKE /RCV/STOCK/GCS/${sday}
+#転送後、STOCKへ移動
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone delete -v gs:${gcsd}/FTPSEND/ZAIKOSIWAKE/TRN_JOURNAL_${datanm}_${smon}.gz
+rclone delete -v gs:${gcsd}/FTPSEND/ZAIKOSIWAKE/LIST.DISTRI_LIST.DAY.ZAIKOSHIWAKE
+#GCSの削除ファイル
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -Rf ${tmp-}* &> /dev/null
+exit 0

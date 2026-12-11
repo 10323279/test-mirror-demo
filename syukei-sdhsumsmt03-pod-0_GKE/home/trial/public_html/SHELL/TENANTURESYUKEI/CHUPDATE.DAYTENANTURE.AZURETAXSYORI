@@ -1,0 +1,94 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAYTENANTURE.AZURETAXSYORI >>> テナント売上加工
+# Usage : CHUPDATE.DAYTENANTURE.AJYURUTAXSYORI
+# Written by weiyongmei 20201021
+#////////////////////////////////////////////////////////////////////
+# 初期設定
+#///////////////////////////////////////////////////////////////////
+#環境変数設定
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+#ログディレクトリ定義
+logd=/home/trial/AP/TENANTURESYUKEI/LOG
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+tbld=/SYUKEI3/TBL              # 共通テーブルディレクトリ
+lv3d=/SYUKEI3/LV3                               # LV3ディレクトリ
+jbgrop=${lv3d}/TENANTURESYUKEI                  # 日々テナント売上
+trnd=${lv3d}/DAILY_DAY_D                        # 日別売上集計
+mstd=${jbgrop}/MST                              #　マスタディレクトリ                      
+shld=/home/trial/AP/SHELL/TENANTURESYUKEI       #シェールディレクトリ
+pompd=/home/trial/APDATA/TENANTURESYUKEI/POMPA/DATA #日々売上データ
+if [ $# -eq 2 ] ; then
+    branch=$1
+    saleday=$2
+else
+    exit 1
+fi
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  exit 1
+}
+### ---------売上情報加工----------------------------------
+[ ! -e ${trnd}/${saleday}/${branch}.gz ] && exit 0
+[ ! -d ${pompd}/${saleday} ] && mkdir -p ${pompd}/${saleday}
+zcat ${trnd}/${saleday}/${branch}.gz                                                   |
+ #1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.取引明細番号  7.財務計上日 
+ #8.計上会社CD 9.売上日時 10.JAN 11.税区分 12.ラインCD 13.部門CD  14.ミニ部門CD 15.品種CD  
+ #16.品目CD 17.原単価 18.売単価 19.原価額 20.売上数量 21.売上金額 22.税金額 23.売価変更タイプ 
+ #24.値割数量 25.値割金額  26.システムロス金額 27.レジラインCD 28.レジ部門CD 29.レジ原単価 
+ #30.レジ売単価 31.ベンダーCD 32.単品ポイント 33.部門倍率ポイント 34.更新日時      
+selcol -c1,2 -c13 -c8 -c10 -c21,22                                                     |
+ # 1.売れ日　2.拠点CD（店CD）　3.部門　4.計上会社CD 5.JAN　6.売上金額　7.税金額
+hejoin -k2,3 <(cat ${mstd}/MSTTENPOTENANT|selcol -c2,3|kuniq -k1,2|ssort -k1,2) -      |
+ # 1.売れ日　2.拠点CD（店CD）　3.部門 4.テナント会社 5.JAN　6.売上金額　7.税金額
+selcol -c2 -c5 -c1 -c4 -c6,7                                                           |
+ #1.拠点CD（店CD） 2.JAN 3.売れ日 4.テナント会社 5.売上金額　6.税金額
+ssort -k1,4                                                                            |
+sumup -k1,4 -c5,6                                                                      |
+hrjoin -i_  -k2 <(cat ${tbld}/JAN_ZEIRITU|ssort -k1) -                                 |
+#1.拠点CD（店CD） 2.JAN 3.税率 4.売れ日 5.テナント会社 6.売上金額　7.税金額
+tee ${tmp}-tenantSalesjantax_${branch}                                                 |
+#税率あり
+awk  '$3!="_"{print $1,$2,$4,$5,$3,$6,$7}'                                            >${tmp}-tenantSalesresult_${branch}
+#1.拠点CD（店CD） 2.JAN 3 .売れ日 4.テナント会社 5.税率 6.売上金額　7.税金額
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#1.拠点CD（店CD） 2.JAN 3.税率 4.売れ日 5.テナント会社 6.売上金額　7.税金額 
+#JAN税率なし件数
+awk '$3=="_"  {print $1,$2,$4,$5,$6,$7}' ${tmp}-tenantSalesjantax_${branch}           >${tmp}-tenantSalesjanTax_no_${branch}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+if [ $(rowc ${tmp}-tenantSalesjanTax_no_${branch}) -ne 0 ] ;then
+   cat ${tmp}-tenantSalesjanTax_no_${branch}                                           |
+   awk '{if ($6!=$7) {print $1,$2,$4,$5,sprintf("%0.4f",$7/($6-$7)),$6,$7}\
+      else {print $1,$2,$4,$5,0,$6,$7}}'                                               |
+   #1.拠点CD（店CD） 2.JAN 3.売れ日 4.テナント会社 5.計算した税率(税金額/(売上金額-税金額) 6.売上金額　7.税金額
+   crossjoin - <(cat ${tbld}/JAN_ZEIRITU|awk '$2!=0'|kuniq -k2)                        |
+   # 1.拠点CD（店CD） 2.JAN 3.売れ日 4.テナント会社.計算した税率 6.売上金額　7.税金額 8.消費税(8,10)
+   awk '{print $1,$2,$3,$4,$5,$6,$7,sprintf("%0.4f",$8/100-$5),$8}'                    |
+   # 1.拠点CD（店CD） 2.JAN 3.売れ日　4.テナント会社.計算した税率 6.売上金額　7.税金額 8.税差の計算 9.消費税(8,10)
+   awk '{if ($8<0) {print $1,$2,$3,$4,$6,$7,-$8,$9}\
+     else {print $1,$2,$3,$4,$6,$7,$8,$9}}'                                            |
+   # 1.拠点CD（店CD） 2.JAN 3.売れ日　4.テナント会社 5.売上金額　6.税金額 7.税差の計算(絶対値) 8.消費税(8,10)
+   ssort -k1,7                                                                         |
+   fstrow -k1,4                                                                        |
+   # 1.拠点CD（店CD） 2.JAN 3.売れ日　4.テナント会社 5.売上金額　6.税金額 7.税差の計算(絶対値) 8.消費税(8,10)
+   selcol -c1,4 -c8 -c5,6                                                              >>${tmp}-tenantSalesresult_${branch}
+   #1.拠点CD（店CD） 2.JAN 3 .売れ日 4.テナント会社 5.税率 6.売上金額　7.税金額
+fi
+awk '{print $4,$1,$2,$3,$5,$6,$6-$7,$7}'  ${tmp}-tenantSalesresult_${branch}           |
+#1.テナント会社 2.拠点CD（店CD） 3.JAN 4.売れ日5.税率 6.売上金額　7.売上税抜金額 8.税金額
+fmtfixed -w2 -c5                                                                       |
+fmtfixed -w4 -c1                                                                       |
+ssort -k1,5                                                                            |
+sumup -k1,5 -c6,8                                                                      |
+gzip -f >${pompd}/${saleday}/${branch}.gz
+#1.テナント会社 2.拠点CD（店CD） 3.JAN 4.売れ日5.税率 6.売上金額　7.税金額
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+#/////////////////////////////////////////////////////////////////////////
+# 終了
+rm -f $tmp-*
+exit 0

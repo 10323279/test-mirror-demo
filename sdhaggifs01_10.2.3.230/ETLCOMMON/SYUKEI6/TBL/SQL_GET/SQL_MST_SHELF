@@ -1,0 +1,75 @@
+SELECT DISTINCT s.BranchCD,
+	s.ShelfNO,
+	s.Stage,
+	s.Range,
+	s.Face,
+	s.ProductCD,
+        REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR(10),s.SaleStart,120),' ',''),'-',''),':','') as SaleStart,
+	s.PileNum,
+	s.ExposureMaxNum,
+	s.DuplicationFlag,
+	s.MaintainerCode,
+        REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,s.Modified,120),' ',''),'-',''),':','') as Modified,
+	s.OrderUserType,
+	s.NewRange,
+	s.Stack,
+	'0'
+FROM ShelfDB.dbo.mst_shelf AS s WITH(NOLOCK)
+INNER JOIN (
+      SELECT DISTINCT a.* 
+	  FROM (
+           SELECT DISTINCT 
+               BranchCD,
+               ShelfNO 
+           FROM ShelfDB.dbo.mst_shelf WITH(NOLOCK)
+           WHERE CAST(Modified AS DATE) >= CAST(GETDATE() - 3 AS DATE) OR CAST(SaleStart AS DATE) >= CAST(GETDATE() - 5 AS DATE) 
+           UNION ALL
+           SELECT DISTINCT 
+               BranchCD,
+               ShelfNO  
+           FROM ShelfDB.dbo.MST_ShelfHistory WITH(NOLOCK)
+           WHERE CAST(Registered AS DATE) >= CAST(GETDATE() - 3 AS DATE) OR CAST(SaleStart AS DATE) >= CAST(GETDATE() - 5 AS DATE)
+      ) AS a
+) AS b
+ON s.BranchCD = b.BranchCD 
+AND s.ShelfNO = b.ShelfNO 
+UNION ALL
+SELECT DISTINCT 
+	b.BranchCD,
+	b.ShelfNO,
+	ISNULL(s.Stage,0),
+	ISNULL(s.Range,0),
+	ISNULL(s.Face,0),
+	ISNULL(s.ProductCD,'0'),
+        REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR(10),GETDATE(),120),' ',''),'-',''),':','') as SaleStart,
+	s.PileNum,
+	s.ExposureMaxNum,
+	s.DuplicationFlag,
+	s.MaintainerCode,
+        REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','') as Modified,
+	s.OrderUserType,
+	s.NewRange,
+	s.Stack,
+	'1' 
+FROM
+(
+      SELECT DISTINCT a.* 
+	  FROM (
+           SELECT DISTINCT 
+               BranchCD,
+               ShelfNO 
+           FROM ShelfDB.dbo.mst_shelf WITH(NOLOCK)
+           WHERE CAST(Modified AS DATE) >= CAST(GETDATE() - 3 AS DATE) OR CAST(SaleStart AS DATE) >= CAST(GETDATE() - 5 AS DATE)
+           UNION ALL
+           SELECT DISTINCT 
+               BranchCD,
+               ShelfNO  
+           FROM ShelfDB.dbo.MST_ShelfHistory WITH(NOLOCK)
+           WHERE CAST(Registered AS DATE) >= CAST(GETDATE() - 3 AS DATE) OR CAST(SaleStart AS DATE) >= CAST(GETDATE() - 5 AS DATE)
+      ) AS a
+) AS b
+LEFT JOIN ShelfDB.dbo.mst_shelf AS s WITH(NOLOCK)
+ON s.BranchCD = B.BranchCD 
+AND s.ShelfNO = B.ShelfNO 
+where s.BranchCD is null and s.ShelfNO is null
+

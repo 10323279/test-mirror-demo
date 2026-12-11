@@ -1,0 +1,129 @@
+#!/bin/bash
+#
+# GET_TABACO_MASTER_TO_JANTAXLIST.sh >>> 存储过程执行、DB数据抽出及 FTP 覆盖传输 (含远程FTP备份与1天清理)
+#
+# Written by [10223974 張 子旭] 20260724
+# Updated: 20260724 (分离连接配置文件 GET_TABACO_MASTER_TO_POS.conf)
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定 (初始设定)
+#/////////////////////////////////////////////////////////////////////////
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:/opt/mssql-tools/bin:/opt/mssql-tools18/bin:${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# FTP 指令文件含明文密码，限制为仅本人可读
+umask 077
+
+prog=$(basename "$0")
+ts=$(date +%Y%m%d_%H%M%S)
+
+# -----------------------------------------------------------------------
+# 读取外部配置文件
+# -----------------------------------------------------------------------
+CONFIG_FILE="/SYUKEI6/TBL/LIST.GET_TABACO_MASTER_TO_JANTAXLIST"
+
+if [ ! -f "${CONFIG_FILE}" ]; then
+    echo "ERROR: Configuration file ${CONFIG_FILE} not found." >&2
+    exit 1
+fi
+. "${CONFIG_FILE}"
+
+for v in FTP_HOST FTP_USER FTP_PASS FTP_DIR TARGET_FILE_NAME; do
+    if [ -z "${!v}" ]; then
+        echo "ERROR: ${v} is not defined in ${CONFIG_FILE}." >&2
+        exit 1
+    fi
+done
+
+# 処理日付の取得
+if [ $# -eq 1 ]; then
+    sday=$1
+else
+    sday=$(date +%Y%m%d)
+fi
+
+tmp=/tmp/${prog}.${ts}_$$
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI6/LV3/MST
+
+shld=${HOME}/SYS/SYUKEI6
+SQLCMD_CMD=$(which sqlcmd 2>/dev/null || echo "/opt/mssql-tools/bin/sqlcmd")
+file=MST_MST_JAN_INCLUSIVE_TAX_TARGET
+
+# 日志目录必须先于 exec 重定向创建
+mkdir -p "${logd}" "${semd}"
+exec 2> "${logd}/LOG.${prog}.${ts}_$$"
+
+trap 'rm -f "${tmp}"-*' EXIT
+
+LOG(){
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] [$1] $2"
+}
+
+ERROR_EXIT(){
+    LOG ERROR "$1"
+    touch "${semd}/${prog}.${HOSTNAME}.ERROR.${sday}"
+    exit 1
+}
+
+# FTP 指令脚本的公共头部（登录 + 切目录 + 二进制模式）
+FTP_BEGIN(){
+    printf 'user %s %s\ncd %s\nbin\n' "${FTP_USER}" "${FTP_PASS}" "${FTP_DIR}"
+}
+
+# $1=指令文件 $2=输出文件；返回值表示数据传输是否完成(226)
+FTP_RUN(){
+    /usr/bin/ftp -i -n -v "${FTP_HOST}" < "$1" > "$2" 2>&1
+    grep -q '^226 ' "$2"
+}
+
+echo "${HOSTNAME} ${prog}_${sday} START $(date +%Y%m%d%H%M%S)" >> "${logd}/UPCNT"
+touch "${semd}/${prog}.${HOSTNAME}.START.${sday}"
+
+#/////////////////////////////////////////////////////////////////////////
+# 1. DBから tabaco_master データの処理
+#/////////////////////////////////////////////////////////////////////////
+shl=GET_TABACO_MASTER
+LOG INFO "Start processing ${shl} with parameter: JANTAX"
+
+if ! "${shld}/${shl}" JANTAX; then
+    ERROR_EXIT "${shl} execution failed."
+fi
+LOG INFO "${shl} executed successfully."
+
+target_gz="${lv3d}/${file}/${sday}.gz"
+if [ ! -f "${target_gz}" ]; then
+    ERROR_EXIT "Target gz file not found: ${target_gz}"
+fi
+
+db_file="${tmp}-db_formatted.txt"
+LOG INFO "Decompressing ${target_gz} to ${db_file}"
+if ! zcat "${target_gz}" > "${db_file}"; then
+    ERROR_EXIT "Failed to decompress ${target_gz}."
+fi
+if [ ! -s "${db_file}" ]; then
+    ERROR_EXIT "Decompressed file is empty: ${db_file}"
+fi
+LOG INFO "Decompression completed."
+#/////////////////////////////////////////////////////////////////////////
+# 2. FTP経由でDB抽出ファイルを直接上書き送信
+#/////////////////////////////////////////////////////////////////////////
+{
+    FTP_BEGIN
+    echo "put ${db_file} ${TARGET_FILE_NAME}"
+    echo "quit"
+} > "${tmp}-ftp-put"
+
+if ! FTP_RUN "${tmp}-ftp-put" "${tmp}-ftpret-put"; then
+    ERROR_EXIT "Failed to upload ${TARGET_FILE_NAME} to FTP (${FTP_HOST})"
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理 (收尾)
+#/////////////////////////////////////////////////////////////////////////
+echo "${HOSTNAME} ${prog}_${sday} END    $(date +%Y%m%d%H%M%S)" >> "${logd}/UPCNT"
+touch "${semd}/${prog}.${HOSTNAME}.END.${sday}"
+LOG INFO "Finished successfully."
+exit 0

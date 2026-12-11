@@ -1,0 +1,19 @@
+SELECT		
+	right(replicate('0',4)+cast(SORT_NO as varchar),4) AS SORT_NO,	
+	right(replicate('0',1)+cast(FRESH_FLG as varchar),1) AS FRESH_FLG,	
+	right(replicate('0',1)+cast(JIGYOBUDIV_FLG as varchar),1) AS JIGYOBUDIV_FLG,	
+	right(replicate('0',4)+cast(JIGYOBUDIV_CD as varchar),4) AS JIGYOBUDIV_CD,	
+	CASE WHEN LEN(RTRIM(LTRIM(ISNULL(KOUMOKU_NM,''))))=0 THEN '_'                            	
+		ELSE                    
+		REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(KOUMOKU_NM, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS KOUMOKU_NM,
+	CASE WHEN LEN(RTRIM(LTRIM(ISNULL(author,''))))=0 THEN '_'                            	
+		ELSE                    
+		REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS author,
+	CASE WHEN LEN(RTRIM(LTRIM(ISNULL(maintainer,''))))=0 THEN '_'                            	
+		ELSE                    
+		REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS maintainer,
+	REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered,	
+	REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified	
+FROM		
+	DWH_db.dbo.M_SORT_JIGYOBUDIV WITH(NOLOCK)
+
