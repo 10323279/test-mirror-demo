@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE configuration
+  PUBLIC "-//mybatis.org//DTD Config 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-config.dtd">
+<configuration>
+	<settings>
+		<setting name="callSettersOnNulls" value="true" />
+	</settings>
+	<typeAliases>
+		<typeAlias type="jp.trial.tayers.dao.mybatis.ProxoolDataSourceFactory"
+			alias="PROXOOL" />
+	</typeAliases>
+
+	<environments default="default">
+		<environment id="default">
+			<transactionManager type="JDBC" />
+			<dataSource type="PROXOOL">
+				<property name="proxool-alias" value="postgres" />
+			</dataSource>
+		</environment>
+		<environment id="test">
+			<transactionManager type="JDBC" />
+			<dataSource type="PROXOOL">
+				<property name="proxool-alias" value="test" />
+			</dataSource>
+		</environment>
+	</environments>
+	
+	<mappers>
+	    <mapper resource="com/tre/common/fm/ProcMapper.xml" />
+	</mappers>
+
+</configuration>

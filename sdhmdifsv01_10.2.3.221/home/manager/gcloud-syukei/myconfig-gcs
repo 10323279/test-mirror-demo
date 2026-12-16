@@ -1,0 +1,47 @@
+################################################################################
+#
+# myconfig-gcs
+#　外部IF FTP転送先の詳細を定義する
+# COMPRESS 0：圧縮なし　1：　Windows用ZIP圧縮ファイル　2:Linux用ｇｚ圧縮ファイル
+################################################################################
+
+#共通なFTPサーバーの情報
+COMMON:FTPIP=10.100.1.99
+COMMON:FTPUSER=tcmd
+COMMON:FTPPWD=tcmd001
+COMMON:FTPDIR=TCMD
+
+#共通な送信用ディレクトリ
+#10.100.2.92  テスト機の設定
+COMMON:OPTD=/share/TCMDshare/RUN01/OSYSIF/SEND
+COMMON:OPTT=/share/TCMDshare/RUN01/OSYSIF/SENT
+
+################################################################################
+# 個別設定
+################################################################################
+
+#------------------------------------------------------------------------------#
+
+# SKS_TRAN_SIRE_仕入伝票 設定者：劉征 設定日：2016/01/12
+
+#------------------------------------------------------------------------------#
+
+SKS_TRAN_SIRE:CMDNAME=仕入伝票
+
+SKS_TRAN_SIRE:FILEDIR=TRAN
+
+SKS_TRAN_SIRE:FILENAME=SIRE_TEST
+
+SKS_TRAN_SIRE:COMPRESS=2
+
+SKS_TRAN_SIRE:FTPIP=10.100.2.138
+
+SKS_TRAN_SIRE:FTPUSER=sks_tmd
+
+SKS_TRAN_SIRE:FTPPWD=sks_tmd@2015
+
+SKS_TRAN_SIRE:FTPDIR=SKS
+
+SKS_TRAN_SIRE:GCSDIR=gs:rcv-trc-dwh-dev/SDHSUMSMT05/RCV/FTP/SKS
+
+SKS_TRAN_SIRE:SVNAME=sdhsumsmt05

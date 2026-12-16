@@ -1,0 +1,102 @@
+#!/bin/bash -xv
+#
+#
+# Written by zhangqiang / Date : 20200907
+# Written by shasha / Date : 20201124 在庫数追加
+# Modified by JiangLan /Date : 20221118 基幹ｸﾗｳﾄﾞ化対応
+
+HOME=/home/creat
+# mkdir -p ${HOME}/LOG/
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+sday=$(date +%Y%m%d)                         # 日付
+yday=$(date -d '-1 days' +%Y%m%d)                         # 日付
+
+dhome=/home/creat/SYS/SYUKEI6/recommend_system
+dir=/home/creat/SYS/SYUKEI6/recommend_system/activeItem
+dirmoto=/home/creat/SYS/SYUKEI6/recommend_system/activeItem/$sday
+# dirsaki=/recommend/transferresult/activeItem
+dirzaikou=/recommend/zaikou/$sday
+filename=MST_ORDER_ACTIVEJAN
+filenameSend=activeItem
+gcsd=/snd-trc-dwh-prd/SDHSUMSMT06/SCPSEND/RECOMMEND
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+[ -d ${dhome} ] || mkdir -p ${dhome}
+[ -d ${dir} ] || mkdir -p ${dir}
+
+if [ -f $dhome/activeItem*.tgz ] ;then
+   rm -f $dhome/activeItem*.tgz
+fi
+
+zcat /RCV/STOCK/SKS/MST/${yday}/${filename}_*.CSV.gz     |
+csv_text                                                 |
+awk '{if($1==0) print $0}'                               |
+sed '1d'                                                 |
+fmtfixed -w4 -c2                                         |
+fmtfixed -w20 -c3                                        >${dir}/MST_ORDER_ACTIVEJAN_${sday}_detail
+# 店舗リスト取得
+if [ -d ${dirmoto} ];then
+    rm -rf ${dirmoto}
+    mkdir -p ${dirmoto}
+else
+    mkdir -p ${dirmoto}
+fi
+
+
+if [ -s ${dir}/MST_ORDER_ACTIVEJAN_${sday}_detail ] ;then
+    cut -d ' ' -f 2 ${dir}/MST_ORDER_ACTIVEJAN_${sday}_detail   |
+    sort                                                        |
+    uniq                                                        >${dir}/storeList
+fi
+
+# ロットでファイルを作成する
+if [ -s ${dir}/storeList ] ;then
+    cd ${dhome}
+    ./loop-recommend_activeItemMake.sh < /dev/null
+fi
+
+cd ${dir}
+tar -zcvf $dhome/activeItem${sday}.tgz $sday 
+[ $? -ne 0 ] && ERROR_EXIT
+
+if [ -f $dhome/activeItem${sday}.tgz ] ;then
+  # 送信データ、Gcsにアップロード
+  rclone copy -v $dhome/activeItem${sday}.tgz gs:${gcsd}/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+rm -rf ${dir}/*
+exit 0

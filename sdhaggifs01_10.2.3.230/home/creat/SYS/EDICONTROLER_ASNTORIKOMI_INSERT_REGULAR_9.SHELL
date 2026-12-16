@@ -1,0 +1,116 @@
+#!/bin/bash -xv
+#
+# EDICONTROLER_ASNTORIKOMI_INSERT_REGULAR_9.SHELL >> 定期更新ASNファイルとDB明細数取得
+# Usage : EDICONTROLER_ASNTORIKOMI_INSERT_REGULAR_9.SHELL
+#
+# Written by sha.sha /Date : 20200324
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+HOME=/home/creat
+logd=${HOME}/LOG                     # ログディレクトリ
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+            
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+sday=$(date +%Y%m%d)                             # 日付
+#sday=20200413                             # 日付
+filePath=/SND/MNT/EDISHARE_9                       # 処理したファイルパス
+fileTestPath=/SND/MNT/EDISHARE_9/BMSTEST           # 処理したテストファイルパス
+server=10.2.3.94
+db=ASN_9       
+user=manager
+password=__REDACTED__
+tb_in=tmp_ASNchkFile
+    
+# ヘッダ出力 
+echo "Content-type:text/xml;charset=UTF-8"
+echo ""
+    
+# エラー時の終了処理定義
+ERROR_EXIT(){ 
+  if [ $# -gt 0 ]; then 
+     echo "error: get file $1 failed"
+  fi
+  exit 1
+}
+
+
+#共配ベンダー
+cat << EOF >${tmp}-vendors
+000000495 000000495
+000000495 000001254
+EOF
+
+ #find ${filePath}/${sday} -path ${fileTestPath}/${sday} -prune -o -type f -name "Cpasn*${sday}*" >${tmp}-path-${sday}
+ find ${filePath}/${sday} -path ${fileTestPath}/${sday} -prune -o -type f -name "Cpasn*" >${tmp}-path-${sday}
+
+ if [ -s ${tmp}-path-${sday} ]; then
+  cat ${tmp}-path-${sday} |
+  #xargs cat               |
+  while read file1; do
+   #detailNum=$(grep -o BMR $file1|wc -l)                    #ファイルの明細数
+   detailNum=$(grep -o -E 'BMR[0-9]{13}' $file1|wc -l)                    #ファイルの明細数
+   fileName=$(echo $file1 | cln -d/| tov | tail -n1)        #ファイル名
+   fileTime=$(echo $fileName | cln -d_| tov | tail -n1 | substr -c1.1.12)    #受信日時
+   vendors=$(echo $fileName | cln -d_| tov | head -n1 | substr -c1.6.9)
+   # if [ ${fileTime} -ge ${startTime} ] && [ ${fileTime} -le ${endTime} ];then
+    nkf -wxLu $file1        |
+    sed 's/ /_/g'           |
+    tr -s [:space:]         |
+    sed 's/ //g'            |
+    #sed 's/BHR/\n/g'        |
+    sed 's/BHR\([0-9]\{13\}\)/\n\1/g'              |
+    sed /^$/d               |
+    selcol -c1 -c1 -c1 -c1 -c1                     |
+    substr -c1.1.8          |
+    substr -c2.16.6         |
+    substr -c3.22.4         |
+    substr -c4.28.6         |
+    substr -c5.34.6         |
+    sed 's/_//g'            |
+    awk '{print '$fileTime',"'${fileName}'","'${vendors}'",'$detailNum',$1,$2,$3,$4,$5,'0'}'>> ${tmp}-data
+  # fi
+  done
+ fi
+
+
+# 以前の対象ベンダーを削除します
+echo "truncate table ASN_9.dbo.tmp_ASNchkFile">${tmp}-sqlscripttmp
+jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscripttmp &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+# ファイルデータDBに取込
+if [ -s ${tmp}-data ]; then
+# cat ${tmp}-data | hejoin -v -k1,2 ${tmp}-dbhistory >${tmp}-inDB
+# java -jar /home/SMART_TRIAL/jdfs.jar -s${server}:${db}:${tb_in}:${user}:${password} -f${tmp}-data &> /dev/null
+dbset -C EDICONTROLER -d ${db} -t ${tb_in} ${tmp}-data &> /dev/null
+fi
+[ $? -eq 0 ] || ERROR_EXIT
+
+# # 履歴データ削除
+# echo "delete wk from ASN.dbo.TB_WK_ASNchkFile wk 
+# inner join ASN.dbo.tmp_ASNchkFile tmp 
+# on wk.updatetime=tmp.updatetime
+# and wk.filename=tmp.filename">${tmp}-sqlscriptwk
+# jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscriptwk
+# [ $? -eq 0 ] || ERROR_EXIT
+
+# DB明細数取得
+#echo "EXEC UP_ASN_Select_FileCheck "${user_id}","${errorFlag}>${tmp}-sqlscript
+echo "EXEC UP_ASN_Insert_FileCheck">${tmp}-sqlscript
+jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscript &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+# 終了処理
+rm -Rf ${tmp}-* &>/dev/null
+exit 0

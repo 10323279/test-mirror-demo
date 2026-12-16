@@ -1,0 +1,155 @@
+#!/bin/bash -xv
+#
+# DISTRI_SEISEN.HOURSK.ALLSIRE >>> 他サーバへデータの同期をとる
+# Usage : DISTRI_SEISEN.HOURSK.ALLSIRE <YYYYMMDD>
+#
+# Written Qin.Qingwei / Date:20151208
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+#snd=/SND/DATA
+snd=/SYUKEI5/LV3/SEISEN/HOUR
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ3
+tmpd=/SYUKEI5/TMP
+tblst=LIST.DISTRI_SEISEN.HOURSK.ALLSIRE  # 送信リスト
+myjob=SYUKEI5
+shelld=${HOME}/SYS
+sday=$1
+phhmm=$2
+yday=$(sdate ${sday}/-1)
+yyday=$(sdate ${sday}/-2)
+yyyday=$(sdate ${sday}/-3)
+yyyyday=$(sdate ${sday}/-4)
+smin=$(echo ${phhmm}|substr -c1.1.2 )
+hhmm=${phhmm:0:2}"00"
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+
+rm -rf ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+tday=$(sdate ${sday}/+1)
+
+#☆☆☆☆☆☆☆☆☆☆☆☆☆☆☆
+#---------------------------データ加工----------------------------
+if [ -s ${tmpd}/TMP/ALLSIRE/${tday} ] ;then 
+  #T_D仕入明細累積_log
+  cat ${tmpd}/TMP/ALLSIRE/${tday}/*                    |
+  awk '{print 1,$1,$2,$3,$4,$5,$10,substr($41,8,13),\
+  $42,$43,$44,$45,$46,$47,$7 }'                        |
+  # 1.sign 2.伝票NO 3.納品日 4.店CD 5.ベンダーCD 6.行NO 7.部門CD 8.JAN
+  # 9.発注数 10.納品数 11.原単価 12.売単価 13.原価金額 14.売価金額 15.id_gettime 
+  gzip -cf                                             >${snd}/PURDETAILLOG.${sday}_${hhmm}.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  #T_D仕入伝票累積_log
+  cat ${tmpd}/TMP/ALLSIRE/${tday}/*                    |
+  awk '{print 1,$1,$2,$3,$4,$10,$12,$7}'               |
+  # 1.sign 2.伝票NO 3.納品日 4.店CD 5.ベンダーCD 6.部門CD 7.伝票区分 8.id_gettime 
+  kuniq -k1,8                                          |
+  awk '{print $1,$2,$3,$4,$5,$6,$7,0,0,0,$8}'          |
+  # 1.sign 2.伝票NO 3.納品日 4.店CD 5.ベンダーCD 6.部門CD 7.伝票区分 8.納品数合計
+  # 9.原価合計　10.売価合計　11.id_gettime 
+  gzip -cf                                             >${snd}/PURHEADERLOG.${sday}_${hhmm}.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  #---------------------------データ送信----------------------------
+  # 他サーバへの同期
+  cat ${tbld}/${tblst}                                 |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+  awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6}'              |
+  ssort -k6                                            |
+  delcol -c6                                           |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 
+  while read dir target job recv end ; do
+    for host in $(svctl   -job ${job} -ctrl C -print host) ; do
+      for ((datacount=1;datacount<=3;datacount++)) ; do  
+        echo "${job} ${host} ${dir} ${target} ${recv} ${end}"
+        rsync -avzr -e ssh --delete ${dir}/${target}.${sday}_${hhmm}.gz ${host}:${recv}/ < /dev/null
+        if [ $? -eq 0 ] ; then
+          break
+        else
+          sleep 60s
+          [ ${datacount} -eq 3 ] && touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}_${hhmm}
+        fi
+      : ; done
+    : ; done
+  : ; done
+
+  # 全て配信したら相手サーバにセマフォを送る
+  touch $tmp-sem
+  cat ${tbld}/${tblst}                                 |  
+  awk '$1!~/^#/{print $2,$3,$5}'                       |
+  # 1.送信フォルダ名 2.配信先JOBGROUP 3.処理END配信先
+  while read data job end ; do
+    for host in $(svctl -job ${job} -ctrl C -print host) ; do
+      for ((datacount=1;datacount<=3;datacount++)) ; do  
+        [ ! -e ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}_${hhmm} ] \
+        && scp $tmp-sem ${host}:${end}/${data}.${sday}_${hhmm}.gz < /dev/null
+        if [ $? -eq 0 ] ; then
+          break
+        else
+          sleep 60s
+        fi
+      : ; done
+    : ; done
+  : ; done
+ # rm -rf ${snd}/PURDETAILLOG.${sday}_${hhmm}.gz
+ # rm -rf ${snd}/PURHEADERLOG.${sday}_${hhmm}.gz
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

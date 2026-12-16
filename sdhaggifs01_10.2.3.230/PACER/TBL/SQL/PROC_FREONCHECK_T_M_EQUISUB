@@ -1,0 +1,5 @@
+SELECT branchcd,
+        placecd,
+        equicd, 
+        hitflag
+FROM t_m_equisub;

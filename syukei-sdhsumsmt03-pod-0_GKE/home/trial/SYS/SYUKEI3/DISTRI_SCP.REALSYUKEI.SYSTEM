@@ -1,0 +1,191 @@
+#!/bin/bash -xv
+#
+# DISTRI_SCP.REALSYUKEI.SYSTME >>> 集計サーバーから各下位サーバへ送信
+# Usage : DISTRI_SCP.REALSYUKEI.SYSTME
+#
+# Written by 尤元宝 /Date : 2015-06-23
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI3/LV3
+sndd=/SND/SCP/SYUKEI3
+stockd=/SND/STOCK/SYUKEI3
+tbld=/SYUKEI3/TBL
+lockfile=/tmp/DISTRI_SCP.REALSYUKEI.SYSTME.lock
+ts=$(date +%Y%m%d%H%M%S)
+
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    unlock -f ${lockfile}
+    exit 1
+}
+
+# 正サーバーのみ送信
+# [ $(svctl -ctrl C -host ${HOSTNAME} -job SYUKEI3 -print msflg) == "M" ] || exit 0
+[ -e ${lockfile} ] && exit 0
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# ロクをつける
+[ -d ${tbld}/DISTRI_LIST ] || mkdir -p ${tbld}/DISTRI_LIST
+lock -f ${lockfile}
+
+# CTL_DISTRILIST_TRAN:
+[ -s ${tbld}/CTL_DISTRILIST_TRAN ] || ERROR_TOUCH
+# 1.SND対象データ 2.SND対象データ名 3.ジョブグループ 4.送信方式(scp、rsync) 5.送信種類(SMT、USP)
+# 6.下位データファイル受信パス 7.下位受信データ 8.下位締めファイル受信パス 9.有効FLG (0:無効 1:有効)
+awk '$1!~/^#/' ${tbld}/CTL_DISTRILIST_TRAN                                      |
+cln 										|
+awk '$9==1' 									|
+delcol -c9 									> ${tmp}-objList
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+# 1.SND対象データ 2.SND対象データ名 3.ジョブグループ 4.送信方式(scp、rsync) 5.送信種類(SMT、USP)
+# 6.下位データファイル受信パス 7.下位受信データ 8.下位締めファイル受信パス
+
+# サイズチェック
+[ -s ${tmp}-objList ] || ERROR_TOUCH
+
+### 送信処理開始
+kuniq -k1 ${tmp}-objList							|
+# 1.SND対象データ
+# 一級ループ:各種類ファイル別で処理
+while read sndData; do
+    # 送信データがないと、次へ
+    echo ${sndd}/${sndData}/*.END 						|
+    tov 									|
+    awk '$1!="'${sndd}'/'${sndData}'/*.END"' 					|
+    sed 's/\.END//g' 								|
+    LANG=C sort -k1,1      							> ${tmp}-fileList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || continue
+    [ $(rowc ${tmp}-fileList) -eq 0 ] && continue
+
+    awk '$1=="'${sndData}'"' ${tmp}-objList					|
+    delcol -c1 -c7                                                             	|
+    ssort -k3 									|
+    # 1.SND対象データ名 2.ジョブグループ 3.送信方式 4.送信種類
+    # 5.下位データファイル受信パス 6.下位締めファイル受信パス
+    # 二級ループ:当前種類のファイルを対応のJOBGROUPへ
+    while read sndName job sndType sndKind rcvData rcvEnd; do 
+	# 三級ループ:該当JOBGROUP対応のサーバへ
+	svctl -ctrl C -job ${job} -print host 2>/dev/null			|
+	while read jobSV; do
+	    # 送信リスト
+	    [ -e ${tbld}/DISTRI_LIST/${sndData}.${job}.${jobSV}".LIST" ] || 	\
+	    touch ${tbld}/DISTRI_LIST/${sndData}.${job}.${jobSV}".LIST"
+
+	    # データ送信統計用
+	    echo ${tbld}/DISTRI_LIST/${sndData}.${job}.${jobSV}".LIST" 		>> ${tmp}-${sndData}
+
+	    # 未転送のみファイル転送
+	    cat ${tbld}/DISTRI_LIST/${sndData}.${job}.${jobSV}".LIST"		|
+	    LANG=C sort -k1,1    						|
+	    ejoin -a -k1 - ${tmp}-fileList 2>&1 >/dev/null 			|
+	    # 四級ループ：ファイルごと送信する
+	    while read file; do
+		if [ ${sndType} == "SCP" ];then
+		    #ターゲットサーバへ転送
+#                    exec_with_timeout -c "ssh trial@'${jobSV}' mkdir -p '${rcvData}' '${rcvEnd}'" -s 30 -g ${HOSTNAME}
+		    ssh -n trial@${jobSV} mkdir -p ${rcvData} ${rcvEnd}
+		    [ $? -eq 0 ] || continue
+
+                    # $rcvName : 送信ファイル名
+                    rcvName=$(basename $file)
+                    [ -z ${rcvName} ] && continue
+
+		    scp ${file} trial@${jobSV}:${rcvData}/${rcvName}
+		    if [ $? -eq 0 ]; then
+			if [ ${sndKind} == "SMT" ]; then
+		    	    scp ${file}".END" trial@${jobSV}:${rcvEnd}/${rcvName}".END"
+			    #成功後ファイル名をリストに追加する
+			    [ $? -eq 0 ] && echo ${file} ${ts} >> ${tbld}/DISTRI_LIST/${sndData}.${job}.${jobSV}".LIST"
+			elif [ ${sndKind} == "USP" ]; then
+			    scp ${file}".END" trial@${jobSV}:${rcvEnd}/${rcvName}
+			    #成功後ファイル名をリストに追加する
+                            [ $? -eq 0 ] && echo ${file} ${ts} >> ${tbld}/DISTRI_LIST/${sndData}.${job}.${jobSV}".LIST"
+			else
+			    continue
+			fi
+		    fi
+		elif [ ${sndType} == "RSYNC" ]; then
+		    continue
+		else
+		    continue
+		fi
+	    :;done
+	    # 四級ループ：ファイルごと送信する終了
+	    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || continue
+	:;done
+	# 三級ループ:該当JOBGROUP対応のサーバへ終了
+	[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || continue
+    :;done
+    # 二級ループ:当前種類のファイルを対応のJOBGROUPへ終了
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || continue
+
+    ############## 全部転送成功したファイルをSTOCKに移動する ##############
+    # a.送信すべきサーバ個数
+    allCnt=""        # あるべき送信個数
+    allCnt=$(cat ${tmp}-${sndData} | rowc)
+
+    cat ${tmp}-fileList 							|
+    while read file; do
+	# b.該当ファイル実際送信した個数
+        sndCnt=""        # 実に送信した個数
+	sndCnt=$(cat ${tbld}/DISTRI_LIST/${sndData}.*.LIST | awk '$1=="'${file}'"' | rowc)
+	
+	# c.判定
+        if [ ${allCnt} == ${sndCnt} ]; then
+	    mkdir -p ${stockd}/${sndData}/${sday}
+	    mv ${file}* ${stockd}/${sndData}/${sday}
+	fi
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || continue
+:;done
+# 一級ループ:各種類ファイル別で処理終了
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+# リストファイルロックを解除
+unlock -f ${lockfile}
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

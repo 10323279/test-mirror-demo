@@ -1,0 +1,159 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_AZURE_DATA_SPARALLEL.SMART >>> 店舗類
+#
+# Usage : CHUPDATE_AZURE_DATA_SPARALLEL.SMART
+#
+# Written by : chen.baoliang / Date : 2026-02-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#[ $# -eq 1 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=SYUKEI6        # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  rm -Rf ${tmp}-* &> /dev/null
+  exit 1
+}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+storeCode=$1
+
+AZURE_OUTDATA=/AZURE/OUTDATA
+AZURE_DIR=${HOME}/SYS/AZURE
+
+cat ${AZURE_DIR}/branches >${tmp}-branches
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+DBserver=10.2.2.223
+DBdatabase=BuyingDB
+DBusr=mastersupport
+DBpsw=master
+
+##時間の処理
+#昨日
+#date_daily=$(cat ${DISTRI_DATE_DAILY}|selcol -c1)
+#yday=${date_daily:0:8}
+yday=$(date -d "$sday -1 days" "+%Y%m%d")
+#処理日付
+colcDay=$(date -d "$sday -1 days" "+%Y-%m-%d")
+#時
+HH="07"
+HHMMSS=$(date +%H%M%S)
+if [ ${HHMMSS} -ge 000000 -a ${HHMMSS} -lt 150000 ] ; then
+  HH="07"
+elif [ ${HHMMSS} -ge 150000 -a ${HHMMSS} -lt 190000 ] ; then
+  HH="15"
+elif [ ${HHMMSS} -ge 190000 ] ; then
+  HH="19"
+fi
+
+#アクセスコードAccessCode  Trial本番：181023  FC本番：181023
+accessCode="181023"
+azureDomainName="trialvenusv2.posaas.net"
+dateTime="{cday} {HH}:20:00.0000000"
+lastUpdateDateTime=$(echo ${dateTime}|sed 's/{cday}/'${colcDay}'/g'|sed 's/{HH}/'${HH}'/g')
+
+
+echo ${storeCode} >${tmp}-branches
+[ $? -eq 0 ] || ERROR_EXIT
+
+:>${tmp}-parameter
+##API抽出
+if [ -s ${tmp}-branches ] ; then
+  cat ${tmp}-branches                                                          |
+  while read storeCode; do
+    ##API実行:店舗別CompanyCodeデータ取得
+    store_input_json=$(jq -n \
+      --arg sc "$storeCode" \
+      '{
+        "StoreCode": $sc
+      }')
+
+    store_url="https://${azureDomainName}/POSLogicWebService.svc/GetStoreInfo"
+    store_response=$(curl -s -X POST "$store_url" \
+      -H "Content-Type: application/json" \
+      -d "$store_input_json")
+
+    store_isSuccess=$(echo "$store_response" | jq -e '.IsSuccess')
+    [ "$store_isSuccess" = "true" ] || ERROR_EXIT
+    #企業コードCompanyCode  Trialテスト：1 FCテスト：201
+    companyCode=$(echo "$store_response" | jq -r '.StoreInfo[0].CompanyCode')
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    if [ $companyCode != "null" ] ; then
+      ##API実行:店舗別AZUREデータ抽出
+      ##店舗と変更時間による抽出データ
+      input_json=$(jq -n \
+        --arg ac "$accessCode" \
+        --arg cc "$companyCode" \
+        --arg sc "$storeCode" \
+        --arg tn "ItemListByLastUpdateDate" \
+        --arg dt "$lastUpdateDateTime" \
+        '{
+          "AccessCode": $ac,
+          "InputData": {
+            "CompanyCode": $cc,
+            "StoreCode": $sc,
+            "TableName": $tn,
+            "LastUpdateDateTime": $dt
+          }
+        }')
+
+      dbData_url="https://${azureDomainName}/POSLogicWebService.svc/GetAzureDbData"
+      response=$(curl -s -X POST "$dbData_url" \
+        -H "Content-Type: application/json" \
+        -d "$input_json")
+
+      isSuccess=$(echo "$response" | jq -e '.IsSuccess')
+      [ "$isSuccess" = "true" ] || ERROR_EXIT
+
+      datas_str=$(echo "$response" | jq -r '.Datas')
+      echo $datas_str                                                            |
+      jq -r '[ .ItemCode, .UnitPrice, .LastUpdateDate ] | transpose[] | @csv'    |
+      csv_text                                                                   |
+      #1.JAN 2.売価 3.変更時間                                                     
+      awk '{print $1,"'${storeCode}'",$2,$3}'                                    >>${tmp}-parameter
+      #1.JAN 2.店舗 3.売価 4.変更時間
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    else
+      continue;
+    fi
+  : ; done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+cat ${tmp}-parameter |head
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

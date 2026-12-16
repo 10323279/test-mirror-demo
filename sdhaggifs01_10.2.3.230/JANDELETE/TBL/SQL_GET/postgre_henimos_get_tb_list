@@ -1,0 +1,3 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+SELECT time_zone, db_type, db_id, db_ip, db_database,db_schema, db_user, pgp_sym_decrypt(db_password::bytea, 'jan_delete_key') as db_password,db_port, db_table, table_column,  backupflag, linkserver
+FROM deletedb.delete_tb_list;

@@ -1,0 +1,95 @@
+#!/bin/bash -xv
+#
+# DBGET.DAYMS.KAISOMASTER >>DBからサブセグメントを取得してLV1を作成する
+# Usage : DBGET.DAYMS.KAISOMASTER <YYYYMMDD> <HHMM>
+#
+# Written by qiu.yuyan /Date : 2015/5/19
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sday=$1                                              # 処理日
+hour=$2                                              # 処理時刻
+rcvsemd=/RCV/SEMAPHORE                               # LV1のセマフォ
+tbld=/MASTER/TBL                                     # 共通テーブルディレクトリ
+sqld=${tbld}/$(echo $(basename $0) |sed 's/\./\_/g')          # データベース抽出情報保存ディレクトリ
+rcvd=/RCV/GCS/MASTER/DBGET_KAISOMASTER
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+[ ! -e ${rcvd} ] && mkdir -p ${rcvd}
+
+cat ${tbld}/LIST.DBGET.DAYMS.KAISOMASTER                                |
+# 1:マスタ名 2:接続サーバー(詳細/home/DB/SQLSVR_CONNに設定) 3:データベース 4:抽出時間 5:抽出リミット時間
+awk '$1!~/^#/&&$4=="'${hour}'"{print $1,$2,$3,$4,$5}'               > $tmp-list
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:マスタ名 2:接続サーバー(詳細/home/DB/SQLSVR_CONNに設定) 3:データベース 4:抽出時間 5:抽出リミット時間
+
+if [ -s $tmp-list ] ; then
+   cat $tmp-list   |
+   while read mst server db begintime limittime; do
+     sqlq=${sqld}/SQL/${mst}
+     layout=${sqld}/LAYOUT/${mst}
+     cat ${sqlq}                                               |
+     dbget -C ${server} -d ${db} -f ${layout}                  |
+     gzip                                                     >${rcvd}/${mst}.${sday}_${hour}.${sday}.gz
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] ; then
+     touchg ${rcvsemd}/${mst}.${sday}_${hour}.${sday}.gz
+   else
+     ERROR_EXIT
+   fi                                  
+   :; done
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+
+# 終了
+rm $tmp-*
+echo "$(basename $0) exit 0"
+exit 0

@@ -1,0 +1,54 @@
+DELETE FROM SCHEMA.BranchPurchaseSpecial AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_BranchPurchaseSpecial  wdi
+                      WHERE bpi.BranchCD = wdi.BranchCD
+                        AND bpi.ProductCD = wdi.ProductCD
+);
+
+INSERT INTO SCHEMA.BranchPurchaseSpecial
+SELECT
+        ProductCD
+        ,BranchCD
+        ,ProcessID
+        ,ProcessLine
+        ,ConditionType
+        ,MdCD
+        ,SupplierCD
+        ,OrderStartDate
+        ,OrderEndDate
+        ,MinOrderQty
+        ,MaxOrderQty
+        ,OrderUnit
+        ,OrderUnitQty
+        ,CostPrice
+        ,SalesPrice
+        ,IsStopOrder
+        ,IsSupplierStopOrder
+        ,IsHeadOrderOnly
+        ,StoreHouseCD
+        ,ShippingType
+        ,SortSlipNo
+        ,IsRebated
+        ,RebateValue
+        ,RebateStartDate
+        ,RebateEndDate
+        ,RebateType
+        ,RebateLimitQty
+        ,ReturnType
+        ,LimitBargainStatus
+        ,SourceType
+        ,FreeColumn1
+        ,FreeColumn2
+        ,FreeColumn3
+        ,FreeColumn4
+        ,FreeColumn5
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_BranchPurchaseSpecial
+WHERE 
+    delflag = 0 ;
+

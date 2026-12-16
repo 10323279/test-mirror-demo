@@ -1,0 +1,16 @@
+SELECT                              
+    CASE WHEN LEN(RTRIM(LTRIM(ISNULL(REPLACE(InventoryID, '　',' '),''))))=0 THEN '_'                            
+            ELSE                    
+            REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(InventoryID, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS [棚卸ID]                    
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(REPLACE(InventoryScheduleID, '　',' '),''))))=0 THEN '_'                           
+            ELSE                    
+            REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(InventoryScheduleID, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS [棚卸スケジュールID]                  
+    ,RIGHT(REPLICATE('0', 4)+CAST(BranchCD AS VARCHAR),4) AS [店舗CD]                         
+    ,ISNULL(CONVERT(VARCHAR,InventoryDate,112),REPLICATE('9',8)) AS [棚卸日付]                          
+    ,RIGHT(REPLICATE('0', 4)+CAST(ScheduleStatus AS VARCHAR),4) AS [棚卸状態]                           
+FROM                                
+InventorySchedules                              
+WHERE InventoryID LIKE '%F%'
+AND
+InventoryID not like 'C%'
+and InventoryDate >= convert(varchar,getdate()-14,111) 

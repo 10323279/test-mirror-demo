@@ -1,0 +1,160 @@
+DELETE FROM SCHEMA.products AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_Products  wdi
+                      WHERE bpi.ProductCD = wdi.ProductCD
+                        AND wdi.delflag = 1
+);
+
+INSERT INTO SCHEMA.products
+SELECT
+    productcd
+    , itf
+    , case when productname is null then '_' else substr(replace(replace(productname,'""','"'),' ','_'),0,32) end
+    , case when productname_read is null then '_' else substr(replace(replace(productname_read,'""','"'),' ','_'),0,32) end
+    , case when productname_abbr is null then '_' else substr(replace(replace(productname_abbr,'""','"'),' ','_'),0,20) end
+    , case when posprodname is null then '_' else substr(replace(replace(posprodname,'""','"'),' ','_'),0,28) end
+    , case when posprodname_read is null then '_' else substr(replace(replace(posprodname_read,'""','"'),' ','_'),0,14) end
+    , substr(replace(replace(specname,'""','"'),' ','_'),0,32)
+    , substr(replace(replace(specname_read,'""','"'),' ','_'),0,32)
+    , makercd
+    , case when makerprodcd is null then '_' else substr(replace(replace(makerprodcd,'""','"'),' ','_'),0,20) end
+    , departmentcd
+    , subdeptcd
+    , varietycd
+    , itemcd
+    , fixedprice
+    , taxtype
+    , brandname
+    , colorcd
+    , sizecd
+    , isbundled
+    , tempzonecd
+    , productcontroltype
+    , brandtype
+    , developtype
+    , seasontype
+    , producthandletype
+    , materialtype
+    , lifetime
+    , lifeterm
+    , volume
+    , volumeunit
+    , height
+    , width
+    , depth
+    , innercaseheight
+    , innercasewidth
+    , innercasedepth
+    , innercaseqty
+    , innercaseweight
+    , outercaseheight
+    , outercasewidth
+    , outercasedepth
+    , outercaseqty
+    , outercaseweight
+    , memo
+    , activestatus
+    , COALESCE(productitemcd,'_') as productitemcd
+    , costprice
+    , suppliercd
+    , salesprice
+    , orderunit
+    , orderunitqty
+    , displayunit
+    , firstbuyercd
+    , explain
+    , year
+    , substr(replace(replace(popname,'""','"'),' ','_'),0,28)
+    , tastperiod
+    , uselesssku
+    , pospastflg
+    , packproductcd
+    , caseproductcd
+    , endofsalesdate
+    , manufacturercd
+    , salestartdate
+    , innerpalletqty
+    , subsegmentcd
+    , author
+    , maintainer
+    , registered
+    , modified
+FROM
+    rcv_coresaver.wrk_Products as wk
+where  wk.delflag = 0 
+on conflict (productcd) do update
+set 
+    itf = EXCLUDED.itf
+    , productname = case when EXCLUDED.productname is null then '_' else substr(replace(replace(EXCLUDED.productname,'""','"'),' ','_'),0,32) end
+    , productname_read = case when EXCLUDED.productname_read is null then '_' else substr(replace(replace(EXCLUDED.productname_read,'""','"'),' ','_'),0,32) end
+    , productname_abbr = case when EXCLUDED.productname_abbr is null then '_' else substr(replace(replace(EXCLUDED.productname_abbr,'""','"'),' ','_'),0,20) end
+    , posprodname = case when EXCLUDED.posprodname is null then '_' else substr(replace(replace(EXCLUDED.posprodname,'""','"'),' ','_'),0,28) end
+    , posprodname_read = case when EXCLUDED.posprodname_read is null then '_' else substr(replace(replace(EXCLUDED.posprodname_read,'""','"'),' ','_'),0,14) end
+    , specname = substr(replace(replace(EXCLUDED.specname,'""','"'),' ','_'),0,32)
+    , specname_read = substr(replace(replace(EXCLUDED.specname_read,'""','"'),' ','_'),0,32)
+    , makercd = EXCLUDED.makercd
+    , makerprodcd = case when EXCLUDED.makerprodcd is null then '_' else substr(replace(replace(EXCLUDED.makerprodcd,'""','"'),' ','_'),0,32) end
+    , departmentcd = EXCLUDED.departmentcd
+    , subdeptcd = EXCLUDED.subdeptcd
+    , varietycd = EXCLUDED.varietycd
+    , itemcd = EXCLUDED.itemcd
+    , fixedprice = EXCLUDED.fixedprice
+    , taxtype = EXCLUDED.taxtype
+    , brandname = EXCLUDED.brandname
+    , colorcd = EXCLUDED.colorcd
+    , sizecd = EXCLUDED.sizecd
+    , isbundled = EXCLUDED.isbundled
+    , tempzonecd = EXCLUDED.tempzonecd
+    , productcontroltype = EXCLUDED.productcontroltype 
+    , brandtype = EXCLUDED.brandtype
+    , developtype = EXCLUDED.developtype
+    , seasontype = EXCLUDED.seasontype
+    , producthandletype = EXCLUDED.producthandletype
+    , materialtype = EXCLUDED.materialtype
+    , lifetime = EXCLUDED.lifetime
+    , lifeterm = EXCLUDED.lifeterm
+    , volume = EXCLUDED.volume
+    , volumeunit = EXCLUDED.volumeunit
+    , height = EXCLUDED.height
+    , width = EXCLUDED.width
+    , depth = EXCLUDED.depth
+    , innercaseheight = EXCLUDED.innercaseheight
+    , innercasewidth = EXCLUDED.innercasewidth
+    , innercasedepth = EXCLUDED.innercasedepth
+    , innercaseqty = EXCLUDED.innercaseqty
+    , innercaseweight = EXCLUDED.innercaseweight
+    , outercaseheight = EXCLUDED.outercaseheight
+    , outercasewidth = EXCLUDED.outercasewidth
+    , outercasedepth = EXCLUDED.outercasedepth
+    , outercaseqty = EXCLUDED.outercaseqty
+    , outercaseweight = EXCLUDED.outercaseweight
+    , memo = EXCLUDED.memo
+    , activestatus = EXCLUDED.activestatus
+    , productitemcd = COALESCE(EXCLUDED.productitemcd,'_')
+    , costprice = EXCLUDED.costprice
+    , suppliercd = EXCLUDED.suppliercd
+    , salesprice = EXCLUDED.salesprice
+    , orderunit = EXCLUDED.orderunit
+    , orderunitqty = EXCLUDED.orderunitqty
+    , displayunit = EXCLUDED.displayunit
+    , firstbuyercd = EXCLUDED.firstbuyercd
+    , explain = EXCLUDED.explain
+    , year = EXCLUDED.year
+    , popname = substr(replace(replace(EXCLUDED.popname,'""','"'),' ','_'),0,28)
+    , tastperiod = EXCLUDED.tastperiod
+    , uselesssku = EXCLUDED.uselesssku
+    , pospastflg = EXCLUDED.pospastflg
+    , packproductcd = EXCLUDED.packproductcd
+    , caseproductcd = EXCLUDED.caseproductcd
+    , endofsalesdate = EXCLUDED.endofsalesdate
+    , manufacturercd = EXCLUDED.manufacturercd
+    , salestartdate = EXCLUDED.salestartdate
+    , innerpalletqty = EXCLUDED.innerpalletqty
+    , subsegmentcd = EXCLUDED.subsegmentcd
+    , author = EXCLUDED.author
+    , maintainer = EXCLUDED.maintainer
+    , registered = EXCLUDED.registered
+    , modified = EXCLUDED.modified
+;
+

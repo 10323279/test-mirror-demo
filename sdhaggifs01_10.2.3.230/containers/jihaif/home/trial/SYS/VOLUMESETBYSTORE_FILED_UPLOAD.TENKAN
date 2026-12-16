@@ -1,0 +1,111 @@
+#!/bin/bash -xv
+#
+#//VOLUMESETBYSTORE_FILED_UPLOAD.TENKAN >> フィールド転換
+#//Usage : VOLUMESETBYSTORE_FILED_UPLOAD.TENKAN <lable> <USERCD> <YYYYMMDDHHMMSS>
+#
+#/作成課題：50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20200722
+#/作成者　：jianghuifen
+#/作成内容：ﾌﾟﾛﾓｰｼョﾝ大量データuploadフィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 3 ] && exit 1
+lablename=$1
+usercd=$2
+jikan=$3
+
+#日付変数
+sday=$(date +%Y%m%d)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${lablename}_${usercd}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${lablename}_${usercd}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${lablename}_${usercd}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#WEB SV からデータコピーする
+svflg=${SMART_SVFLG}
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.PROMOTION_SVIP SV管理LIST
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#SV判断IP決める
+#"開発機""検証機""本番機"の分類名
+svip1=$(awk '$1!~/^#/&&$2=="'${svflg}'"&&$3=="1"{print $1}' ${tbld}/JIHA.PROMOTION_SVIP)
+svip2=$(awk '$1!~/^#/&&$2=="'${svflg}'"&&$3=="2"{print $1}' ${tbld}/JIHA.PROMOTION_SVIP)
+scp creat@${svip1}:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+[ $? -eq 0 ] || scp creat@${svip2}:/tmp/promotioninput/${lablename}_${usercd}_${jikan} /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+/home/trial/APDATA/PROMOTION_UPLOAD/${lablename}/${lablename}_${usercd}_${jikan}
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   cat /home/trial/APDATA/PROMOTION_UPLOAD/${lablename}/${lablename}_${usercd}_${jikan} |
+   #1.店舗CD 2.テーマCD 3.JAN 4.消化日数 5.標準陳列量 6.最大割合% 7.最小割合%
+   #8.陳列量開始日 9.陳列量終了日 10.フーラグ 11.ユーザーCD
+#   cln            |
+#   nkf -wxLu     |
+#   csv_text      |
+   tail -n+2      |
+   cln            |
+   selcol -c1,10  >${tmp}-filetmpin
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #ファイル列チェック
+   :>${tmp}-sndfile-end
+   colcheck=$(cat ${tmp}-filetmpin|colc)
+   colcheckrow=$(cat ${tmp}-filetmpin|colc|rowc)
+   if [ ${colcheck} -eq 10 -a ${colcheckrow} -eq 1 ];then
+      awk '{print $1,$2,$3,$4,$5,$6,$7,(length($8)==8)?$8"000000":$8,(length($9)==8)?$9"000000":$9,$10}' ${tmp}-filetmpin >${tmp}-sndfile-end
+   else
+      echo "■転送データフォーマット間違った" >>${tmp}-tranlog
+      ERROR_TOUCH
+   fi
+
+cat ${tmp}-sndfile-end
+#1.店舗CD 2.テーマCD 3.JAN 4.消化日数 5.標準陳列量 6.最大割合% 7.最小割合%
+#8.陳列量開始日 9.陳列量終了日 10.フーラグ 11.ユーザーCD
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${lablename}_${usercd}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${lablename}_${usercd}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

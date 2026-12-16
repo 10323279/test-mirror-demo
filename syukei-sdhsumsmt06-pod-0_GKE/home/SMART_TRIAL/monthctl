@@ -1,0 +1,124 @@
+#!/usr/bin/python26
+# -*- coding: utf-8 -*-
+
+# Written by frank.jiao
+# Usage: monthctl -s <開始月> -e <終了月> -p <N|F> 
+
+import sys, re, getopt
+from datetime import datetime, timedelta, date
+
+#全体関数
+def show_help_and_exit():
+	print >>sys.stderr, u'Usage: monthctl -s <開始月> -e <終了月> -p <N|F|A>'
+	print >>sys.stderr, u'-p N 自然月'
+	print >>sys.stderr, u'-p F 会計月'
+	print >>sys.stderr, u'-p A 会計月+自然月'
+	sys.exit(1)
+
+__start_month= ''
+__end_month= ''
+
+__start_month_date = None
+__end_month_date = None
+
+__print= ''
+
+#オプションチェック
+try:
+	opts, args = getopt.getopt(sys.argv[1:], 's:e:p:')
+	if len(opts) == 0 :
+		show_help_and_exit()
+	#オプションチェック
+	for x, y in opts:
+		if x == '-s':
+			__start_month = y
+		elif x == '-e':
+			__end_month = y
+		elif x == '-p':
+			__print = y
+except getopt.GetoptError:
+	show_help_and_exit()
+
+
+def ismonth(m):
+    r = re.compile('^[0-9]{6}$')
+    return r.match(m) is not None
+
+def print_nature(s, e):
+    t = s
+    while t.year * 100 + t.month <= e.year * 100 + e.month:
+	val = str(t.year*100 + t.month)
+	print val, val + "-01", val + "-02", val + "-03"
+	t = t + timedelta(days=31)
+	t = date(t.year, t.month, 1)
+
+def print_fina(s, e):
+    t = s
+    p = t + timedelta(days=-1)
+    while t.year * 100 + t.month <= e.year * 100 + e.month:
+        val  = str(t.year*100 + t.month)
+	pval = str(p.year*100 + p.month) 
+	print val, pval + "-03", val + "-01", val + "-02"
+        t = t + timedelta(days=31)
+        t = date(t.year, t.month, 1)
+	p = t + timedelta(days=-1)
+
+
+def print_all(s, e):
+    S = set()
+    t = s
+    p = t + timedelta(days=-1)
+    while t.year * 100 + t.month <= e.year * 100 + e.month:
+        val  = str(t.year*100 + t.month)
+        pval = str(p.year*100 + p.month)
+	S.add(pval + "-03")
+	S.add(val + "-01")
+	S.add(val + "-02")
+	S.add(val + "-03")
+        t = t + timedelta(days=31)
+        t = date(t.year, t.month, 1)
+        p = t + timedelta(days=-1)
+    for item in sorted(S):
+	print item
+
+
+__print_opt = {'N': print_nature, 'F':print_fina, 'A': print_all}
+
+#必須OPT
+if not ismonth(__start_month):
+    print >>sys.stderr, u'正しい開始月を指定してください'
+    show_help_and_exit()
+
+try:
+    __start_month_date = datetime.strptime(__start_month, '%Y%m').date()
+except:
+    print >>sys.stderr, u'正しい開始月を指定してください'
+    show_help_and_exit()
+
+if not ismonth(__end_month):
+    print >>sys.stderr, u'正しい終了月を指定してください'
+    show_help_and_exit()
+
+try:
+    __end_month_date = datetime.strptime(__end_month, '%Y%m').date()
+except:
+    print >>sys.stderr, u'正しい終了月を指定してください'
+    show_help_and_exit()
+
+if __end_month < __start_month:
+    print >>sys.stderr, u'終了月は開始月より小さい'
+    show_help_and_exit()
+
+if __print not in __print_opt:
+    print >>sys.stderr, u'出力OPTIONを指定してください'
+    show_help_and_exit()
+
+#OPTIONによって計算する
+__print_opt[__print](__start_month_date, __end_month_date)
+
+
+sys.exit(0)
+
+
+
+	

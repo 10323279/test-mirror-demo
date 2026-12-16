@@ -1,0 +1,1 @@
+truncate table {DB_SV}.wk_jan_delete;

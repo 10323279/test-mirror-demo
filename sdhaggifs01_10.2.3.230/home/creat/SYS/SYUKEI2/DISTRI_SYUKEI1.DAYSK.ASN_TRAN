@@ -1,0 +1,82 @@
+#!/bin/bash -xv
+#
+#DISTRI_SYUKEI1.DAYSK.ASN_TRAN >>> 経理向け定期帳票作成のため集計1へASNデータ転送
+# Usage : DISTRI_SYUKEI1.DAYSK.ASN_TRAN
+#
+# Author: Jiang.Lan /Date : 2020-03-17
+# Alter by : Jiang.Lan Date :20220219 集計Serverｸﾗｳﾄﾞ化
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+lv2d=/SYUKEI2/LV2
+tbld=/SYUKEI2/TBL
+rdatd=/SYUKEI1/LV2/ASN/ASN_TRAN
+rsemd=/RCV/SEMAPHORE
+myjob=SYUKEI2
+yday=$(sdate   ${sday}/-1)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    echo "$1"
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+if [ $(svctl   -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+
+  #配信先サーバ
+  hostsv=$(svctl -ctrl C -job SYUKEI1 -msflg M -print host)
+
+  #配信先サーバにディレクトリ作成
+  ssh -n ${hostsv} mkdir -p ${rdatd}/${yday}
+
+  #ファイル配信
+  scp ${lv2d}/ASN/ASN_TRAN/${yday}/*.gz ${hostsv}:${rdatd}/${yday}/
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 終了セマフォを配信先サーバへ作成する
+  ssh -n ${hostsv} touch ${rsemd}/ASN_TRAN.END.${sday}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

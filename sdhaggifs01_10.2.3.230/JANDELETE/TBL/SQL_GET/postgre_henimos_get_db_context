@@ -1,0 +1,2 @@
+select time_zone,db_type,db_ip,db_database,db_user,db_password,db_port,db_table,table_column 
+from deletedb.delete_tb_list;

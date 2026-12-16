@@ -1,0 +1,69 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.WKTOMASTER.RETAILPRICE >>>>>>> 最新売単価データ作成処理
+#
+# Usage : DATAMASTER.WKTOMASTER.RETAILPRICE
+#
+# Written by : 10058798 / Date : 20180622
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+shl=${HOME}/SYS
+semd=${HOME}/SEMAPHORE
+wkTable=WK_SaleProductsDatas
+
+# 引数指定時は処理日付に引数の日付をセット
+sday=$(date +%Y%m%d)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+ touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday} 
+ exit 1 
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 売上明細から最新売単価取得
+shld=CHUPDATE.DAYMASTER.RETAILPRICE_GET
+${shl}/${shld} ${tmp} ${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#再新売単価転送
+shld=DISTRI.WKTOMASTER.RETAILPRICE
+${shl}/${shld} ${wkTable} ${tmp} ${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+[ $? -eq 0 ] || 
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

@@ -1,0 +1,119 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSM.TYOTATUHANBAISEND >>> 商品マスタの夜間処理送信スケジューラ
+# Usage : DATAMASTER.DAYSM.TYOTATUHANBAISEND [<YYYYMMDD>]
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 14 Dec. 2011
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+shld=${HOME}/SYS                                     # バッチシェルディレクトリ
+jobgrp_total=SMASTER1                                # JOBグループ
+tbld=/${jobgrp_total}/TBL                            # 共通テーブルディレクトリ
+sndtime=$(date +%H%M%S)                              # 送信時分秒
+# 起動日時の定義
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+waitday=$(sdate $(date +%Y%m%d)/+1)                  # 終了待ち期限日
+waittime=2359                                        # 終了待ち期限時刻
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+   exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+
+# 前処理を待つ
+# 調達販売夜間更新セマフォ待ち
+swait -f ${semd}/DATAMASTER.DAYSM.SYOHINMASTER_2030.${HOSTNAME}.END.${sday} -T ${waittime} -D ${waitday}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+# PODの店別テーブル(基本)の作成
+shl=TBLMAKE.DAYSM.TYOTATUHANBAISEND
+/home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master3 ${shld}/${shl} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+# PODからGCSへ調達販売マスタテーブル転送
+shl=DISTRI_TBL.DAYSM.TYOTATUHANBAISEND_TOGCS
+/home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master3 ${shld}/${shl} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+# IDCでGCSから調達販売マスタテーブル取得
+shl=GCSGET.DAYSM.TYOTATUHANBAISEND
+${shld}/${jobgrp_total}/${shl} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#### 下記はIDCへの店別TBL送信 ####
+#shl=DISTRI_KOSIN.DAYSM.TYOTATUHANBAISEND
+#${shld}/${jobgrp_total}/${shl} ${sday}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+#### 下記はPODへの店別TBL送信 ####
+#shl=DATAMASTER.DAYSM.TYOTATUHANBAISEND_up
+#/home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master3 ${shld}/${shl} ${sday}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+# 受信SVの店別TBL更新処理を起動する
+cat << FIN > ${tmp}-process
+1 1 ${shld}/${jobgrp_total}/DISTRI_KOSIN.DAYSM.TYOTATUHANBAISEND ${sday}
+2 1 /home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master3 ${shld}/DATAMASTER.DAYSM.TYOTATUHANBAISEND ${sday}
+FIN
+
+ac_process --file=${tmp}-process                               |
+#1.実行状態(0:正常 1:異常) 2.シェル名 3.日付
+awk '$1=="1"'                                                  > ${tmp}-errLog
+[ $? -eq 0 ] || ERROR_EXIT
+
+#処理が成功かどうかの判断
+[ -s ${tmp}-errLog ] && ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -f $tmp-*
+echo "$(basename $0) exit 0"
+exit 0
+

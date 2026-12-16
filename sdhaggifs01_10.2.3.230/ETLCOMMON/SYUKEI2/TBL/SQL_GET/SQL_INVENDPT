@@ -1,0 +1,6 @@
+SELECT
+CASE WHEN LEN(RTRIM(LTRIM(ISNULL(REPLACE(InventoryID, '　',' '),''))))=0 THEN '_'
+            ELSE
+            REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(InventoryID, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS [棚卸ID]
+,RIGHT(REPLICATE('0', 4)+CAST(DepartmentCD AS VARCHAR),4) AS [棚卸部門]
+FROM InventoryTargetDpts

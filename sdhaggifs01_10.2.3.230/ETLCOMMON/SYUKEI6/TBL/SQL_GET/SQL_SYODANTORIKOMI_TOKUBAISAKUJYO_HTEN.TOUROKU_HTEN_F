@@ -1,0 +1,29 @@
+SELECT 
+  right(replicate('0',10)+cast(VMPGB.BizTalksID as varchar),10) AS 処理ID 
+    ,right(replicate('0',10)+cast(VMPGB.DetailID as varchar),10) AS 処理明細ID 
+    ,right(replicate('0',10)+cast(VMPGB.BranchCD as varchar),10) AS 店舗CD 
+    ,ROUND(VMPGB.SalePrice,2) AS 販売売価 
+    ,'0' AS PRICETAGPRINTTYPE 
+    ,CONVERT(varchar,VMPGB.SalesStartDate,112) AS 販売開始日 
+    ,CONVERT(varchar,VMPGB.SalesEndDate,112) AS 販売終了日 
+    ,CAST(HEAD.BuyerCD AS varchar) AS MDコード 
+    ,'0000' AS STARTSEASONTYPE 
+    ,right(replicate('0',4)+cast(VMSGB.SALE_GROUP_CD as varchar),4) AS 販売グループCD 
+    ,'0' AS LIMITBARGAINSTATUS
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(VMPGB.author ,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(VMPGB.author )),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS author
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(VMPGB.maintainer,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(VMPGB.maintainer)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS maintainer
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,VMPGB.registered,120),' ',''),'-',''),':','')  AS registered
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,VMPGB.modified,120),' ',''),'-',''),':','')  AS modified
+FROM 
+    BizTalkShelf.dbo.TrnSpecialPurchaseBranch AS VMPGB 
+INNER JOIN 
+    BizTalkShelf.dbo.BizTalksHeader HEAD 
+ON 
+    HEAD.BizTalksID = VMPGB.BizTalksID 
+INNER JOIN 
+    BizTalkShelf.dbo.v_MstSaleGroupBranch AS VMSGB  
+ON 
+    VMSGB.STORE_CD = VMPGB.BranchCD 
+WHERE 
+    VMPGB.DeleteFlg = 2 
+    AND VMPGB.modified >= CONVERT(VARCHAR(10),GETDATE(),111)

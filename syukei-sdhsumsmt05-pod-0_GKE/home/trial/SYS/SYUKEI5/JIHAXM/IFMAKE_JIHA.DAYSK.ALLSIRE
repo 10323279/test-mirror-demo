@@ -1,0 +1,119 @@
+#!/bin/bash -xv
+#
+# IFMAKE_JIHA.DAYSK.ALLSIRE >>> 自動発注への仕入データ加工
+# Usage : IFMAKE_JIHA.DAYSK.ALLSIRE <YYYYMMDD>
+#
+# Written by Zhang.Chuanhua / Date : 20151222
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                     # Level3ディレクトリ
+sday=$1                                  # 日付
+sndatd=/SND/DATA                         # sndデータディレクトリ
+snsemd=/SND/SEMAPHORE                    # snd semaphoreディレクトリ
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#一時用フォルダー
+#mkdir $tmp-jiha-sire
+mkdir -p ${sndatd}/ALLSIRE_MEISAI.${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#自動発注用仕入データ加工
+zcat ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz               |
+while read day ; do
+  zcat ${lv3d}/SIRE/ALLSIRE_MEISAI/${day}.gz               |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+  # 9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日 16:入力日
+  # 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分 23:確定日付 24:予備日付
+  # 25:予備日付 26:予備FLG 27:買掛確定FLG 28:財務更新FLG 29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分
+  # 33:検品場所 34:物流タイプ 35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO
+  # 41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日
+  # 49:フィー日々計算FLG
+  lstrow -k1,5                                             |
+  # selcol -c3 -c1 -c5 -c4 -c12 -c41 -c14 -c42 -c15 -c2 -c43 -c7 |
+  # #1.店CD 2.伝票NO 3.行NO 4.ベンダーCD 5.伝票区分 6.JAN 7.発注日 8.発注数 
+  # #9.納品予定日 10.納品日 11.納品数 12.更新日付
+  selcol -c1,49                                                 |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+  # 9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日 16:入力日
+  # 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分 23:確定日付 24:予備日付
+  # 25:予備日付 26:予備FLG 27:買掛確定FLG 28:財務更新FLG 29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分
+  # 33:検品場所 34:物流タイプ 35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO
+  # 41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日
+  # 49:フィー日々計算FLG
+  hejoin -k12 <(echo "0010" "0011" "0012" "0030" "0031" "0040" "0041"|tov|ssort -k1) |
+  # 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+  # 9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日 16:入力日
+  # 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分 23:確定日付 24:予備日付
+  # 25:予備日付 26:予備FLG 27:買掛確定FLG 28:財務更新FLG 29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分
+  # 33:検品場所 34:物流タイプ 35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO
+  # 41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日
+  # 49:フィー日々計算FLG
+  #ssort -k1,6                                              |
+  #gzip -f                                                  > $tmp-jiha-sire/${day}.gz
+
+  gzip -f                                                  > ${sndatd}/ALLSIRE_MEISAI.${sday}/${day}.gz
+
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# #パス変更
+# cd $tmp-jiha-sire
+# [ $? -eq 0 ] || ERROR_EXIT
+
+# #tgzへ圧縮
+# #tar zcf ${sndatd}/CAO_SIRE_MEISAI.${sday}_0300.tgz *
+# cp * ${sndatd}/ALLSIRE_MEISAI.${sday}/
+# [ $? -eq 0 ] || ERROR_EXIT
+#: > ${snsemd}/CAO_SIRE_MEISAI.${sday}_0300.tgz
+#[ $? -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

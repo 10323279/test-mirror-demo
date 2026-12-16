@@ -1,0 +1,95 @@
+#!/bin/bash -xv
+#
+# IFMAKE_TOMD.DAYMSK.MISYUKIN >>>  リベート生成
+# Usage :IFMAKE_TOMD.DAYMSK.MISYUKIN <file>
+#
+# Written by Xingfengzhang /Date:20160307
+# Modified by chenbaoliang /Date:20170717
+# Modified by chenbaoliang /Date:20171031 物流手数料に引取費の追加
+# Modified by chen.baoliang /Date: 2019.09.09 --未収金軽減税率対応
+# Modified by wenchunyan /Date: 2020.09.22 --自動支払確定で未収入金計算追加
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -lt 1 -o $# -gt 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG                               # ログディレクトリ
+semd=${HOME}/SEMAPHORE                         # セマフォディレクトリ
+sndd=/SND/SCP/MISYUKIN                         # 外部へ転送データディレクトリ
+smdd=/SND/SEMAPHORE                            # 外部へ転送セマフォディレクトリ
+mskd=/SYUKEI1/LV3/MISYUKIN                     # 未収金lv3ディレクトリ
+rbtd=/SYUKEI1/LV3/RIBETO                       # リベートlv3ディレクトリ
+sired=/SYUKEI1/LV3/SIRE/ALLSIRE_MEISAI_ZAIMU   # SIRElv3ディレクトリ
+tbld=${mskd}/TBL                               # テーブルディレクトリ
+mstbld=/SYUKEI1/TBL                            # 共通TBL
+filename=$1                                    # 送信データ名称(FTPSEND.DAYMSK.MISYUKIN対応)
+filetime=$(date +%Y%m%d%H%M%S)                 # ファイル生成日時
+flg=2
+cloudshld=${HOME}/SYS/SYUKEI1                  #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk      #dockerのシールディレクトリ
+
+if [ $# -eq 1 ];then
+    sday=$(date +%Y%m%d)                   # 今日
+else
+    sday=$2
+fi
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  # 20161214 ADD start
+  #unlock -f ${mskd}/SYOKAIHISTORY/LOCK.$(basename $0).${filename}
+  # 20161214 ADD end
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#Cloud Shell実行
+shl=IFMAKE_TOMD.DAYMSK.MISYUKIN_TMDLI0070_1
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${filename} ${flg} ${tmp} >${tmp}-MaxNum
+[ $? -ne 0 ] && ERROR_EXIT
+
+MaxNum=$(head ${tmp}-MaxNum |selcol -c1)
+# 伝票采番
+curl -d "slipNum=${MaxNum}&slipType=1" \
+http://10.2.3.95:8080/GetSlipNoWSMD/GSMD001/GetMaxSlipNo >${tmp}-slipNO
+slipNOMax=$(cat ${tmp}-slipNO|sed 's/{/ /g' |selcol -c3 |sed 's/:/ /g' | selcol -c2 |sed 's/}/ /g' |selcol -c1|sed 's/"//g')
+
+#slipNOMax=10000000
+
+shl=IFMAKE_TOMD.DAYMSK.MISYUKIN_TMDLI0070_2
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${filename} ${flg} ${tmp} ${MaxNum} ${slipNOMax}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+# 20161214 ADD start
+# ロック
+#unlock -f ${mskd}/SYOKAIHISTORY/LOCK.$(basename $0).${filename}
+# 20161214 ADD end
+echo "$(basename $0) exit 0"
+exit 0

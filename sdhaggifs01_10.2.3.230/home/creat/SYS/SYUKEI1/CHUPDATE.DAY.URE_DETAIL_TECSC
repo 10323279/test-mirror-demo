@@ -1,0 +1,121 @@
+#!/bin/bash -xv
+#
+#CHUPDATE.DAY.URE_DETAIL_TECSC
+#TECSCから売上レシートデータを取得する
+#
+# Usage : CHUPDATE.DAY.URE_DETAIL_TECSC  YYYYMMDD
+#
+# Written by liuxianfei /Date: 2020/12/31
+
+HOME=/home/trial
+logd=${HOME}/public_html/URE_CHECK/LOG
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/public_html/URE_CHECK/SEMAPHORE
+URE_CHECK=${HOME}/APDATA/URE_CHECK
+sday=$1     #日付指定
+tmpd=$2
+# db=DB_ROCKY_B_001
+
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: get file $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${URE_CHECK}/URE_TEC/DETAIL
+
+echo "(DEAL_DATE='#DEAL_DATE#' and STORE_CD=#STORE_CD# and REGI_NO=#REGI_NO# \
+  and DEAL_TIME>=#HH#0000 and DEAL_TIME<=#HH#5959) OR "                         >${tmp}-search
+  # SQL検索条件が追加
+
+echo " 1!=1)"                                                                   >${tmp}-end
+# SQL検索条件が追加
+
+kuniq -k2 ${tmpd}-regi_tec                                                      |
+# 1.店舗CD
+hijoin -k1 <(awk '$1!~/^#/' ${URE_CHECK}/TBL/MST_TECSCIP|fmtfixed -w4 -c1) -    |
+# 1:店舗CD 2：サーバIP 3：DB　4:ユーザ 5:パスワード
+while read store_cd sv db usr psw;do
+  :>${tmp}-searchsql
+  awk '$2=="'${store_cd}'"' ${tmpd}-regi_tec                                    |
+  #1.売上日 2.店舗CD 3.レジ番号 4.時間帯
+  fmtfloat -c2,3                                                                |
+  while read ure_day store_cd regi_no HH;do
+    sed 's/#DEAL_DATE#/'${ure_day}'/g' ${tmp}-search                            |
+    # 1.売上日条件
+    sed 's/#STORE_CD#/'${store_cd}'/g'                                          |
+    # 1.店舗条件
+    sed 's/#REGI_NO#/'${regi_no}'/g'                                            |
+    # 1.レジ番号条件
+    sed 's/#HH#/'${HH}'/g'                                                      >>${tmp}-searchsql
+    # SQL検索条件が追加
+  :;done
+  cat ${URE_CHECK}/TBL/SQL_TEC_DETAIL ${tmp}-searchsql ${tmp}-end               |
+  # TECのSQL文
+  jd2s.jar -s${sv}":"${db}":"${usr}":"${psw} -q -                               |
+  # #1.売上日 2.店舗CD　3.レジ番号 4.営業日　5：売上時刻　6：取引番号　7：売上金額
+  substr -c1.1.8                                                                |
+  #1.売上日 2.店舗CD　3.レジ番号 4.営業日　5：売上時刻　6：取引番号　7：売上金額
+  substr -c4.1.8                                                                |
+  #1.売上日 2.店舗CD　3.レジ番号 4.営業日　5：売上時刻　6：取引番号　7：売上金額
+  fmtfixed -w4 -c6                                                              |
+  fmtfixed -w4 -c2,3                                                            >> ${tmp}-ure_tec_detail
+  #1.売上日 2.店舗CD　3.レジ番号 4.営業日　5：売上時刻　6：取引番号　7：売上金額
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+gzip -c ${tmp}-ure_tec_detail                                                  >${URE_CHECK}/URE_TEC/DETAIL/${sday}.gz
+# ファイルの保存
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#rclone copy
+sudo -u creat rclone copy -v ${URE_CHECK}/URE_TEC/DETAIL/${sday}.gz gs:${gcsd}/APDATA/URE_CHECK/URE_TEC/DETAIL/
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rm ${URE_CHECK}/URE_TEC/DETAIL/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

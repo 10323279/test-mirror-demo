@@ -1,0 +1,261 @@
+#!/bin/bash -xv
+#
+# 集計サーバ売上データLV3作成（H & D）
+# Usage : CHUPDATE_UREMAKE.REALSYUKEI.SYSTEM
+#
+# Author : lv.xuanxuan / Date:2015/06/23
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#環境変数
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+tbld=/SYUKEI3/TBL
+shld=/home/creat/SYS/SYUKEI3
+shl=CHUPDATE_UREAGGREGATE.REALSYUKEI.SYSTEM
+sday=$(date +%Y%m%d)
+yday=$(sdate yday)
+rcvd=/RCV/FTP/SKS
+rcvstkd=/RCV/STOCK/SKS
+lv3d=/SYUKEI3/LV3
+sndd=/SND/SCP/SYUKEI3
+lockfile=/tmp/SND.LIST.lock
+count=6
+timeout=1800
+tnow=$(date +%Y%m%d%H%M%S)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    unlock -f ${lockfile}
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+lock -f ${lockfile} -t${timeout}
+[ $? -eq 0 ] || exit 0
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# LV3作成LISTチェック
+[ -s ${tbld}/BRANCH_PERIOD ] || ERROR_EXIT
+[ -s ${tbld}/BRANCH ] || ERROR_EXIT
+
+# 送信リスト一時パス
+tmplist=${tmp}"-LIST"
+[ -d ${tmplist} ] || mkdir -p ${tmplist}
+touch ${tmp}-split.list
+
+if [ -s ${tbld}/SPLIT_LIST ]; then
+    # LV3作成の対象リスト
+    #1.売上日付 2.店舗コード 3.時間帯 4.作成日時
+    ssort -k2@1 ${tbld}/SPLIT_LIST                                              |
+    ijoin -k2 ${tbld}/BRANCH_PERIOD -                                           |
+    ssort -k2                                                                   |
+    ijoin -k2 ${tbld}/BRANCH -                                                  |
+    #1.売上日付 2.店舗コード 3.店舗名 4.タイプ 5.開店日 6.閉店日 7.時間帯 8.作成日時
+    awk '$1>=$5&&$1<=$6{print $1,$2,$7}'                                        > ${tmp}-split.list
+    #1.売上日付 2.店舗コード 3.時間帯
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    kuniq -k1,2 ${tmp}-split.list                                               |
+    awk '{print $0,"'${tmplist}'"}'                                             |
+    #1.売上日付 2.店舗コード 3.送信リスト一時パス
+    sparallel -n${count} ${shld}/${shl}:%1%2%3                                  > ${tmp}-set
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    #分割リストをクリアする
+    selrow -e '$4=="OK"' ${tmp}-set                                             |
+    kuniq -k1,2                                                                 |
+    ejoin -v -k1,2 - <(ssort -k1,3 ${tbld}/SPLIT_LIST)                          > ${tmp}-SPLIT
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    cp ${tmp}-SPLIT ${tbld}/SPLIT_LIST
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    [ $(selrow -e '$4=="ERROR"' ${tmp}-set | rowc) -gt 0 ] && ERROR_EXIT
+fi
+
+### データコピー配置ファイル
+#1.元データ 2.日次データ 3.リスト名
+cat <<FIN >${tmp}-Config
+REAL_DAY_CM DAILY_DAY_CM REAL.DAY.CM.LIST DAILY.DAY.CM.LIST
+REAL_DAY_D  DAILY_DAY_D  REAL.DAY.D.LIST  DAILY.DAY.D.LIST
+REAL_DAY_DP DAILY_DAY_DP REAL.DAY.DP.LIST DAILY.DAY.DP.LIST
+REAL_DAY_H  DAILY_DAY_H  REAL.DAY.H.LIST  DAILY.DAY.H.LIST
+REAL_DAY_PT DAILY_DAY_PT REAL.DAY.PT.LIST DAILY.DAY.PT.LIST
+REAL_TM_CM  DAILY_TM_CM  REAL.TM.CM.LIST  DAILY.TM.CM.LIST
+REAL_TM_DP  DAILY_TM_DP  REAL.TM.DP.LIST  DAILY.TM.DP.LIST
+REAL_TM_PT  DAILY_TM_PT  REAL.TM.PT.LIST  DAILY.TM.PT.LIST
+FIN
+
+##### 日次データ未作成分対応
+#if [ $(date +%H) -ge 1 -a $(date +%H) -le 3 ]; then
+
+    ### 昨日分既にLV3作成完了分情報収集
+    echo ${lv3d}/DAILY_DAY_H/${yday}/[0-9][0-9][0-9][0-9].gz                    |
+    tov                                                                         |
+    awk '$1!="'${lv3d}'/DAILY_DAY_H/'${yday}'/[0-9][0-9][0-9][0-9].gz"'         |
+    sed 's/\// /g'                                                              |
+    selcol -cNF                                                                 |
+    sed 's/\.gz//g'                                                             |
+    ssort -k1                                                                   > ${tmp}-lv3Done
+    #1.店舗コード
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### 昨日有効の全店情報作成
+    awk '{print $1}' ${tbld}/BRANCH                                             |
+    #1.店舗コード
+    ssort -k1                                                                   |
+    hejoin -k1 - ${tbld}/BRANCH_PERIOD                                          |
+    awk '$2<="'${yday}'" && $3>="'${yday}'"{print "'${yday}'",$1}'              |
+    #1.売上日付(昨日) 2.店舗コード
+    ssort -k1                                                                   > ${tmp}-ydayAllStore
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### 差分店出す
+    ejoin -v -k2 ${tmp}-lv3Done ${tmp}-ydayAllStore                             > ${tmp}-diffStore
+    [ $? -eq 0 ] || ERROR_EXIT
+   
+    ### 差分店のLV3更新
+    cat ${tmp}-diffStore                                                        |
+    while read day store; do
+        [ -d ${tmplist}/${day}_${store} ] || mkdir -p ${tmplist}/${day}_${store}
+        cat ${tmp}-Config                                                       |
+        cln                                                                     |
+        delcol -c3                                                              |
+        #1.リアルデータ 2.日次データ 3.日次リスト
+        while read relDir dayDir dayList; do
+            [ -d ${lv3d}/${dayDir}/${day} ] || mkdir -p ${lv3d}/${dayDir}/${day}
+            [ -e ${lv3d}/${relDir}/${day}/${store}.gz ] || continue
+
+            cp ${lv3d}/${relDir}/${day}/${store}.gz ${lv3d}/${dayDir}/${day}/${store}.gz
+            [ $? -eq 0 ] || continue
+            echo ${day} ${store} ${tnow}                                        >> ${tmplist}/${day}_${store}/${dayList}
+        :;done
+    :;done 
+#fi
+
+# リアル送信リスト追加
+if [ $(awk '$1>="'${yday}'"' ${tmp}-split.list | rowc) -gt 0 ] && [ $(ls ${tmplist}/*/REAL.*.LIST | rowc) -gt 0 ] ; then
+    cat ${tmp}-Config                                                           |
+    cln                                                                         |
+    #1.リアルデータ 2.日次データ 3.リアルリスト 4.日次リスト
+    selcol -c3                                                                  |
+    #1.リアルリスト
+    while read realList; do
+        cat ${tmplist}/*/${realList} 2>/dev/null                                >> ${tbld}/SND_LIST/${realList}
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+# 日次送信リスト追加
+if [ $(awk '$1<="'${yday}'"' ${tmp}-split.list | rowc) -gt 0 ] && [ $(ls ${tmplist}/*/DAILY.*.LIST | rowc) -gt 0 ] ; then
+    cat ${tmp}-Config                                                           |
+    cln                                                                         |
+    #1.リアルデータ 2.日次データ 3.リアルリスト 4.日次リスト
+    selcol -c4                                                                  |
+    #1.日次リスト
+    while read dayList; do
+        cat ${tmplist}/*/${dayList} 2>/dev/null                                >> ${tbld}/SND_LIST/${dayList}
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+unlock -f ${lockfile}
+
+##### 昨日DAYFLG結果作成
+update=\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]
+[ -d ${lv3d}/DAILY_DAY_FLG ] || mkdir -p ${lv3d}/DAILY_DAY_FLG
+touch ${tmp}-flgData
+touch ${tmp}-flgFile
+## 受信ファイル処理
+echo ${rcvd}/DAYFLG_${update}.END                                               |
+tov                                                                             |
+awk '$1!="'${rcvd}'/DAYFLG_'${update}'.END"'                                    |
+sed 's/\.END/\.CSV\.gz/g'                                                       |
+ssort -k1                                                                       |
+while read flgFile; do
+    zcat ${flgFile}                                                             |
+    # 1.売上日 2.売上店 3.FLG(1:OK  0:NG) 4.作成時間 
+    selrow -e '$1=="'${yday}'"'                                                 |
+    ssort -k1@2@4                                                               |
+    lstrow -k1,2                                                                >> ${tmp}-flgData
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    # 処理済みファイル一時保存
+    echo ${flgFile}                                                             >> ${tmp}-flgFile
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-flgData ] ; then
+    if [ $(ls ${tmplist}/${yday}_*.DayFlg 2>/dev/null | tov | rowc) -ne 0 ]; then
+        cat ${tmplist}/${yday}_*.DayFlg                                         |
+        # 1.売上日 2.売上店 3.FLG(1:OK  0:NG) 4.更新時間
+        ssort -k1@2@4                                                           |
+        lstrow -k1,2                                                            |
+        rjoin -k1,2 -i"@@" - ${tmp}-flgData                                     |
+        # 1.売上日 2.売上店
+        # 3.FLG(1:OK  0:NG)NEW 4.更新時間NEW 5.FLG(1:OK  0:NG)OLD 6.更新時間OLD
+        awk '{if($3=="@@"){$3=$5;$4=$6};print $1,$2,$3,$4}'                     > ${tmp}-DayFlg
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    else
+            cat ${tmp}-flgData                                                  > ${tmp}-DayFlg
+            [ $? -eq 0 ] || ERROR_EXIT
+    fi
+
+    ### 有効店舗限定
+    awk '$3=="TEC"{print $1}' ${tbld}/BRANCH                                    |
+    #1.店舗コード
+    ssort -k1                                                                   |
+    hejoin -k1 - ${tbld}/BRANCH_PERIOD                                          |
+    awk '$2<="'${yday}'" && "'${yday}'"<=$3{print $1}'                          |
+    #1.店舗コード 
+    ssort -k1                                                                   |
+    hejoin -k2 - ${tmp}-DayFlg                                                  |
+    gzip -f                                                                     >> ${lv3d}/DAILY_DAY_FLG/${yday}.gz
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+# RCVファイルをSTOCKへに移動
+[ -d ${rcvstkd}/DAYFLG/${sday} ] || mkdir -p ${rcvstkd}/DAYFLG/${sday}
+cat ${tmp}-flgFile                                                              |
+while read flgFile; do
+    # DATAファイル、ENDファイル
+    endFile=$(echo ${flgFile} | sed 's/\.CSV\.gz/\.END/g')
+    mv ${flgFile} ${rcvstkd}/DAYFLG/${sday}/$(basename ${flgFile})@$(date +%Y%m%d%H%M%S)
+    mv ${endFile} ${rcvstkd}/DAYFLG/${sday}/$(basename ${endFile})@$(date +%Y%m%d%H%M%S)
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

@@ -1,0 +1,39 @@
+SELECT                                  
+    InventoryScheduleID AS  InventoryScheduleID,                                
+    CountNo AS CountNo,                             
+    NULL AS CountLine,                              
+    NULL AS InventoryAreaCD,                                
+    NULL AS InventoryLocationCD,                                
+    NULL AS Shelf,                              
+    NULL AS Face,                               
+    NULL AS CountType,                              
+    NULL AS CountUserCD,                                
+    NULL AS DepartmentCD,                               
+    NULL AS SubDeptCD,                              
+    NULL AS VARIETYCD,                              
+    ProductCD AS ProductCD,                             
+    NULL AS ProductName,                                
+    NULL AS VendorCD,                               
+    NULL AS SpecName,                               
+    NULL AS BrandName,                              
+    CostPrice AS CostPrice,                             
+    RetailPrice AS RetailPrice,                             
+    CountQty AS CountQty,                               
+    NULL AS IsCostRetailInput,                              
+    NULL AS IsRetailPriceInput,                             
+    NULL AS CountProductStatus,                             
+    NULL AS IsHoldingCount,                             
+    NULL AS LocationErrorType,                              
+    NULL AS ConvertProductCode,                             
+    NULL AS InventorySheetNo,                               
+    NULL AS author,                             
+    NULL AS registered,                             
+    NULL AS maintainer,                             
+    NULL AS modified                                
+FROM dbo.InventoryCountDetails                                  
+WHERE CountNo<>3                                    
+AND EXISTS(                                 
+    SELECT * FROM InventorySchedulesAll                             
+    WHERE InventoryDate  >= DATEADD(DAY,-3,CONVERT(NVARCHAR,GETDATE(),111))                             
+    AND InventoryDate  < CONVERT(NVARCHAR,GETDATE(),111)                                
+    AND InventoryCountDetails.InventoryScheduleID = InventorySchedulesAll.InventoryScheduleID)                              

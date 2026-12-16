@@ -1,0 +1,237 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+#
+# retry : the shell or command failed can be executed multiple times
+# Usage: retry -r <一番多く実行回数> -t <実行最も長い時間> -w <回数間の時間> <SCRIPT_PATH>
+#        retry --retry <一番多く実行回数> --timeout <時間最も長い時間> --wait <回数間の時間> <SCRIPT_PATH>
+#
+# Author : Ma.Guicheng 15 Otc 2013
+# update : Ma.Guicheng 22 Otc 2013
+# Update : Frank.Jiao  21 Jun 2019 stderr出力未処理問題
+"""
+   the shell or command failed can be executed multiple times.
+"""
+import sys
+import getopt
+import re
+import os
+import subprocess
+import time
+
+########## method usage ##########
+def usage():
+    """
+       to show the help information of retry
+    """
+    h = '''
+NAME:
+
+    retry - シェルやコマンド実行失敗の場合は複数にリカバリー実行できます。
+
+SYNOPSIS:
+
+    retry [-r<num1>] [-t<num2>] [-w<num3>] 'command or shell'
+    retry [--retry <num1>] [--timeout <num2>] [--wait <num3>] 'command or shell'
+    retry [--retry=<num1>] [--timeout=<num2>] [--wait=<num3>] 'command or shell'
+
+DESCRIPTION:
+            
+    retry -r <一番多く実行回数> -t <実行最も長い時間> -w<回数間待つ時間> 'シェル、コマンド'
+    retry --retry <一番多く実行回数> --timeout <実行最も長い時間> --wait <回数間待つ時間> 'シェル、コマンド'
+    retry --retry=<一番多く実行回数> --timeout=<実行最も長い時間> --wait=<回数間待つ時間> 'シェル、コマンド'
+
+OPTIONS:
+
+    -r,--retry
+         実行のシェルやコマンドの失敗場合、最も多くリカバリー回数
+         指定される[1~99]指定されることができます。
+         指定されない時、デフォルトは[2]です。
+
+    -t,--timeout
+         毎回シェルやコマンドの実行時間を最も長くて指定される。この時間を超えれば、実行中止します。
+         指定される[1~9999]指定されることができます。
+         指定されない時、このパラメーターは無効とする。
+
+    -w,--wait
+         シェルやコマンド実行失敗場合、指定時間待って、次の実行開始する。
+            (注：最後のリカバリー実行失敗、直接中止です。)
+         指定される[0~9999]指定されることができます。
+         指定されない時、デフォルトは[0]です。
+'''
+    print >> sys.stdout, h
+
+########## method show_version ##########
+def show_version():
+    """
+       to show retry command version
+    """
+    print >> sys.stdout, 'retry TRE.CHINA 1.0'
+    print >> sys.stdout, 'Copyright (C) 2013 Trial Retail Engineering, Inc.'
+
+########## method free_child ##########
+def free_child(pro):
+    """
+       kill process
+    """
+    try:
+        pro.terminate()
+        pro.kill()
+        pro.wait()
+    except:
+        sys.exit(1)
+
+########## method with_timeout ##########
+def with_timeout(pro, i, ry, tt):
+    """
+       timeout parameter set
+       return 
+            1,success:program is ok, exit
+            2,error:the last time is wrong too, program direct complete exit 
+            3,error:current times exit , wait [wt] secondes, next time begin
+            4,error:execute timeout exit.
+    """
+    result = 1
+    try:
+        start = time.time()
+        while pro.poll() == None and (time.time() - start) < tt:
+            #print >> sys.stdout, time.time()
+            time.sleep(1)
+        retcode = pro.poll()
+        if retcode == None:
+            free_child(pro)
+            if i == ry:
+                print >> sys.stderr, '---------------実行時間タイムアウト---------------'
+                sys.stderr.write(pro.stderr.read())
+                result = 4
+            else:
+                result = 3
+        elif retcode == 0: 
+            result = 1
+        else:
+            if i == ry:
+                sys.stderr.write(pro.stderr.read())
+                result = 2
+            else:
+                result = 3
+    except:
+        #sys.stderr.write('\n')
+        sys.exit(1)
+    return result
+
+########## method without_timeout ##########
+def without_timeout(pro, i, ry):
+    """
+      timeout parameter not set
+      return 
+            1,success:program is ok, exit
+            2,error:the last time is wrong too, program direct complete exit 
+            3,error:current times exit , wait [wt] secondes, next time begin
+    """
+    result = 1
+    try:
+        retcode = pro.wait()
+        if retcode == 0:
+            result = 1
+        else:
+            if i == ry:
+                sys.stderr.write(pro.stderr.read())
+                result = 2
+            else:
+                result = 3
+    except:
+        #sys.stderr.write('\n')
+        sys.exit(1)
+    return result
+
+########### method main ##########
+def main():
+    """
+       main method
+    """
+    #parameter default value
+    ry = 2   #retry
+    tt = 0   #timeout 
+    wt = 0  #wait
+    try:
+        # parameter check
+        opts, args = getopt.getopt(sys.argv[1:], 'r:t:w:', ['retry=', 'timeout=', 'wait=', 'help', 'version'])
+        if len(sys.argv) == 1:
+            usage()
+            sys.exit(0)
+        if len(opts) > 0:
+            for opt, val in opts:
+                # retry parameter
+                if opt in ('-r', '--retry'):
+                    if re.compile('^[1-9]([0-9]{0,1})$').search(val) == None:
+                        print >> sys.stderr, '-r --retryの実行回数を指定範囲は[1~99]です。'
+                        sys.exit(1)
+                    else:
+                        ry = int(val)
+                # timeout parameter
+                elif opt in ('-t', '--timeout'):
+                    if re.compile('^[1-9]([0-9]{0,3})$').search(val) == None:
+                        print >> sys.stderr, '-t --timeoutの実行時間を最も長くて指定範囲は[0~9999]です。'
+                        sys.exit(1)
+                    else:
+			tt = int(val)
+                # wait parameter
+                elif opt in ('-w', '--wait'):
+                    if re.compile('^[0-9]{1,4}$').search(val) == None:
+                        print >> sys.stderr, '-w --wait実行回数間待つ時間を指定範囲は[0~9999]です。'
+                        sys.exit(1)
+                    else:
+                        wt = int(val)
+                # help document
+                elif opt in ('--help'):
+                    usage()
+                    sys.exit(0)
+                # version
+                elif opt in ('--version'):
+                    show_version()
+                    sys.exit(0)
+        if args:
+             for i in range(1, ry + 1):
+                 # subprocess begin execute。
+                 subpro = subprocess.Popen(' '.join(args),stdout = sys.stdout, stderr = sys.stderr, shell = True)
+                 #print >> sys.stdout, 'the %s time execute' % i
+                 ret = 1
+                 if tt != 0:
+                     # timeout parameter set
+                    ret = with_timeout(subpro, i, ry, tt) 
+                 else:
+                     # timeout parameter not set
+                    ret = without_timeout(subpro, i, ry)
+                 # success
+                 if ret == 1:
+                    #print >> sys.stdout, '--------------------execute success-------------------------'
+                    sys.exit(0)
+                 # failed
+                 elif ret == 2:
+                    #print >> sys.stdout, '--------------------execute failed--------------------------'
+                    sys.exit(1)
+                 # timeout failed
+                 elif ret == 4:
+                    #print >> sys.stdout, '---------------------timeout exit----------------------------'
+                    sys.exit(2)
+                 # wait next execute
+                 else:
+                    #print >> sys.stdout, 'wait %s seconds next time execute' % wt
+                    time.sleep(wt)
+        else:
+            usage()
+            sys.exit(1)
+    except getopt.GetoptError:
+        usage()
+        sys.exit(1)
+    except KeyboardInterrupt, e:
+        free_child(subpro)
+        sys.stderr.write('\n')
+        sys.exit(1)
+    except OSError, e:
+        print >> sys.stderr, 'Execution faild:%s' % e
+        sys.exit(1)
+#--------------------------------------------------------
+#   run main
+#--------------------------------------------------------
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,80 @@
+#!/bin/bash -xv
+#
+# 処理済み売変データをSTOCKフォルダに移動
+# Usage : LOGIC_DATAMOVE.DAYSK.MST.BAIHENSIJI
+#
+# Written by lv.xuanxuan / Date :2022-02-21
+# Comment : 集計６クラウド化対応
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#環境変数
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+sndd=/RCV/FTP/BAIHEN
+stkd=/RCV/STOCK/BAIHEN
+tnow=$(date +%Y%m%d%H%M%S)
+update=\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#1.クラウドの処理起動
+shl=LOGIC_DATAMOVE.DAYSK.MST.BAIHENSIJI
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////
+
+# Stockフォルダ作成
+[ -d ${stkd} ] || mkdir -p ${stkd}
+
+# 処理済み売変データ移行
+echo ${sndd}/TMMSO0470_${update}.CSV                                            |
+tov                                                                             |
+awk '$1!="'${sndd}'/TMMSO0470_'${update}'.CSV"'                                 |
+while read file; do
+    # データファイル移行
+    mv ${file} ${stkd}/$(basename ${file})"@"${tnow}
+    # ENDファイル移行
+    mv ${file}".END" ${stkd}/$(basename ${file})".END@"${tnow}
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

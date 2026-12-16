@@ -1,0 +1,141 @@
+#!/bin/bash -xv
+#
+# PJ    : 店舗別のアクティブ商品マスタ LV3作成
+# SHELL : CHUPDATE.DAYSK.MASTER.ACTIVEJAN >>>店舗別のアクティブ商品マスタ LV3作成
+# Usage : CHUPDATE.DAYSK.MASTER.ACTIVEJAN
+#
+# Author :   Lv.xuanxuan  / Date :2019-02-20
+# Comment  : 店舗別のアクティブ商品マスタLV3作成
+# Author :   Su.huihui  / Date :2020-04-21
+# Comment  : 店別マスタ履歴データ作成不要
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_ORDER_ACTIVEJAN
+shld=/home/creat/SYS/SYUKEI6
+shlName=CHUPDATE.DAYSK.MASTER.ACTIVEJAN.SPARALLEL
+shlPlus=CHUPDATE.DAYSK.MASTER.ACTIVEJAN.PLUS.SPARALLEL
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+count=6
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+##### 全店の自動発注用スケジュールマスタ 作成
+# パース確報
+[ ! -e ${lv3d}/MST/ACTIVEJAN/SABUN ] && mkdir -p ${lv3d}/MST/ACTIVEJAN/SABUN
+
+touchg ${lv3d}/MST/ACTIVEJAN/SABUN/${sday}.gz
+zcat ${lv3d}/MST/ACTIVEJAN/SABUN/${sday}.gz                         > ${tmp}-sabun
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#差分
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz                           |
+# 1.削除フラグ 2.店舗コード 3.商品コード
+awk '{print sprintf("%020d",$3),sprintf("%04d",$2),$1}'                |
+# 1.商品コード 2.店舗コード 3.削除フラグ
+ssort -k1,2                                                            |
+lstd -k1,2 ${tmp}-sabun -                                              |
+uniq                                                                   |
+tee ${tmp}-tvalid                                                      |
+# 1.商品コード 2.店舗コード 3.削除フラグ
+gzip                                                                   > ${lv3d}/MST/ACTIVEJAN/SABUN/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+##### 2.店舗別のアクティブ商品マスタ 作成
+# 1.店舗フォルダ確保
+kuniq -k2 ${tmp}-tvalid                                                |
+# 1.店舗コード
+tee ${tmp}-stores                                                      |
+while read store; do
+    [ -d ${lv3d}/MST/ACTIVEJAN_TEN/SABUN/${store} ]  || mkdir -p ${lv3d}/MST/ACTIVEJAN_TEN/SABUN/${store}
+    [ -d ${lv3d}/MST/ACTIVEJAN_TEN/VALID/${store} ]  || mkdir -p ${lv3d}/MST/ACTIVEJAN_TEN/VALID/${store}
+   # [ -d ${lv3d}/MST/ACTIVEJAN_TEN/RIREKI/${store} ] || mkdir -p ${lv3d}/MST/ACTIVEJAN_TEN/RIREKI/${store}
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 2.店別差分データ作成
+cat ${tmp}-tvalid                                                      |
+# 1.商品コード 2.店舗コード 3.削除フラグ
+ssort -k2@1                                                            |
+fsplit -z ${lv3d}/MST/ACTIVEJAN_TEN/SABUN/%2/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 3.店別差分データより店別全件と店別履歴データ更新する
+:> ${tmp}-runHistory
+cat ${tmp}-stores                                                      |
+awk '{print $1,"'${sday}'"}'                                           |
+# 1.店舗CD 2.処理日
+sparallel -n${count} ${shld}/${shlName}:%1%2                           >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$3=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+ls -d ${lv3d}/MST/ACTIVEJAN_TEN/VALID/[0-9][0-9][0-9][0-9]          |
+tov                                                                    |
+sed 's/\// /g'                                                         |
+selcol -cNF                                                            |
+# 1.全店舗リスト
+hejoin -v -k1 ${tmp}-stores -                                          |
+awk '{print $1,"'${sday}'"}'                                           |
+# 1.店舗CD 2.処理日
+sparallel -n${count} ${shld}/${shlPlus}:%1%2                           >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$3=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,77 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYOTB.CATEGORY_SUM OTB関連曜日別実数作成
+#   入力パラメータ <YYYYMMDD><YYYYMMDD>
+#
+# Usage : DATAMASTER.MONTHOTB.SUM_CATEGORY_TCM_JIKEN YYYYMMDD YYYYMMDD
+#
+# Written by : liujianfen    /Date: 20150513
+# Modified by : JiangLan /Date: 20210325 決算期変更対応
+
+# 走行ログの記録
+echo  "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &>/dev/null
+exec 2>${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#///////////////////////////////////////////////////////////////////////////////
+# 初期設定
+#///////////////////////////////////////////////////////////////////////////////
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -eq 1 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS/otb1                     #IDC送信シールディレクトリ
+svname=otb1                               #cloudのサーバ名
+
+flgname=$1
+smon=$(sdate thismonth/-1)01
+bdate=$(sdate thismonth/-1)01
+if [ ${flgname} == "KANGEN" ];then
+    edate=$(sdate thismonth)06
+else
+    edate=$(sdate thismonth)01
+fi
+sday=$(date +%Y%m%d)
+
+#202104月度締め期間20210321-20210430の対応ため
+if [ ${smon} == 20210401 ];then
+    bdate=20210321
+fi
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#OTB関連曜日別実数作成・GCSへ転送
+shl=CHUPDATE.DAYOTB.CATEGORY_SUM
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl} ${smon} ${bdate} ${edate} ${sday} ${flgname}
+[ $? -ne 0 ] && exit 1
+
+#OTB関連曜日別実数DB転送
+shl=IFMAKE.DAYOTB.SUM_CATEGORY
+${shld}/${shl} ${smon} ${flgname} ${tmp}
+[ $? -ne 0 ] && exit 1
+
+#OTB関連曜日別実数DB転送完了送信
+rowcount=$(cat ${tmp}-dbcount)
+shl=MAIL.DAYOTB.SUM_CATEGORY
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl} ${smon} ${flgname} ${rowcount}
+[ $? -ne 0 ] && exit 1
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

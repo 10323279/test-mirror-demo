@@ -1,0 +1,20 @@
+SELECT DISTINCT
+    right(replicate('0',4)+cast(tm.作業CD as varchar),4) AS 作業CD
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(tm.作業名, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS 作業名
+    ,right(replicate('0',4)+cast(lsp.部門CD as varchar),4) AS 部門CD
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(sec.section_name, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS section_name
+    ,right(replicate('0',4)+cast(secNew.section_cd as varchar),4) AS section_cd1
+    ,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(secNew.section_name, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS section_name
+    ,cast('2200772' as varchar) AS author
+    ,cast('2200772' as varchar) AS author
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','')  AS Registered
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','')  AS Modified
+FROM dbLSP.dbo.LSP_作業区分 lsp
+inner join dbkintai.dbo.T_M作業区分 tm 
+on lsp.作業区分CD=tm.作業CD
+inner join dbLSP.dbo.LSP_section sec
+on lsp.部門CD = sec.section_cd
+inner join dbLSP.dbo.LSP_sectionNew secNew
+on secNew.section_cd = sec.section_cd_new
+and secNew.store_sec_type=1
+

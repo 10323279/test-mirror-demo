@@ -1,0 +1,8 @@
+#///////////////////////////////////////////////////////////////////
+#
+# LIST.DISTRI_BIRPT.DAYDM.ALLSIRE  用配信リスト
+# 1:シリーズ名 2:データ名 3:送信リスト名 4:配信先JOBGROUP
+# 5:配信データ先 6:配信セマフォ(エンド)先 7:配信処理END先 8:送信優先FLG(数字が小さければ小さいほど、優先度が高い) 9:配信FLG
+# 注意:USP送信の場合　配信FLGの設定なし　SMARTの場合　配信FLGを「.END」に設定
+#///////////////////////////////////////////////////////////////////
+SIRE  ALLSIRE_MEISAI_ZAIMU    ALLSIRE_ZAIMU_DAYLIST  OTB  /RCV/DATA /RCV/SEMAPHORE /home/creat/SEMAPHORE 1

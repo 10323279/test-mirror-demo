@@ -1,0 +1,47 @@
+DELETE FROM SCHEMA.branches AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_branches  wdi
+                      WHERE bpi.BranchCD = wdi.BranchCD
+);
+
+INSERT INTO SCHEMA.branches
+SELECT
+         branchcd
+         ,branchname
+         ,branchname_read
+         ,branchname_abbr
+         ,blockcd
+         ,footholdcd
+         ,areacd
+         ,companycd
+         ,countrycd
+         ,statecd
+         ,postalcd
+         ,municipality
+         ,municipality_read
+         ,streetaddress
+         ,streetaddress_read
+         ,tel
+         ,fax
+         ,memo
+         ,branchformatcd
+         ,branchgroupcd
+         ,branchscalecd
+         ,branchtype
+         ,branchlinecd
+         ,customattrgroupcd
+         ,dctype
+         ,fctype
+         ,isclosed
+         ,openeddate
+         ,closeddate
+         ,postype
+         ,author
+         ,maintainer
+         ,registered
+         ,modified
+FROM
+    rcv_coresaver.wrk_branches
+WHERE
+    delflag = 0 ;

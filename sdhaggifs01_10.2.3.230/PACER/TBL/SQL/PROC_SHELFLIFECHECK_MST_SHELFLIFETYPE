@@ -1,0 +1,2 @@
+SELECT cd, name, shelflifedays
+  FROM shelflifecheck.mst_shelflifetype

@@ -1,0 +1,81 @@
+#################################################################################################################################################
+## 目的：マスタのデータをSMART対象サーバーへ送信用コントロール
+## --------------------------------------------------------------------------------------------------------------
+## 1.時間帯 2.シリーズ(MST/SEISEN) 2.送信元LV3パース 4.送信先区分(JB：ジョブグループ IP:サーバーIP)
+## 5.送信先JB/IP 6.送信先LV3パース 7.送信先セマフォンパス 8.転送方式(SCP/RSYNC)
+#################################################################################################################################################
+2100 MST    PURCHASEGROUPPRODUCTS/VALID/${sday}.gz  JB  SYOHINDAICHO  /SYOHINDAICHO/LV3/PURCHASEGROUPPRODUCTS/${sday}.gz   /RCV/SEMAPHORE  SCP
+2100 MST    MTLOGISTORETC/VALID/${sday}.gz          JB  SYOHINDAICHO  /SYOHINDAICHO/LV3/TEN_CENTER/${sday}.gz              /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_VENDORCD/${sday}.mat            JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_VENDORCD.mat               /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_ORDERUNITQTY/${sday}.mat        JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_ORDERUNITQTY.mat           /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_COSTPRICE/${sday}.mat           JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_COSTPRICE.mat              /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_ISSTOPORDER/${sday}.mat         JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_ISSTOPORDER.mat            /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_SORTSLIPNO/${sday}.mat          JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_SORTSLIPNO.mat             /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_ORDERSTARTDATE/${sday}.mat      JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_ORDERSTARTDATE.mat         /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_ORDERENDDATE/${sday}.mat        JB  SYOHINDAICHO  /SYOHINDAICHO/TBL/JAN_TEN_ORDERENDDATE.mat           /RCV/SEMAPHORE  SCP
+#### アクティブ発注マスタ送信
+##0030 MST    JAN_TEN_ACTIVE/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_ACTIVE.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_01/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_01.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_02/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_02.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_03/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_03.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_04/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_04.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_05/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_05.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_06/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_06.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_07/${sday}.mat              JB JIHAXM  /JIHAXM/TBL/JAN_TEN_SCH_07.mat   /RCV/SEMAPHORE  SCP
+##----人事へ配信------------
+#0500 MST   BRANCHCOMPANY/VALID/${sday}.gz           IP 10.2.7.186 /RCV/DATA/CPM/storeBiz_${sday}.gz  /RCV/SEMAPHORE  SCP
+#0500 MST   BRANCHES/VALID/${sday}.gz                IP 10.2.7.186 /RCV/DATA/CPM/store_${sday}.gz     /RCV/SEMAPHORE  SCP
+#0500 MST   MST_TORIHIKI/VALID/${sday}.gz            IP 10.2.7.186 /RCV/DATA/CPM/vendor_${sday}.gz    /RCV/SEMAPHORE  SCP
+#### 20191009 add by 10125689         liupeiqiang
+##0030 MST    JAN_TEN_ACTIVE/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_ACTIVE.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_01/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_01.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_02/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_02.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_03/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_03.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_04/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_04.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_05/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_05.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_06/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_06.mat   /RCV/SEMAPHORE  SCP
+#0030 MST    JAN_TEN_SCH_07/${sday}.mat              JB JIHAXMLAB  /JIHAXMLAB/TBL/JAN_TEN_SCH_07.mat   /RCV/SEMAPHORE  SCP
+##売変指示データ配信追加
+2100 MST    BAIHENSIJI/VALID/${sday}.gz             JB SKCUPDM    /SKCUPDM/LV3/BAIHENSIJI/${sday}.gz  /home/creat/SEMAPHORE  SCP
+#2000 MST    TD_BUNDLELIST/VALID/${sday}.gz          IP 10.2.7.236 /MDLINK/TBL/TD_BUNDLELIST.gz        /RCV/SEMAPHORE         SCP
+#0130 MST    PRODUCTS/VALID/${sday}.gz               JB MDLINKCA   /MDLINKCA/TBL/PRODUCTS.gz           /RCV/SEMAPHORE         SCP
+##20200315 liu dan 依頼
+#0930 MST    DIFPRODUCTS/VALID/${sday}.gz            IP 10.2.12.50  /KKDB/TBL/PRODUCTS.gz          /RCV/SEMAPHORE SCP
+#0930 MST    DIVISIONS/VALID/${sday}.gz              IP 10.2.12.50  /KKDB/TBL/DIVISIONS.gz         /RCV/SEMAPHORE SCP
+#0930 MST    LINES/VALID/${sday}.gz                  IP 10.2.12.50  /KKDB/TBL/LINES.gz             /RCV/SEMAPHORE SCP
+#0930 MST    DEPARTMENTS/VALID/${sday}.gz            IP 10.2.12.50  /KKDB/TBL/DEPARTMENTS.gz       /RCV/SEMAPHORE SCP
+#0930 MST    SUBDEPARTMENTS/VALID/${sday}.gz         IP 10.2.12.50  /KKDB/TBL/SUBDEPARTMENTS.gz    /RCV/SEMAPHORE SCP
+#0930 MST    BRANCHES/VALID/${sday}.gz               IP 10.2.12.50  /KKDB/TBL/BRANCHES.gz          /RCV/SEMAPHORE SCP
+#0930 MST    VARIETIES/VALID/${sday}.gz              IP 10.2.12.50  /KKDB/TBL/VARIETIES.gz         /RCV/SEMAPHORE SCP
+#0930 MST    ITEMS/VALID/${sday}.gz                  IP 10.2.12.50  /KKDB/TBL/ITEMS.gz             /RCV/SEMAPHORE SCP
+#0300 MST    SOTEICOST/SABUN/${sday}.gz              JB EIGYOJISEKI /RCV/DATA/SOTEICOST.${sday}.gz        /RCV/SEMAPHORE  SCP
+0730 MST    PURCHASEGROUPPRODUCTS/VALID/${sday}.gz  JB SYUKEI1     /SYUKEI1/LV3/SHOHIN/SYOHINMASTER/PURCHSEGROUPPRODUCTS/VALID/PURCHASEGROUPPRODUCTS.gz   /RCV/SEMAPHORE  SCP
+2300 MST    JAN_TEN_ORDERUNITQTY/${sday}.mat        JB  SYUKEI5    /SYUKEI5/TBL/JAN_TEN_ORDERUNITQTY.mat /RCV/SEMAPHORE SCP
+#0230 MST    TEN_STOREID/VALID/${sday}.gz            IP  10.2.9.2   /CRM/TBL/TEN_STOREID.gz         /RCV/SEMAPHORE       SCP
+#0230 MST    JAN_PRODUCTID/VALID/${sday}.gz          IP  10.2.9.2   /CRM/TBL/JAN_PRODUCTID.gz       /RCV/SEMAPHORE       SCP
+##20211206 LUAN QIJIA 依頼
+0300 MST    SOTEICOST/SABUN/${sday}.gz              JB DWHPRD01 /RCV/DATA/SOTEICOST.${sday}.gz        /RCV/SEMAPHORE  SCP
+##20220112 HAN GUOWEI 依頼
+#2300 MST    MTLOGIVENDOR/VALID/${sday}.gz          IP  10.2.7.203   /RCV/SCP/LGS/MST/MTLOGIVENDOR.gz       /RCV/SEMAPHORE       SCP
+#2300 MST    MTLOGIITEM/VALID/${sday}.gz            IP  10.2.7.203   /RCV/SCP/LGS/MST/MTLOGIITEM.gz       /RCV/SEMAPHORE       SCP
+#2300 MST    MTLOGIITEMSTORE/VALID/${sday}.gz        IP  10.2.7.203   /RCV/SCP/LGS/MST/MTLOGIITEMSTORE.gz       /RCV/SEMAPHORE       SCP
+#2300 MST    MTLOGIVENDORSTORE/VALID/${sday}.gz     IP  10.2.7.203   /RCV/SCP/LGS/MST/MTLOGIVENDORSTORE.gz       /RCV/SEMAPHORE       SCP
+0030 MST    MST_TORIHIKI/VALID/${sday}.gz           JB SYUKEI5    /SYUKEI5/TBL/MST_TORIHIKI.gz       /RCV/SEMAPHORE  SCP
+0030 MST    JAN_TEN_VENDORCD/${sday}.mat            JB SYUKEI5    /SYUKEI5/TBL/JAN_TEN_VENDORCD.mat  /RCV/SEMAPHORE  SCP
+##基幹クラウド（FC帳票とFC請求）宋迎迎さん2022-12-14 ADD
+0130 MST    TAX/VALID/${sday}.gz            JB FCMD /FCMD/TBL/TAX.gz           /RCV/SEMAPHORE  SCP
+0130 MST    MST_TORIHIKI/VALID/${sday}.gz   JB FCMD /FCMD/TBL/MST_TORIHIKI.gz  /RCV/SEMAPHORE  SCP
+#ckクラウド
+#2030 MST    BRANCHES/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/BRANCHES.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    LINES/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/LINES.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    PURCHASEGROUPBRANCHES/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/PURCHASEGROUPBRANCHES.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    DEPARTMENTS/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/DEPARTMENTS.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    ITEMS/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/ITEMS.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    PRODUCTS/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/PRODUCTS.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    SUBDEPARTMENTS/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/SUBDEPARTMENTS.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    SUBSEGMENTS/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/SUBSEGMENTS.gz           /RCV/SEMAPHORE         SCP
+#2030 MST    VARIETIES/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/VARIETIES.gz           /RCV/SEMAPHORE         SCP
+#2000 MST    STATES/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/STATES.gz           /RCV/SEMAPHORE         SCP
+#2000 MST    DIVISIONS/VALID/${sday}.gz               JB SEISENPC   /RCV/DATA/DIVISIONS.gz           /RCV/SEMAPHORE         SCP
+#BIRPT05クラウ
+2000 MST    TENANTSUBSEGMENTS/VALID/${sday}.gz    JB BIRPT05   /BIRPT05/TBL/TENANTSUBSEGMENTS.gz           /RCV/SEMAPHORE         SCP

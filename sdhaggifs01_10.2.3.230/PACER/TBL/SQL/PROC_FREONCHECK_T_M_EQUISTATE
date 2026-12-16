@@ -1,0 +1,5 @@
+SELECT equicd, 
+        statecd,
+        replace(statename,' ','　'),
+        hitflag
+FROM t_m_equistate;

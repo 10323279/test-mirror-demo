@@ -1,0 +1,75 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.AZURE_RECOVERY_FILE_TO_FTP.JAN_DELETE.SMART >>>リカバリーFTP転送
+#
+# Usage : DATAMASTER.AZURE_RECOVERY_FILE_TO_FTP.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2026-03-31
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE
+shld=${HOME}/SYS/JANDELETE/AZURE
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+ftpd=/${jobgrp}/FTP
+
+:>${tmp}-filelist
+if [ ! -z "$(ls -A ${ftpd}/result_ftp)" ]; then
+    ls ${ftpd}/azure_reset_txt/*                                               |
+    tov                                                                        |
+    sed 's/\// /g'                                                             |
+    selcol -cNF                                                                |
+    kuniq -k1                                                                  >${tmp}-filelist
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+if [ -s ${tmp}-filelist ] ; then
+    #並行実行
+    shl=CHUPDATE_CLOCKED.AZURE_RECOVERY_FILE_TO_FTP.JAN_DELETE.SMART
+    cat ${tmp}-filelist                                                        |
+    #1.fileName
+    sparallel -n10 ${shld}/${shl}:%1                                           >${tmp}-hose-ftp
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    [ $(awk '$2=="ERROR"' ${tmp}-hose-ftp | rowc) -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

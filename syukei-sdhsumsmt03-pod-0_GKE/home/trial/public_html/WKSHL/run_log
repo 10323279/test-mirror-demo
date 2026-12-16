@@ -1,0 +1,22 @@
+nohup: ignoring input
+#!/bin/bash -xv
+#
+# clean_inactive_jan.sh >>> 非アクティブJANの照会
+#
+# Usage : clean_inactive_jan.sh
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+++ basename ./clean_inactive_jan.sh
+++ date +%Y%m%d
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.clean_inactive_jan.sh.20250806_092154_2295192
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+++ basename ./clean_inactive_jan.sh
+++ date +%Y%m%d
+++ date +%H%M%S

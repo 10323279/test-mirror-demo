@@ -1,0 +1,92 @@
+#!/bin/bash 
+# FUN.DATE_3PASTWEEK <path>
+# FUN.DATE_3PASTWEEK /home/creat/WKSHL/test
+# Written by zhang.xiaomin /Date : 09. Aug. 2012
+
+# 入力データ ssort -k1,3 済み
+# 発注日、納品開始日,納品期間,店舗、JAN,そのた
+
+# 出力データ ssort -k1,4 済み
+# 発注日、納品開始日,納品期間、展開後日付,週目,店舗、JAN、そのた 
+
+# 使い方   
+#    /home/creat/SYS/FUN.DATE_3PASTWEEK ファイルパス
+
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+sysd=${HOME}/SYS
+
+# テスト用のため
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+
+# 入力データファイルが空ファイルなら
+# 直接　exit
+[ $( rowc $1) -eq "0" ] && exit 0
+
+# 発注日、納品開始日,納品期間を取得する
+# 納品期間の最大納品日を取得する
+:>${tmp}-date-cal
+cat $1 			|
+selcol -c1,3            	|
+# 発注日、納品開始日,納品期間
+ssort -k1,3       	|
+uniq                	|
+insseq                	|
+# ID,発注日、納品開始日,納品期間
+while read id orderdate startdate period ;do
+sdate   ${startdate}/+$((period-1))  						|
+# 納品終了日
+awk '{print "'${id}'","'${orderdate}'","'${startdate}'","'${period}'",$0}' 	|
+# ID,発注日、納品開始日,納品期間,納品終了日
+sdate   -y 2   									|
+# ID,発注日、曜日１、納品開始日日,納品期間,納品終了日
+sdate   -y 6   									|
+# ID,発注日、曜日１、納品開始日日,納品期間,納品終了日、曜日２
+ while read id orderdate yobi1 deliverydate period enddate yobi2 ;do 
+ if [ ${yobi2} -ge ${yobi1} ] ;then
+  flg="+"
+ else
+ flg=""
+ fi
+
+  sdate   ${orderdate}/${flg}$((yobi2-yobi1))   |
+# ID,発注日、曜日１、納品開始日日,納品期間,納品終了日、曜日２,納品終了日（過去一週目　チェック用）
+  awk '{print "'${id}'","'${orderdate}'","'${yobi1}'","'${deliverydate}'","'${period}'", "'${enddate}'","'${yobi2}'",$1}'     |
+  sdate   8d/-7         	|
+# ID,発注日、曜日１、納品開始日日,納品期間,納品終了日、曜日２,納品終了日（過去一週目　チェック用）,納品終了日（過去一週目　チェック用）
+  awk '{($7>=$3)?$(NF+1)=$9:$(NF+1)=$8;print }'|
+# ID,発注日、曜日１、納品開始日日,納品期間,納品終了日、曜日２,納品終了日（過去一週目　チェック用）,納品終了日（過去一週目　チェック用）,納品終了日（過去一週目）
+  selcol -c10 -c5 -c2 -c4 -c5   |
+  ssort -k1,2      		>>${tmp}-date-cal
+  # 納品終了日（過去一週目）,納品期間,発注日、納品開始日,納品期間
+  
+ :;done
+
+:;done 
+
+${sysd}/FUN.DATE_PERIOD ${tmp}-date-cal "-" 	                |
+# 納品終了日（過去一週目）,納品期間,展開後日付,発注日、納品開始日,納品期間
+selcol -c4,6 -c3  						|
+# 発注日、納品開始日,納品期間,展開後日付1
+ssort -k1,3     						|
+sdate   4/-7   							|
+# 発注日、納品開始日,納品期間,展開後日付1,展開後日付2
+sdate   5/-7  							|
+# 発注日、納品開始日,納品期間,展開後日付1,展開後日付2,展開後日付3
+awk '{print $1,$2,$3,$4,"1",$5,"2",$6,"3"}'  			|
+# 発注日、納品開始日,納品期間,展開後日付1,1週目,展開後日付2,2週目,展開後日付3,3週目,
+tov -n2 -k1,3    						|
+# 発注日、納品開始日,納品期間,展開後日付,週目
+ssort -k1,3              					|
+alljoin_default -i@ -k1,3 -M5 - $1                              |
+#alljoin -k1,3 -  $1						|
+# 発注日、納品開始日,納品期間,展開後日付,週目,店舗、JAN
+ssort -k1,4
+
+rm -fr ${tmp}-date-cal 
+
+exit  0

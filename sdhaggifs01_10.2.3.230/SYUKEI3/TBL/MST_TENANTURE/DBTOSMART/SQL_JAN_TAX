@@ -1,0 +1,36 @@
+select
+ltrim(rtrim(j.JAN_CD)) as jan 
+,ltrim(rtrim(j.ORIGINAL_CD)) as ORIGINAL_CD 
+,rtrim(de.posdepartcd) as posdepartcd
+,ltrim(rtrim(t.TAX_RATE)) as TAX_RATE
+,REPLACE(CONVERT(varchar(100), j.START_DAY, 112)+CONVERT(varchar(100), j.START_DAY, 8),':','') as START_DAY
+,REPLACE(CONVERT(varchar(100), j.MST_UPDATE_DAY, 112)+CONVERT(varchar(100), j.MST_UPDATE_DAY, 8),':','') as MST_UPDATE_DAY
+from dbo.TB_JAN_MST j (nolock)
+inner join dbo.TB_TAX t (nolock)
+on j.TAXATION_ID=t.TAX_NO
+inner join
+(
+select
+variety.GDCP_CD as varietycd
+,depart.GDCP_CD as posdepartcd
+from
+(select GDCP_CD,LINK_CD from dbo.TB_GDCP_MST (nolock)
+where GDCP_KIND=8
+)variety
+inner join
+(
+select GDCP_CD, LINK_CD from dbo.TB_GDCP_MST (nolock)
+where GDCP_KIND=7
+)subdepart
+on variety.LINK_CD=subdepart.GDCP_CD
+inner join
+(
+select GDCP_CD,LINK_CD  from dbo.TB_GDCP_MST (nolock)
+where GDCP_KIND=6
+)depart
+on subdepart.LINK_CD=depart.GDCP_CD
+where depart.LINK_CD=90
+)de
+on j.CLA8_CD=de.varietycd
+where t.PATTERN_NO=1
+and (j.MST_UPDATE_DAY >= 'benginday' and j.MST_UPDATE_DAY<'endday')

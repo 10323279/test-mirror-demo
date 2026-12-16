@@ -1,0 +1,108 @@
+#!/bin/bash -xv
+#
+# SENDERRMAIL.DAYSM.SYOHINMASTER >> マスタ配信失敗分を監視し担当者に送信
+# Usage : SENDERRMAIL.DAYSM.SYOHINMASTER
+#
+# Written by qiu.yuyan /Date : 2015/04/16
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+semd=${HOME}/SEMAPHORE                         # セマフォディレクトリ
+logd=${HOME}/LOG      
+shld=${HOME}/SYS                               # バッチシェルディレクトリ
+sday=$(date +%Y%m%d)                           # 当日
+yday=$(sdate   ${sday}/-1)                     # 処理日前日
+tbl=/SMASTER1/TBL/CHECK_TBLSEND_MAILINFO
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+
+#IDC分マスタ配信失敗分を監視し担当者に送信
+SendMail()
+{
+#エラー送信
+  mail_ip=$(awk '$1!~/^#/' /SMASTER1/TBL/TBLSEND_MAILINFO| selcol -c1)     # メールサーバのIPアドレス
+  from_add=$(awk '$1!~/^#/' /SMASTER1/TBL/TBLSEND_MAILINFO| selcol -c2)    # 送信元アドレス
+
+  # 宛先
+  cat ${tbl}   | 
+  tr  '\n' ',' | 
+  awk '{print substr($1,1,length($1)-1)}' > ${tmp}_mailto
+  # 現在日時
+  nowtim=$(date +"%Y/%m/%d %H:%M:%S")
+
+  # 本文
+  subject=${sday}"master3TBL転送失敗連絡"
+  # 告知メール
+  echo "下記のTBL転送する時に失敗が発生しましたので確認のほうをお願いします。" >> ${tmp}-mess
+  echo "---------------------------------------------------------------------" >> ${tmp}-mess
+  echo "---------------------------------------------------------------------" >> ${tmp}-mess
+  cat ${tmp}-errfile                                                           >> ${tmp}-mess 
+  echo "---------------------------------------------------------------------" >> ${tmp}-mess
+  echo "---------------------------------------------------------------------" >> ${tmp}-mess
+  echo "※送信仕組み: $HOSTNAME $(cd `dirname $0` && pwd)/$(basename $0)" >> ${tmp}-mess
+  echo "以上です。"                                                            >> ${tmp}-mess
+
+  # メール送信
+#  cat ${tmp}-email.list |
+#  selcol -c1            |
+#  while read to_add  ; do
+  smail -v ${mail_ip} -f ${from_add} -t `cat ${tmp}_mailto` -s ${subject} ${tmp}-mess
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#  :; done
+}
+
+cat /home/creat/LOG/ERR_DISTRI.DISTRI_TBL*${sday}* /home/creat/LOG/ERR_DISTRI.DISTRI_TBL*${yday}* |
+grep -v 'mdlink10'                                                                                | 
+grep -v 'mdlink11'                                                                                |
+grep -v 'datawarehouse5S'                                                                         |
+grep -v 'DATAMART1S'                                                                              |
+selcol -c1 -c4 -c7 -c8                                                                            >${tmp}-errfile
+if [ $(cat ${tmp}-errfile | rowc) -gt 0 ] ; then
+ SendMail
+else
+ # 無効
+ :
+fi
+
+# クラウド分マスタ配信失敗分を監視し担当者に送信 
+shl=SENDERRMAIL.DAYSM.SYOHINMASTER_V2
+/home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master3 ${shld}/${shl} ${sday}
+[ $? -ne 0 ] && exit 1
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -r ${tmp}-* 2>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

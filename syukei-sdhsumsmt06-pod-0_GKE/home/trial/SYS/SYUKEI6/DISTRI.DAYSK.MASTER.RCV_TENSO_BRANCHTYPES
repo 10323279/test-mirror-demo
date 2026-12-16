@@ -1,0 +1,134 @@
+#!/bin/bash -xv
+#
+# DISTRI.DAYSK.MASTER.RCV_TENSO_BRANCHTYPES  >>> マスタの同期/配信
+# Usage : DISTRI.DAYSK.MASTER.RCV_TENSO_BRANCHTYPES <YYYYMMDD> <HHMM>
+#
+# Written by Yin.Xuemei(TRE) / Date : 21 Nov. 2017
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 2 ] ; then
+    sday=$1   #処理日付
+    hour=$2   #送信時刻
+else
+    # 引数で日付指定時は処理日付に引数の日付をセット
+    sday=$(date +%Y%m%d) #処理日付
+    hour=$(date +%H)     #処理時刻
+    if [ ${hour} -lt 20 ] ; then
+        hour=1200        #送信時刻
+    else
+        hour=2000        #送信時刻
+    fi
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG                # ログディレクトリ
+semd=/home/creat/SEMAPHORE          # セマフォディレクトリ
+rdvd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+myjob=SYUKEI6                       # JOBグループ
+tbld=/${myjob}/TBL                  # 共通テーブルディレクトリ
+loopCnt=4                           # 失敗時の最大Loop回数（４だけど、実は3回）
+waitTim=300                         # 指定時間(秒)待って、次の実行開始する
+data_nm=BRANCHTYPES
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+    echo "Parameter DATE error:[${sday}]"
+    exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# メインマシンのみ処理
+if [ $(svctl -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+
+    ## 一時データ保存dir作成
+    :> ${tmp}-errorfile
+    mkdir -p ${tmp}-${sday}
+
+    ## 配信ファイルリストの取得
+    cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_RCVDATA                                |
+    # 1:ファイル名 2:作成元マスタディレクトリ 3:配信先JOBGROUP 
+    # 4.レイアウトFLG(0：全部桁 1:最後桁なくす 2:select) 5.桁 6.実行時刻 7.配信時刻 8.～内容/コメント
+    selrow -e '$1=="'${data_nm}'"'                                              |
+    sed 's/${sday}/'${sday}'/g'                                                 |
+    awk '$1!~/^#/&& $7=="'${hour}'"{print $1,$2,$3,$4,$5,$7}'                   |
+    # 1:配信ファイル名 2:親ディレクトリ 3:配信先JOBGROUP 4:レイアウトFLG(0:全部桁1:最後桁なくす2:選択した桁)
+    # 5.選択した桁 6.配信時刻
+    selcol -c1,3 -c5,6                                                          > ${tmp}-list_syori.scp
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    # 1:配信ファイル名 2:親ディレクトリ 3:配信先JOBGROUP 4:選択した桁 5.配信時刻
+
+    # 転送ファイルのレイアウトは設定した場合
+    if [ $(rowc ${tmp}-list_syori.scp) -ne 0 ] ; then
+        cat ${tmp}-list_syori.scp                                               |
+        # 1:配信ファイル名 2:親ディレクトリ 3:配信先JOBGROUP 4.選択した桁 5.配信時刻
+        while read file dir job keta fhour ; do
+            # 変数定義
+            selketa=$(echo $keta |sed 's/@/ -c/g')
+            fileName=${file}.${sday}_${fhour}.${sday}.gz
+            dataName=${tmp}-${sday}/${fileName}
+
+            # データ確保
+            [ ! -e ${dir} ] && touchg ${dir}
+            ## 送信データ作成
+            zcat ${dir}                                                         |
+            selcol -c${selketa}                                                 |
+            gzip                                                                > ${dataName}
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { echo ${fileName} 送信データ作成失敗 NG >> ${tmp}-errorfile ; continue ; }
+            [ $(zcat ${dataName} | rowc) -eq 0 ] && { echo ${fileName} 送信データ件数０件 NG >> ${tmp}-errorfile ; continue ; }
+
+            # データ送信
+            touchg ${tmp}-sem.gz
+            for host in $(svctl -job ${job} -ctrl C -print host) ; do
+                retry -r${loopCnt} -w${waitTim} 'scp '${dataName}' '${host}':/RCV/DATA/ < /dev/null '
+                [ $? -eq 0 ] && { retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-sem.gz '${host}':'${rsemd}'/'${fileName}' < /dev/null' ;
+                                  [ $? -eq 0 ] || { echo ${fileName} ${host}へSEMAPHONE転送 NG >> ${tmp}-errorfile ; } ; } \
+                             || { echo ${fileName} ${host}へDATA転送 NG >> ${tmp}-errorfile ; }
+            :;done
+        :;done
+    fi
+
+    ### 異常判断
+    [ -s ${tmp}-errorfile ] && ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,97 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_GET.SYSMSTTEM >>DBからLV1データ作成
+# Usage : ETLCOMMON_DISTRI_GET.SYSMSTTEM
+#
+# Written by Yu.Lei /Date : 2025/04/16
+# comment : 集計6クラウド化対応
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+para=$1
+sday=$2                                              # 処理日
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+hour=$(date +%H%M)                                   # 処理時刻
+tbld=/ETLCOMMON/SYUKEI6/TBL                          # 共通テーブルディレクトリ
+ts=$(date +%Y%m%d%H%M%S)
+comtbld=/SYUKEI6/TBL
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+cat ${tbld}/ETLCOMMON_DISTRILIST_GET                                |
+#1:ターゲットファイル名 2:ターゲットディレクトリ 3:エンドファイルディレクトリ
+#4:サーバーIP(接続サーバー(詳細/home/DB/SQLSVR_CONNに設定))
+#5:DataBase 6:ユーザ 7:パスワード 8:sqlファイル(全パス) 9:nkfフラグ（0：半角カナ⇒全角カナ転換 1:転換しない)
+awk '($1!~/^#/ && $1=="'${para}'"){print $1,$2,$3,$4,$5,$6,$7,$8,$9}'     |
+sed 's/\t/ /g'                                                                  |
+cln                                                          > $tmp-list
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+if [ -s $tmp-list ] ; then
+   while read mst mstdir enddir server db user password sqlfile nkfFlag; do
+      #ファイル名称
+      filename=$mst
+      mkdir -p ${mstdir}/${filename}
+      rm -rf ${mstdir}/${filename}/${filename}.$(sdate ${sday}d/-3d).gz
+
+      [ -e ${tbld}/SQL_GET/${sqlfile} ] || ERROR_EXIT
+
+      mkdir -p ${mstdir}
+
+      cat ${tbld}/SQL_GET/${sqlfile}                                            |
+      if [ ${nkfFlag} -eq 1 ] ; then
+        java -jar /home/SMART_TRIAL/jd2s.jar -s${server}:${db}:${user}:${password} -q -      |
+        gzip -cf                            >${mstdir}/${filename}/${filename}.${sday}.gz
+      else
+        java -jar /home/SMART_TRIAL/jd2s.jar -s${server}:${db}:${user}:${password} -q -                    |
+        /ETLCOMMON/nkf -wLu -d  | 
+        gzip -cf                            >${mstdir}/${filename}/${filename}.${sday}.gz
+        #sed 's/～/～/g' >${mstdir}/${filename}
+      fi
+   :; done < $tmp-list
+else
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+fi
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,12 @@
+SELECT	
+    CASE WHEN LEN(RTRIM(LTRIM(ISNULL(CustomAttrID,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(CustomAttrID)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS CustomAttrID	
+    ,RIGHT(replicate('0',4)+CAST(CustomAttrGroupCD AS VARCHAR),4) AS CustomAttrGroupCD	
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(CustomAttrGroupName,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(CustomAttrGroupName)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS CustomAttrGroupName	
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(CustomAttrGroupName_read,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(CustomAttrGroupName_read)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS CustomAttrGroupName_read	
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(CustomAttrGroupName_abbr,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(CustomAttrGroupName_abbr)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS CustomAttrGroupName_abbr	
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(author,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(author)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS author	
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(maintainer,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(maintainer)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS maintainer	
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered	
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified	
+FROM	
+    MasterUpdate.dbo.CustomAttrGroups

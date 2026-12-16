@@ -1,0 +1,76 @@
+#!/bin/bash -xv
+#
+# LOGIC.CHUPDATE_HAIKI_SYUKEI_SYU_TANPIN.DAYSK.ALLSIRE >> 週別単品廃棄
+# Usage : LOGIC.CHUPDATE_HAIKI_SYUKEI_SYU_TANPIN.DAYSK.ALLSIRE <YYYYWW>
+#
+# Written by Qin.Qingwei /Date: 02 Nov. 2015
+sday=$1
+week=$2
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$_${week}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$_${week}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL                             # 共通テーブルディレクトリ
+lv3d=/SYUKEI5/LV3                            # Level3ディレクトリ
+upday=$(date +%Y%m%d)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#フォルダ確認&作成
+[ ! -d ${lv3d}/HAIKI/SYUBETU_TANPIN_HAIKI ] && mkdir -p ${lv3d}/HAIKI/SYUBETU_TANPIN_HAIKI
+
+sdate -d ${week}w                                    |
+tov                                                  |
+awk '{print "'${lv3d}'/HAIKI/TANPIN_HAIKI/"$1".gz"}' |
+while read data; do
+  [ -e "$data" ] && echo ${data}
+: ; done                                 > ${tmp}-daylist
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+#週間の日別ファイル読み込み
+zcat $(cat ${tmp}-daylist | toh )                    |
+# 1:JAN 2:店舗CD 3:廃棄日4:処理日5:廃棄数量 6:原価金額 7:売価金額
+ssort -k1,2                                          |
+awk '{$3="'${week}'";$4="'${upday}'";print}'         |
+# 1:JAN 2:店舗CD 3:廃棄週4:処理日5:廃棄数量 6:原価金額 7:売価金額
+addup -k1,2 -c5,7                                    |
+delcol -c5 -c7 -c9                                   |
+lstrow -k1,2                                         |
+gzip                                      >${lv3d}/HAIKI/SYUBETU_TANPIN_HAIKI/${week}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

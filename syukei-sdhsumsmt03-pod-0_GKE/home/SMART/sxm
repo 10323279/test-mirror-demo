@@ -1,0 +1,20 @@
+#!/bin/bash
+#
+#SOAPレスポンスメッセージ特殊文字切り替え
+#
+#Usage : sxm 
+#Written by wang.jun date:2011/04/15
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin:${PATH}
+
+#変数定義
+#inputを取得
+#bashのパスを取得
+path=$2
+cat $path					|\
+#特殊文字＆を切り替え
+sed -e 's/\&/\&#38;/g'                          |\
+#特殊文字<を切り替え
+sed -e 's/</\&lt;/g' 				|\
+#特殊文字>を切り替え
+sed -e 's/>/\&gt;/g'
+exit 0

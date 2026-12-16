@@ -1,0 +1,168 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_TABLE_BACKUP_GET_CONF.JAN_DELETE >>> Hinemos削除対象データバックアップ
+#
+# Usage : CHUPDATE_CLOCKED.DB_TABLE_BACKUP_GET_CONF.JAN_DELETE
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#[ $# -eq 9 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=/home/creat/SYS/JANDELETE
+jobgrp=JANDELETE      # ジョブグループ
+sday=$(date +%Y%m%d)  # 対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+sqlconn=/home/DB/SQLSVR_CONN
+
+zcat ${outd}/todo.gz                                                           >$tmp-todo
+# 1.jan
+[ $? -eq 0 ] || ERROR_EXIT
+
+cat ${outd}/BACKUP_TABLE                                                       >${tmp}-backup_table
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ -s $tmp-todo ] ; then
+  #SQLSERVER テーブルメンテナンス ⇒ SAMRTへ転送
+  cat ${confd}/SQLSERVER.DB.CONNECT.CONFIG                                       |
+  awk '($1!~/^#/){print $0}'                                                   >${tmp}-sqlserver
+  ## 1.サーバーIP 2.ポート番号 3.DataBase 4:ユーザ 5:パスワード
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  DBserver=$(cat ${tmp}-sqlserver|selcol -c1)
+  DBport=$(cat ${tmp}-sqlserver|selcol -c2)
+  # delete_product_database=$(cat ${tmp}-sqlserver|selcol -c3)
+  DBusr=$(cat ${tmp}-sqlserver|selcol -c4)
+  DBpsw=$(cat ${tmp}-sqlserver|selcol -c5)
+  if [ ${DBport} == "_" ] || [ ${DBport} == "-" ]; then
+      DBport=1433
+  fi
+
+  #POSGRE テーブルメンテナンス ⇒ SAMRTへ転送
+  cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                       |
+  awk '($1!~/^#/){print $0}'                                                   >${tmp}-postgre
+  ## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  PGserver=$(cat ${tmp}-postgre|selcol -c1)
+  PGport=$(cat ${tmp}-postgre|selcol -c2)
+  # delete_product_database=$(cat ${tmp}-postgre|selcol -c3)
+  PGusr=$(cat ${tmp}-postgre|selcol -c4)
+  PGpsw=$(cat ${tmp}-postgre|selcol -c5)
+  if [ ${PGport} == "_" ] || [ ${PGport} == "-" ]; then
+      PGport=5432
+  fi
+
+  ##postgre 元DB
+  common_database=commondb
+  ##postgreとsqlserverのバックアップDB
+  delete_product_database=delete_product
+
+  ##例：2025年2月～7月　delete_product_backup_20251st;2025年8月～来年1月　delete_product_backup_20252nd
+  yearVar=$(date +%Y)
+  monthVar=$(date +%m)
+  nowMonth=$(echo ${monthVar}|fmtdecimal -c1)
+  backup_schema=delete_product_backup_${yearVar}1st
+  if [ ${nowMonth} -ge 8 ] || [ ${nowMonth} -lt 2 ] ; then
+    if [ ${nowMonth} -eq 1 ] ; then
+      newYearVar=$((${yearVar}-1))
+      backup_schema=delete_product_backup_${newYearVar}2nd
+    else
+      backup_schema=delete_product_backup_${yearVar}2nd
+    fi
+  else
+    backup_schema=delete_product_backup_${yearVar}1st
+  fi
+  #cat ${tmp}-backup_table
+
+  ##クリア＆挿入
+  sakiTB=wk_jan_delete
+  ##POSTGRE 
+  ##1.クリア：PG側一時ファイルの作成
+  cat ${tbld}/SQL_PROC/PROC_PG_SQL_WK_JAN_DELETE_CLEAR                         |
+  sed 's/{DB_SV}/'${backup_schema}'/g'                                         >${tmp}-proc_clear
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_clear &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+  ##2.挿入:PG側一時ファイルに削除JANの投入
+  retry -r${loopCnt} -w${waitTim} 'jdfs_pg' -P -s${PGserver}:${delete_product_database}:${backup_schema}.${sakiTB}:${PGusr}:${PGpsw} -f${tmp}-todo &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  ##SQLSERVER 
+  ##1.クリア：DB側一時ファイルの作成
+  cat ${tbld}/SQL_PROC/PROC_DB_SQL_WK_JAN_DELETE_BACKUP                     |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                               >${tmp}-proc_db_clear
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  #cat ${tmp}-proc_db_clear
+  # DB側一時ファイルの作成
+  java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_clear &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  cat ${sqlconn}                                                             |
+  awk '{if($2=="'${DBserver}'"&&$3=="'${DBusr}'"&&$4=="'${DBpsw}'"){print $1}}'    >${tmp}-sqlconn_name
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  [ -s ${tmp}-sqlconn_name ] || ERROR_SQLCONN_EXIT "'${DBserver}':'${DBusr}':'${DBpsw}'IPによって接続名を見つけない."
+
+  # DBに一時データ作成
+  sqlconnName=$(cat ${tmp}-sqlconn_name|head -n1|selcol -c1)
+  dbset -C ${sqlconnName} -d ${delete_product_database} -t ${sakiTB} ${tmp}-todo
+  [ $? -eq 0 ] || ERROR_EXIT
+
+
+  if [ -s ${tmp}-backup_table ] ; then
+    #並行実行
+    shl=CHUPDATE_CLOCKED.DB_TABLE_BACKUP_SPARALLEL.JAN_DELETE.SMART
+    cat ${tmp}-backup_table                                                    |
+    #1.スキーマ 2.テーブル名 3.列 4.サーバー名 5.サーバーip
+    sparallel -n10 ${shld}/${shl}:%1%2%3%4%5                                   >${tmp}-hose-ret
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    cat ${tmp}-hose-ret                                                        >${outd}/HOSE_JAN_DELETE
+    [ $(awk '$4=="ERROR"' ${tmp}-hose-ret | rowc) -eq 0 ] || ERROR_EXIT
+  fi
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0
+

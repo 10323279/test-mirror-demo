@@ -1,0 +1,111 @@
+#!/bin/bash -xv
+#
+# LOGIC.TENBETU.TOOL.CHKOTB.SIRE.BAIKADAKA >>> 店別仕入れ売価高計算
+#
+# Usage : LOGIC.TENBETU.TOOL.CHKOTB.SIRE.BAIKADAKA <XXXX> <YYYYMMDD> <tmpDir>
+#
+# Written by teirin /Date 20180315
+
+HOME=/home/creat
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/UTL:/home/TOOL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引数個数チェック
+[ $# -ne 3 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+jobgrp=SYUKEI5                                 # JOBグループ
+logd=${HOME}/LOG                               # ログディレクトリ
+semd=${HOME}/SEMAPHORE                         # セマフォディレクトリ
+tbld=/${jobgrp}/TBL                            # 共通テーブルディレクトリ
+lv2d=/${jobgrp}/LV2                            # Level2ディレクトリ
+lv3d=/${jobgrp}/LV3                            # Level3ディレクトリ
+sday=$(date +%Y%m%d)
+tencd=$1
+tanaorosidate=$2
+tmpDir=$3                                      #一時送信リストパス
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理開始
+#/////////////////////////////////////////////////////////////////////////
+# 3月20日または9月20日の場合、計算しない
+md=$(echo ${tanaorosidate}|awk '{print substr($1,5,4)}')
+if [ ${md} -eq "0320" -o ${md} -eq "0920" ] ; then
+  rm -rf ${tmp}* &>/dev/null
+  exit 0
+fi
+
+startday=$(sdate ${tanaorosidate}/+1)          # 計算開始日=棚卸の翌日
+startmon=$(sdate -m ${startday})          
+year=$(echo ${startmon}|awk '{print substr($1,1,4)}')
+month=$(echo ${startmon}|awk '{print substr($1,5,2)}')
+if [ ${month} -le "03" ] ; then
+  endday=$(echo ${year}"0301")
+elif [ ${month} -le "09" ] ; then
+  endday=$(echo ${year}"0901")
+else
+  endday=$(echo ${year}|awk '{print ($1+1)"0301"}')
+fi
+
+# 棚卸の翌日から、決算日までの仕入れ売価金額を合計する 
+sdate -e ${startday}d ${endday}d                                                     |
+tov                                                                                  |
+sdate -m 1d                                                                          |
+kuniq -k2                                                                            |
+while read kjday ; do
+  # FILEがある場合、処理続行
+  if [ -e ${lv3d}/KIKAN_CHECK/CHKOTB_SIRE_BAIKADAKA/${kjday}01/${tencd}.gz ] ; then
+    zcat ${lv3d}/KIKAN_CHECK/CHKOTB_SIRE_BAIKADAKA/${kjday}01/${tencd}.gz            |
+    # 1.店CD 2.部門CD 3.JAN 4.仕入れ売価高 5.納品数 6.納品日
+    selrow -e '$6>="'${startday}'"'                                                  |
+    delcol -c6                                     >> $tmp-ten_bumon_jan_sirebaikadaka
+    # 1.店CD 2.部門CD 3.JAN 4.仕入れ売価高 5.納品数
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+:; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -e $tmp-ten_bumon_jan_sirebaikadaka ] ; then
+  # 合計
+  cat $tmp-ten_bumon_jan_sirebaikadaka                                              |
+  # 1.店CD 2.部門CD 3.JAN 4.仕入れ売価高 5.納品数
+  sort -k1,3                                                                        |
+  sumup -k1,3 -c4,5                                                        >${tmpDir}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

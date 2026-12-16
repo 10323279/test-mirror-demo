@@ -1,0 +1,107 @@
+#!/bin/bash -xv
+#
+#//CAOCONFIG_FILED.TENKAN >> フィールド転換
+#//Usage : CAOCONFIG_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190320
+#/作成者　：10004415Shaojiancheng
+#/作成内容：フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+y7day=$(sdate ${sday}/-7)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/CAOMASTER/CAOCONFIG_EOS/${sday}/${tencd}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/CAOMASTER/CAOCONFIG_EOS/${sday}/${tencd}.gz >${tmp}-sndfile-tmp
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+   echo "tencd 00000000000000000000 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"        |
+   # 1.tencd 2.20個0 3._ 4._...21._
+   sed 's/tencd/'${tencd}'/g'                   >${tmp}-sndfile
+   # 1.店舗CD 2.20個0 3._ 4._
+   [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+else
+   cat ${tmp}-sndfile-tmp >${tmp}-sndfile
+fi
+
+#//非空データ転送
+cat ${tmp}-sndfile     |
+#1.拠点コード 2.商品コード 3.ゾーンCD 4.自動発注対象FLG(自動あり：04 自動なし：01) 5.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 そのた:99)
+#6.発注単位数 7.最大在庫 8.LT更新FLG(0：EOS 1：作業効率化 2：LT1.5) 9.最小発注数 10.売上処理開始日 11.発注開始日
+#12.日曜日 13.月曜日 14.火曜日 15.水曜日 16.木曜日 17.金曜日 18.土曜日 19.休止開始日 20.休止終了日 21.休止フラグ
+#fmtfloat -c1,2         |
+awk '{$1=="_"?$1="0":$1=int($1);
+$2=="_"?$2="0":$2=int($2);
+$3=="@"?$3="_":$3=="_"?$3=$3:$3=int($3);
+$6=="@"?$6="_":$6=$6;
+$7=="@"?$7="_":$7=$7;
+$8=="@"?$8="_":$8=$8;
+$9=="@"?$9="_":$9=$9;
+$10=="_"?$10="19000101":$10=$10;
+$11=="_"?$11="19000101":$11=$11;
+$21=="_"?$21="0":$21=$21;print $0}' >${tmp}-sndfile-end
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-sndfile-end
+#1.拠点コード 2.商品コード 3.ゾーンCD 4.自動発注対象FLG(自動あり：04 自動なし：01) 5.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 そのた:99)
+#6.発注単位数 7.最大在庫 8.LT更新FLG(0：EOS 1：作業効率化 2：LT1.5) 9.最小発注数 10.売上処理開始日 11.発注開始日
+#12.日曜日 13.月曜日 14.火曜日 15.水曜日 16.木曜日 17.金曜日 18.土曜日 19.休止開始日 20.休止終了日 21.休止フラグ
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

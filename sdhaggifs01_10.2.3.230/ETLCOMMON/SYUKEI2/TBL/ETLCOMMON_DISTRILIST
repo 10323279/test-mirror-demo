@@ -1,0 +1,34 @@
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 転送用配信リスト
+# 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分:
+# JB：ジョブグループ IP:IPアドレス DB:SQL-DB PR:ストアドの実行 
+# BCP:SQL-DB 十万レベルデータ量＋SQL2008以上（/home/DB/SQLSVR_CONNに設定する必要IPはキーワードにする)
+# 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+# 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+# 11：目的表操作用SQL文[ストアド] 12：フラグ
+# ※ 10 & 11 指定のストアドは /JobGP/TBL/SQL_PROC/下に置くこと必要です。
+#//////////////////////////////////////////////////////////////////////////////////////////
+#BRANCH  BRANCH_${sday}_${smin:8:2}      /RCV/DATA IP 10.100.2.138  /RCV/DATA  _                     creat   _ _ _ 1
+#BRANCH   BRANCH1_${sday}_${smin:8:2}     /RCV/DATA JB UREFTP     /RCV/DATA  _           creat   _ _ _ 1
+#BRANCH  BRANCH     /RCV/DATA DB 10.2.3.11       WORK wk_Branch    sa   __REDACTED__  proc_clear_work_Branch  proc_update_work_Branch  1
+#BRANCH  BRANCH     /RCV/DATA PR 10.2.3.11       WORK _    sa   __REDACTED__  _  proc_update_work_Branch  1
+INVENTORY_COUNT_DETAILS _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_InventoryCountDetails ETLuser __REDACTED__ proc_clear_wk_InventoryCountDetails proc_update_InventoryCountDetails 1
+INVENTORY_SCHEDULES_ALL _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_InventorySchedulesAll ETLuser __REDACTED__ proc_clear_wk_InventorySchedulesAll proc_update_InventorySchedulesAll 1
+VIEW_PDADATA _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_VIEW_PDADATA ETLuser __REDACTED__ proc_clear_wk_VIEW_PDADATA proc_update_VIEW_PDADATA 1
+FRESH_PRODUCTS_UPDATE _ _ PR 192.168.1.129 ETL_db _ ETLuser __REDACTED__ _ proc_update_Fresh_Products_Update 1
+FRESH_RUNFORJOB _ _ PR 192.168.1.129 FreshDB _ ETLuser __REDACTED__ _ proc_update_Fresh_RunForJOB 1
+PURCHASEORDERRESULTSPC _ _ PR 192.168.1.129 FreshDB _ ETLuser __REDACTED__ _ proc_update_Fresh_PurchaseOrderResultsPC_Update 1
+TIMEZONE_REALSALES_UPDATE _ _ PR 192.168.1.129 FreshDB _ ETLuser __REDACTED__ _ proc_update_Fresh_TimeZone_RealSales_Update 1
+FRESH_PURCHASEORDERRESULTS_PREDICT _ _ PR 192.168.1.129 FreshDB _ ETLuser __REDACTED__ _ proc_update_Fresh_PurchaseOrderResults_Predict 1
+FRESH_RUNFORJOB_2nd _ _ PR 192.168.1.129 FreshDB _ ETLuser __REDACTED__ _ proc_update_Fresh_RunForJOB_2nd 1
+FRESH_PURCHASE_ANALYSE_INFOGET _ _ PR 192.168.1.129 FreshDB _ ETLuser __REDACTED__ _ proc_update_Fresh_PurchaseAnalyseInfoGet 1
+SET_PRODBUY _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_seT_prodbuy ETLuser __REDACTED__ proc_clear_wk_seT_prodbuy proc_update_seT_prodbuy 1
+SET_BUYSTOREDISTINCT _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_seT_buystoredistinct ETLuser __REDACTED__ proc_clear_wk_seT_buystoredistinct proc_update_seT_buystoredistinct 1
+SET_ORDERBUY _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_seT_orderbuy ETLuser __REDACTED__ proc_clear_wk_seT_orderbuy proc_update_seT_orderbuy 1
+SET_ORDERBUYNUMBER _ /RCV/DATA BCP 192.168.1.129 ETL_db wk_seT_orderbuynumber ETLuser __REDACTED__ proc_clear_wk_seT_orderbuynumber proc_update_seT_orderbuynumber 1
+SEM_MARKETPROD _ /RCV/DATA DB 192.168.1.129 ETL_db wk_seM_marketprod ETLuser __REDACTED__ proc_clear_wk_seM_marketprod proc_update_seM_marketprod 1
+#------07DWH(下記五つ)------
+#下記二つはストアド実行必要
+HIBETU_JIHA_JISEKI_PROC         _ _ PR 192.168.1.47 dbOrder _ ETLuser __REDACTED__ _ proc_HIBETU_JIHA_JISEKI      1
+HIBETU_HACHU_URE_JISEKI_PROC    _ _ PR 192.168.1.47 dbOrder _ ETLuser __REDACTED__ _ proc_HIBETU_HACHU_URE_JISEKI 1
+#------07DWH-end-------------

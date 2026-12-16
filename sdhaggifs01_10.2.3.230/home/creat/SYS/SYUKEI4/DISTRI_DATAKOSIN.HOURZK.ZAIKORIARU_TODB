@@ -1,0 +1,109 @@
+#!/bin/bash -xv
+#
+# ﾏｽﾀsv統廃合(ETL廃止)
+# 処理名: DISTRI_DATAKOSIN.HOURZK.ZAIKORIARU_TODB >>> 在庫リアルデータ転送
+# Usage : DISTRI_DATAKOSIN.HOURZK.ZAIKORIARU_TODB
+#
+# Author :Zhang.Yunfeng Date:20220112 集計Serverｸﾗｳﾄﾞ化
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+shld=$(cd `dirname $0`; pwd)                # シェルのディレクトリ
+spacnt=5
+sday=$(date +%Y%m%d)     # 対象日
+smin=$(date +%Y%m%d%H%M) # 処理時間
+hour=${smin:8:2}
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT04/DBSEND/ZAIKORIARU
+rcvd=/RCV/GCS/SYUKEI4
+shlkey=DISTRI_DATAKOSIN.HOURZK.TODB
+
+if [ $# -eq 1 ]; then
+    sday=$1                   # 指定日
+fi
+yday=$(sdate ${sday}/-1d)
+
+[ -e ${tmpd}/ZAIKORIARU_LOCK ] && exit 0
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+  
+  rm -rf ${rcvd}/DATA/* ${rcvd}/*${shlkey}* ${rcvd}/ZAIKO.RIARU.*
+  #転送失敗、ファイル削除    
+  
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+
+rm -rf ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+shell=LOGIC_DATAKOSIN.HOURZK.TODB_TENGRPSPARALLEL
+
+#smart-cloud rclone
+rclone move -v gs:${gcsd}/ ${rcvd} 
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+process=$(ls -t ${rcvd}/*${shlkey}*-process|head -1)
+[ -z ${process} ] && exit 0
+
+cat ${process}                                   >${tmp}-process
+[ $? -eq 0 ] || ERROR_EXIT
+
+errorFlg=0
+ac_process --file=${tmp}-process                 |
+awk '$1=="1"'                                    > ${tmp}-error
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || errorFlg=1
+
+#処理が成功かどうかの判断
+( [ -s ${tmp}-error ] || [ ${errorFlg} -eq 1 ] ) && ERROR_EXIT
+
+rm -rf ${rcvd}/DATA/* ${rcvd}/*${shlkey}* ${rcvd}/ZAIKO.RIARU.*
+#転送後、ファイル削除
+[ $? -eq 0 ] || ERROR_EXIT
+
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

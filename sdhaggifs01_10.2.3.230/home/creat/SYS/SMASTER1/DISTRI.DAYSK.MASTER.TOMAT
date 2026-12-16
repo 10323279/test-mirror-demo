@@ -1,0 +1,119 @@
+#!/bin/bash -xv
+#
+# PJ       : (MD)ﾏｽﾀ5次開発
+# 処理名    : DISTRI.DAYSK.MASTER.TOMAT >>> SMARTサーバーへMATデータ送信の共通処理
+# Usage    : DISTRI.DAYSK.MASTER.TOMAT <データタイプ(REAL/DAILY)>
+#
+# Author   : You.Yuanbao / Date : 2018-07-05
+# Alter    ： Yin.xuemei   /Date ： 2018-10-10
+# Comment  : マスタ5次、個店より調達基準作成するために新規開発
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+if [ $# -eq 1 ] ; then
+    sday=$1
+    jbgrp="_"
+elif [ $# -eq 2 ] ; then
+    sday=$1
+    jbgrp=$2
+else
+    sday=$(date +%Y%m%d)
+    jbgrp="_"
+fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+jobgroup=SMASTER1
+lv3d=/${jobgroup}/LV3
+tbld=/${jobgroup}/TBL
+tmpd=/${jobgroup}/TMP
+shld=/home/creat/SYS
+shlName=DISTRI.DAYSK.MASTER.TOMAT.SPARALLEL
+count=4                                  # 同時に4個process処理
+waittime=2359                            # 終了待ち期限時刻
+waitday=$(sdate ${sday}/+1)              # 終了待ち期限日
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+### 正サーバーのみ送信実行
+#[ $(svctl -job ${jobgroup} -host ${HOSTNAME} -print msflg ) == "M" ] || exit 0
+
+##matファイル作成完了待ち
+#swait -f ${semd}/CHUPDATE.DAYSK.MASTER.BRANCHPURCHASEOFGROUP_TOMAT.${HOSTNAME}.END.${sday} -T ${waittime} -D ${waitday} || ERROR_EXIT
+
+#GCSからGroup別調達データよりmatファイル取得
+shl=GCSGET.DAYSK.MASTER.TOMAT
+${shld}/${jobgroup}/${shl} ${sday}
+[ $? -ne 0 ] && exit 1
+
+[ -d ${tbld}/DISTRI_LOG ] || mkdir -p ${tbld}/DISTRI_LOG
+[ -d ${tmpd}/DISTRI_MASTER ] || mkdir -p ${tmpd}/DISTRI_MASTER
+
+### 復旧リストクリア
+:> ${tbld}/DISTRI_ERR_RESULT_TOMAT
+
+### 前回失敗で復旧必要分データ
+cat ${tbld}/DISTRI_ERR_RESULT_TOMAT                                             |
+selcol -c1,7                                                                    > ${tmp}-reDo
+# 1.送信元LV3パース 2.送信先区分 3.送信先JB/IP 4.送信先パース 5.送信先セマフォンパス 6.転送方式 7.処理日付
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 該当時間帯の送信対象分データ
+:> ${tmp}-runHistory
+awk '$1!~/^#/' ${tbld}/LIST.DISTRI.BRANCHPURCHASEOFGROUP_TOMAT                  |
+# 1.送信元LV3パース 2.送信先区分(JB：ジョブグループ IP:サーバーIP)
+# 3.送信先JB/IP 4.送信先パース 5.送信先セマフォンパス 6.転送方式(SCP/RSYNC)
+cln                                                                             |
+sed 's/${sday}/'${sday}'/g'                                                     |
+if [ $jbgrp != "_" ] ; then
+    awk '$3=="'${jbgrp}'"{print $1,$2,$3,$4,$5,$6,"'${sday}'"}'
+else
+    awk '{print $1,$2,$3,$4,$5,$6,"'${sday}'"}'
+fi                                                                              |
+cat - ${tmp}-reDo                                                               |
+# 1.送信元LV3パース 2.送信先区分 3.送信先JB/IP 4.送信先パース 5.送信先セマフォンパス 6.転送方式 7.処理日付
+sparallel -n${count} ${shld}/${jobgroup}/${shlName}:%1%2%3%4%5%6%7              >> ${tmp}-runHistory
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 送信履歴作成
+cat ${tmp}-runHistory                                                           |
+awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                          >> ${tmpd}/DISTRI_MASTER/${sday}
+# 1.送信元LV3パース 2.送信先区分 3.送信先JB/IP 4.送信先パース 5.送信先セマフォンパス 6.転送方式 7.処理日付 8.実行状態　9.更新日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 異常判断
+[ $(awk '$8=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-* &>/dev/null
+exit 0

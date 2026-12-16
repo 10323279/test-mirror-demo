@@ -1,0 +1,2 @@
+SELECT BranchCD, ProductCD, OrderType
+FROM ShelfDB.dbo.V_NMBranchProductCD

@@ -1,0 +1,224 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_SIRE_ASN.DAYSK.MAILSEND >> ベンダー送信バッチ
+# Usage : CHUPDATE_SIRE_ASN.DAYSK.MAILSEND <YYYYMMDD>
+#
+# Written by xuejiao /Date : 2019.12.19
+# Altered by: Jiang.Lan Date :20220208 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+# 走行ログの記録
+echo "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 1 ];then
+  sday=$1
+else
+  sday=$(sdate today)
+fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)   
+logd=${HOME}/LOG                                            # ログディレクトリ 
+semd=${HOME}/SEMAPHORE                                      # セマフォディレクトリ  
+lv2d=/SYUKEI2/LV2                                           # 共通テーブルディレクトリ   
+lv3d=/SYUKEI2/LV3   
+tbld=/SYUKEI2/TBL 
+rcv=/RCV/DATA  
+checkfile=${lv3d}/SIRE_ASN_CHECK
+checktbl=${checkfile}/TBL
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ] ;then
+     echo "error: get file $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#/////////////////////////////////////////////////////////////////////////
+
+#送信先変更
+cat ${checktbl}/KEIRI_MAIL|head -1>${tmp}-keiri
+#1.ip 2.from 3.cc 4.to
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+sv_ip=$(cat ${tmp}-keiri|selcol -c1)         #ip 経理
+addr_from=$(cat ${tmp}-keiri|selcol -c2)     #from 経理
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+subject="【トライアル】取引データ照合結果送付の件_"${sday}
+
+cnt=$(zcat ${lv3d}/SIRE_ASN_CHECK/SIRE_ASN_CHECK_DAILY/${sday}.gz|rowc)
+
+if [ ${cnt} -gt 0 ]; then
+    
+    find ${checkfile} -print|grep '取引データ照合結果_*' |tov >${tmp}-mailfile
+    if [ -s ${tmp}-mailfile ] ; then
+      find ${checkfile} -print|grep '取引データ照合結果_*'|xargs rm -rf
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+
+    echo '伝票番号 店CD 店舗名 ベンダーCD ベンダー名 納品予定日 行番号 伝票区分 部門CD 部門名 商品コード 商品名 納品日_仕入 納品数_仕入 納品日_ASN 納品数_ASN 異常パターン'|
+    sed 's/ /,/g' >${tmp}-header
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    # データ取得
+    zcat ${lv3d}/SIRE_ASN_CHECK/SIRE_ASN_CHECK_DAILY/${sday}.gz                    |
+    #1.伝票NO 2.店CD 3.ベンダーCD 4.納品予定日 5.行番号 6.伝票区分 
+    #7.部門CD 8.JAN 9.納品日_仕入 10.納品数_仕入 11.納品日_ASN 12.納品数_ASN 13.異常パターン 
+    tee ${tmp}-alldata                                                             |
+    kuniq -k3                                                                      |
+    hijoin -k1 ${tbld}/VENDOR_MAIL -                                               |
+    #1.ベンダーCD 2.担当者 3.To 4.addr_cc
+    hrjoin -k1 ${tbld}/VENDER_NAME -                                               |
+    #1.ベンダーCD 2.ベンダー名 3.担当者 4.To 5.addr_cc
+    while read vendorcd vendorname operator addr_to addr_cc;do
+        vendor=$(echo -e $vendorcd | sed -r 's/0*([0-9])/\1/')
+        filename="取引データ照合結果_"${vendor}"_"${sday}".csv"
+        
+        #CSVファイル作成
+        awk '{if($3=="'${vendorcd}'"){print $0}}' ${tmp}-alldata                   |
+        #1.伝票NO 2.店CD 3.ベンダーCD 4.納品予定日 5.行番号 6.伝票区分 
+        #7.部門CD 8.JAN 9.納品日_仕入 10.納品数_仕入 11.納品日_ASN 12.納品数_ASN 13.異常パターン 
+        hrjoin -i'null' -k2 ${tbld}/TEN_NAME -                                     |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD  5.納品予定日 6.行番号 7.伝票区分  8.部門CD  9.JAN 
+        #10.納品日_仕入 11.納品数_仕入 12.納品日_ASN 13.納品数_ASN 14.異常パターン 
+        hrjoin -i'null' -k4 ${tbld}/VENDER_NAME -                                  |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD  10.JAN 
+        #11.納品日_仕入 12.納品数_仕入 13.納品日_ASN 14.納品数_ASN 15.異常パターン 
+        hrjoin -i'null' -k9 ${tbld}/BUMON_NAME -                                   |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 11.JAN 
+        #12.納品日_仕入 13.納品数_仕入 14.納品日_ASN 15.納品数_ASN 16.異常パターン 
+        hrjoin -i'null' -k11 ${tbld}/JAN_NAME -                                    |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン 
+        hrjoin -i'null' -k17 ${tbld}/SIREASNCHECK_NAME -                           |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターンCD 18.異常パターン
+        sed 's/null//g'                                                            |
+        delcol -c17                                                                >${tmp}-errordata
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        selcol -c3 ${tmp}-errordata                                                |
+        #1.店舗名
+        sed 's/ /_/g'                                                              |
+        sed 's/　/_/g'                                                             |
+        paste -d' ' ${tmp}-errordata -                                             |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン 18.店舗名処理
+        selcol -c1,2 -c18 -c4,17 >${tmp}-step1
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        selcol -c5 ${tmp}-step1                                                    |
+        #1.ベンダー名
+        sed 's/ /_/g'                                                              |
+        sed 's/　/_/g'                                                             |
+        paste -d' ' ${tmp}-step1 -                                                 |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン 18.ベンダー名処理
+        selcol -c1,4 -c18 -c6,17 >${tmp}-step2
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        selcol -c10 ${tmp}-step2                                                   |
+        #1.部門名
+        sed 's/ /_/g'                                                              |
+        sed 's/　/_/g'                                                             |
+        paste -d' ' ${tmp}-step2 -                                                 |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン 18.ベンダー名処理
+        selcol -c1,9 -c18 -c11,17 >${tmp}-step3
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        selcol -c12 ${tmp}-step3                                                   |
+        #1.JAN名
+        sed 's/ /_/g'                                                              |
+        sed 's/　/_/g'                                                             |
+        paste -d' ' ${tmp}-step3 -                                                 |
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン 18.ベンダー名処理
+        selcol -c1,11 -c18 -c13,17 >${tmp}-step4
+        #1.伝票番号  2.店CD 3.店舗名 4.ベンダーCD 5.ベンダー名 6.納品予定日 7.行番号 8.伝票区分  9.部門CD 10.部門名 
+        #11.JAN 12.JAN名 13.納品日_仕入 14.納品数_仕入 15.納品日_ASN 16.納品数_ASN 17.異常パターン
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        cat ${tmp}-step4                                                           | 
+        sed 's/ /,/g'                                                              |
+        cat ${tmp}-header -                                                        |
+        nkf -sxLw                                                                  >${checkfile}/${filename}
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        echo -e ''${vendorname}'\n'${operator}'　様\n'                              |
+        cat - ${checktbl}/VENDOR_IJYOU_ARU >${tmp}-mailcontent
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+        #ベンダー送信
+        #smail_attach2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${subject} ${tmp}-mailcontent
+        cat ${tmp}-mailcontent|smail_attach2_v2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${subject} -p 587 -w SystemM@1L
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    : ; done 
+else
+    cat ${tbld}/VENDOR_MAIL                                                        |
+    #1.ベンダーCD 2.担当者 3.To 4.addr_cc
+    hrjoin -k1 ${tbld}/VENDER_NAME -                                               |
+    #1.ベンダーCD 2.ベンダー名 3.担当者 4.To 5.addr_cc
+    while read vendorcd vendorname operator addr_to addr_cc;do
+        echo -e ''${vendorname}'\n'${operator}'　様\n'                              |
+        cat - ${checktbl}/VENDOR_IJYOU_NAI >${tmp}-mailcontent
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        #smail_attach2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${subject} ${tmp}-mailcontent
+        cat ${tmp}-mailcontent|smail_attach2_v2 -v ${sv_ip} -f ${addr_from} -t ${addr_to} -c ${addr_cc} -s ${subject} -p 587 -w SystemM@1L
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    :;done
+
+fi
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

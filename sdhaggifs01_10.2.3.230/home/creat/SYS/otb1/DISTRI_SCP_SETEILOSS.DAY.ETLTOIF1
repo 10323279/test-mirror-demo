@@ -1,0 +1,65 @@
+#!/bin/bash -xv
+#
+# DISTRI_SCP_MONTHOTB_SUM_TCM_JIKEN 単品集約OTBをMDLINK転送
+#
+# Usage : DISTRI_SCP_MONTHOTB_SUM_TCM_JIKEN YYYYMMDD YYYYMMDD
+#
+# Written by : WenChunYan  /Date: 20220221　単品集約OTB転送クラウド課題対応
+
+# 走行ログの記録
+echo  "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &>/dev/null
+exec 2>${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#///////////////////////////////////////////////////////////////////////////////
+# 初期設定
+#///////////////////////////////////////////////////////////////////////////////
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS                          #IDC送信シールディレクトリ
+tbl=/OTB/TBL
+sday=$1
+now=$(date +%Y%m%d%H%M%S)
+
+myjob=otb1
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${myjob}/SCPSEND
+rcvd=/RCV/GCS/${myjob}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# 変数の定義
+serverETL=$(awk '$1=="02"{print $2}' ${tbl}/SERVER)
+serverEIGYO=$(awk '$1=="03"{print $2}' ${tbl}/SERVER)
+
+#///////////////////////////////////////////////////////////////////////////////
+# 処理部
+#///////////////////////////////////////////////////////////////////////////////
+##GCSからデータを中継サーバーに取得
+rclone copy -v gs:${gcsd}/MST/SETEILOSS ${rcvd}/MST/ < /dev/null 
+[ $? -eq 0 ] || ERROR_EXIT
+
+##中継サーバーから営業実績荒利経費計算(10.2.7.230)へ転送
+touch ${rcvd}/MST/SETEILOSS.${sday}
+scp ${rcvd}/MST/SETEILOSS creat@${serverEIGYO}:/EIGYOJISEKI/TBL/SETEILOSS
+scp ${rcvd}/MST/SETEILOSS.${sday} creat@${serverEIGYO}:/RCV/SEMAPHORE/SETEILOSS.${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+exit 0

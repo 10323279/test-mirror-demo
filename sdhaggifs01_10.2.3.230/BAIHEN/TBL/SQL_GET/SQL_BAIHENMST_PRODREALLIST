@@ -1,0 +1,2 @@
+SELECT branchcd, productcd, createdatetime
+FROM pricealter_pre.prodreallist

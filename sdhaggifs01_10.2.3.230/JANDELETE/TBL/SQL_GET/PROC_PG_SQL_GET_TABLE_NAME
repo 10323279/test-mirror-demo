@@ -1,0 +1,6 @@
+SELECT table_name 
+FROM information_schema.tables 
+WHERE table_type = 'BASE TABLE' 
+  AND table_schema = '{DB_SV}'
+  AND table_name ~ '^{DB_TABLE}[0-9]+$'
+ORDER BY table_name;

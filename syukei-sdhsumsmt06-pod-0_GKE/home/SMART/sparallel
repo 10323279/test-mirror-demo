@@ -1,0 +1,187 @@
+#!/usr/bin/python
+# coding: UTF-8
+#
+# ac_parallel : プロセス並行実行させるコマンド
+#
+# Usage: ac_parallel -n<並行プロセス数> <SCRIPT_PATH>:%1/%2 <File>
+#
+# Author : Frank.Jiao Date: 28 May 2012
+# Update : Frank.Jiao Date: 7 Feb 2013
+# Update : Frank.Jiao Data: 28 Jul 2018   MaxProcess数修正
+
+import sys
+import re
+import os
+import threading
+import Queue
+import subprocess
+import signal
+
+argvs = sys.argv  # コマンドライン引数を格納したリストの取得
+argc = len(argvs) # 引数の個数
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+thread_list = []
+queue = Queue.Queue(maxsize=1)
+
+def allterm(num, frame) :
+	sys.stderr.write('終了中...\n')
+	#Thread 終了させる
+	for item in thread_list:
+		item.stop()
+	#Queue 終了させる
+	queue.join()
+	sys.exit(1)
+
+signal.signal(signal.SIGINT, allterm)
+signal.signal(signal.SIGTERM, allterm)
+
+
+def usage() :
+	sys.stderr.write('Usage: %s -n<並行プロセス数> <SCRIPT_PATH>:%%1%%2...\n' % argvs[0])
+        sys.stderr.write('-n 最小プロセス数は２、最大プロセス数は24\n')
+        sys.stderr.write('%%1%%2...%9 バッチ処理引数指定、指定可能範囲1～9\n')
+        sys.stderr.write('Fileは指定しない場合、PIPEからデータを取る\n')
+        sys.stderr.write('更新日付：2018.7.28\n')
+	
+
+#引数判断
+if ( argc < 3 ):
+	usage()
+	sys.exit(1)         # プログラムの終了
+
+#1番目引数
+r = re.compile("^-n[0-9]+$")
+if r.match( argvs[1] ) == None:
+	usage()
+	sys.exit(1)         # プログラムの終了
+
+#パラレル数
+parallel_count = int(argvs[1][2:])
+if parallel_count < 2 or parallel_count > 24:
+	sys.stderr.write('-n 最小プロセス数は２、最大プロセス数は24\n')
+	sys.exit(1)
+
+
+#2番目引数
+sl = argvs[2].split(":")
+if ( len(sl) < 1 or len(sl) > 2 ):
+	usage()
+	sys.exit(1)
+
+#処理名
+bash = sl[0]
+#引数チェック
+#1.処理名の有効性
+if not os.path.exists(bash) :
+	sys.stderr.write("指定された処理 %s は無効です\n" % bash)
+	sys.exit(1)	
+
+
+plist = []
+#処理引数
+if ( len(sl) > 1 ):
+	para = sl[1]
+	if re.compile("^(%[1-9])+$").search(para) == None :
+		sys.stderr.write('%%1%%2...%9 バッチ処理引数指定,指定可能範囲1～9\n')
+		sys.exit(1)
+	tl = para.split("%")
+	for t in tl:
+		if len(t) != 0:
+			plist.append(int(t))
+
+
+#bash 処理名
+#plist 引数リスト
+fd = sys.stdin
+if argc > 3:
+	try:
+		fd = open(argvs[3])
+	except  IOError, (errno, strerror):
+		sys.stderr.write('指定ファイル%sが開けません\n' % argvs[3])
+		sys.exit(1)
+
+
+#work thread define
+class WorkThread(threading.Thread):
+	def __init__(self):
+		super(WorkThread, self).__init__()
+		self._stop = threading.Event()
+	def stop(self):
+		self._stop.set()
+	def stopped(self):
+		return self._stop.isSet()
+		
+        def run(self):
+		while True:
+                        clst = queue.get()
+			if self.stopped():
+				if len(clst) != 0:
+					sys.stderr.write('%s leftover task skipped!\n' % self.getName())
+					queue.task_done()
+					continue
+
+			if len(clst) == 0:
+				sys.stderr.write('%s Thread終了\n' % self.getName())
+				#signals to queue job is done
+				queue.task_done()	
+				break	
+			else:
+				retcode = 0
+				try:
+					retcode = subprocess.call(clst,stderr = open(os.devnull,'wb'), stdout = open(os.devnull,'wb'))
+				except OSError, (errno, strerror):
+					sys.stderr.write('%s: %s\n' % (" ".join(clst) , strerror))
+					retcode = -1
+				except:
+					retcode = -1
+				if retcode != 0 :
+					sys.stdout.write('%s ERROR\n' % " ".join(clst[1:]))
+				else:
+					sys.stdout.write('%s OK\n' % " ".join(clst[1:]))
+					sys.stderr.write('end：%s\n' % " ".join(clst))
+				#signals to queue job is done
+				queue.task_done()
+
+#work thread
+for i in range(parallel_count):
+	worker = WorkThread()
+	worker.setDaemon(True)
+	thread_list.append(worker)
+	worker.start()
+
+try:
+	max_idx = max(plist)
+except ValueError:
+	#引数ない場合終了させる
+	sys.stderr.write('子処理に引数を％で設定されていません\n')
+	sys.exit(1)
+
+#内容取得
+line = fd.readline()
+while line:
+	cmds = []
+	cmds.append(bash)
+	lt = line.replace("\n","").split(" ")
+	if len(lt) < max_idx:
+		sys.stderr.write('入力ファイル列が足りません、対象行：%s\n' % " ".join(lt))
+		sys.stdout.write('%s ERROR\n' % " ".join(lt))
+	else:
+		for idx in plist:
+			cmds.append(lt[idx-1])
+		while True:
+			try:
+				queue.put(cmds, True, 1)
+				break
+			except:
+				continue
+		sys.stderr.write('start：%s\n' % " ".join(cmds))
+	line = fd.readline()
+
+#終了処理(Queueへ空白送り込む）
+sys.stderr.write('send stop command\n')
+for i in range(parallel_count):
+	queue.put([])
+
+queue.join()
+sys.exit(0)

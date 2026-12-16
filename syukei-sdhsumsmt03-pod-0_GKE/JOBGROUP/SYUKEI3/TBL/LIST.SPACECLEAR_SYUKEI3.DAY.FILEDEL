@@ -1,0 +1,30 @@
+#///////////////////////////////////////////////////////////////////
+#
+# LIST.SPACECLEAR_SYUKEI3.DAY.FILEDEL  ファイル保管期間管理マスタ
+# 1.データパス 2.データ保存日数 3.ユーザー 4.備考 5.FLG 
+#
+#///////////////////////////////////////////////////////////////////
+# 送信履歴
+/SND/STOCK/SYUKEI3/DAILY_DAY_CM            330  trial    日別客数(DWHへ送信履歴)(7日前)            2
+/SND/STOCK/SYUKEI3/DAILY_DAY_D             330  trial    日別明細(DWHへ送信履歴)(7日前)            2
+/SND/STOCK/SYUKEI3/DAILY_DAY_DP            330  trial    日別部門(DWHへ送信履歴)(7日前)            2
+/SND/STOCK/SYUKEI3/DAILY_DAY_H             330  trial    日別ヘッダ(DWHへ送信履歴)(7日前)            2
+/SND/STOCK/SYUKEI3/DAILY_DAY_PT            330  trial    日別単品(DWHへ送信履歴)(7日前)            2
+/SND/STOCK/SYUKEI3/DAILY_DAY_PT_OTB        330  trial    日別単品(OTBへ送信履歴)(7日前)            2
+/SND/STOCK/SYUKEI3/DAILY_TM_CM             330  trial    日次時間帯別客数(DWHへ送信履歴)(7日前)     2
+/SND/STOCK/SYUKEI3/DAILY_TM_DP             330  trial    日次時間帯別部門(DWHへ送信履歴)(7日前)     2
+/SND/STOCK/SYUKEI3/DAILY_TM_PT             330  trial    日次時間帯別単品(DWHへ送信履歴)(7日前)     2
+/SND/STOCK/SYUKEI3/REAL_DAY_CM             330  trial    リアル日次累積客数(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_DAY_D              330  trial    リアル日次累積明細(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_DAY_DP             330  trial    リアル日次累積部門(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_DAY_H              330  trial    リアル日次累積ヘッダ(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_DAY_PT             330  trial    リアル日次累積単品(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_TM_CM              330  trial    リアル時間帯別客数(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_TM_DP              330  trial    リアル時間帯別部門(DWHへ送信履歴)(7日前)    2
+/SND/STOCK/SYUKEI3/REAL_TM_PT              330  trial    リアル時間帯別単品(DWHへ送信履歴)(7日前)    2
+# LV2・LV3 
+/SYUKEI3/LV2/URE_DETAIL                    690  trial    売上明細一時ファイル(１年前)               2
+/SYUKEI3/LV3/DAILY_DAY_D                   690  trial    日別明細(１年前)                       2
+/SYUKEI3/LV3/DAILY_TM_PT                   690  trial    日次時間帯別単品(１年前)                2
+/SYUKEI3/LV3/REAL_DAY_D                    690  trial    リアル日次累積明細(１年前)                2
+/SYUKEI3/LV3/REAL_TM_PT                    690  trial    リアル時間帯別単品(１年前)                2

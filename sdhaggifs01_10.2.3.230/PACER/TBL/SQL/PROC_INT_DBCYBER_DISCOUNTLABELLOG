@@ -1,0 +1,32 @@
+INSERT INTO [dbCyber].[dbo].[DiscountLabelLog]
+           ([BranchCode]
+           ,[EmployeeCD]
+           ,[ProductCode]
+           ,[DiscountModeID]
+           ,[OriginalPrice]
+           ,[DiscountedPrice]
+           ,[POP]
+           ,[LabelCount]
+           ,[LabelPrintDatetime]
+           ,[CreateUserCD]
+           ,[CreateDatetime]
+           ,[UpdateUserCD]
+           ,[UpdateDatetime])
+SELECT 
+      [BranchCode]
+           ,[EmployeeCD]
+           ,case when ProductCode is null then '0' else ProductCode end as ProductCode 
+           ,[DiscountModeID]
+           ,[OriginalPrice]
+           ,[DiscountedPrice]
+           ,[POP]
+           ,[LabelCount]
+           ,[LabelPrintDatetime]
+           ,[CreateUserCD]
+           ,[CreateDatetime]
+           ,[UpdateUserCD]
+           ,case when UpdateDatetime ='1900-01-01 00:00:00.000' then null else UpdateDatetime end as UpdateDatetime
+  FROM [dbCyber].[dbo].[DiscountLabelLog_transferbypacer]
+  
+  delete from dbCyber.dbo.DiscountLabelLog
+where CreateDatetime < convert(varchar(8),dateadd(m,-1,getdate()),111)+'11'

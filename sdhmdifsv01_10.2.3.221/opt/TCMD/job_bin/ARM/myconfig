@@ -1,0 +1,188 @@
+################################################################################
+#
+# myconfig
+#　外部IF FTP転送先の詳細を定義する
+# COMPRESS 0：圧縮なし　1：　Windows用ZIP圧縮ファイル　2:Linux用ｇｚ圧縮ファイル
+################################################################################
+
+#共通なFTPサーバーの情報
+COMMON:FTPIP=10.100.1.6
+COMMON:FTPUSER=MDSYSIF
+COMMON:FTPPWD=MDSYSIF
+COMMON:FTPDIR=/ARM/RCV
+
+#共通な送信用ディレクトリ
+#10.100.2.92  テスト機の設定
+COMMON:OPTD=/share/TCMDshare/OSYSIF/SEND
+COMMON:OPTT=/share/TCMDshare/OSYSIF/SENT
+
+#------------------------------------------------------------------------------#
+# リベートマスタ 	設定者：姚慶建	設定日：20160226
+#------------------------------------------------------------------------------#
+ARM03_MSK_002:CMDNAME=リベートマスタ
+ARM03_MSK_002:FILEDIR=MST
+ARM03_MSK_002:FILENAME=TMMSO0490
+ARM03_MSK_002:COMPRESS=0
+
+#------------------------------------------------------------------------------#
+#リベート契約商品 設定者：姚慶建  設定日：20160226
+#------------------------------------------------------------------------------#
+ARM04_MSK_002:CMDNAME=リベート契約商品
+ARM04_MSK_002:FILEDIR=MST
+ARM04_MSK_002:FILENAME=TMMSO0500
+ARM04_MSK_002:COMPRESS=0
+
+#------------------------------------------------------------------------------#
+#リベート契約組織 設定者：姚慶建  設定日：20160226
+#------------------------------------------------------------------------------#
+ARM05_MSK_002:CMDNAME=リベート契約組織
+ARM05_MSK_002:FILEDIR=MST
+ARM05_MSK_002:FILENAME=TMMSO0510
+ARM05_MSK_002:COMPRESS=0
+
+#------------------------------------------------------------------------------#
+#取引先締めますた出力 設定者：刑鳳章  設定日：20160303
+#------------------------------------------------------------------------------#
+ARM02_MSK_002:CMDNAME=取引先締めマスタ
+ARM02_MSK_002:FILEDIR=MST
+ARM02_MSK_002:FILENAME=TMMSO0110
+ARM02_MSK_002:COMPRESS=0
+ARM02_MSK_002:FTPIP=10.100.1.99
+ARM02_MSK_002:FTPUSER=arm_tmd
+ARM02_MSK_002:FTPPWD=arm_tmd@2015
+ARM02_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#取引先マスタ出力 設定者：刑鳳章  設定日：20160408
+#------------------------------------------------------------------------------#
+ARM12_MSK_002:CMDNAME=取引先マスタ
+ARM12_MSK_002:FILEDIR=MST
+ARM12_MSK_002:FILENAME=VENDOR
+ARM12_MSK_002:COMPRESS=0
+ARM12_MSK_002:FTPIP=10.100.1.99
+ARM12_MSK_002:FTPUSER=arm_tmd
+ARM12_MSK_002:FTPPWD=arm_tmd@2015
+ARM12_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#売上レシート出力 設定者：刑鳳章  設定日：20160426
+#------------------------------------------------------------------------------#
+ARM13_MSK_002:CMDNAME=売上レシート
+ARM13_MSK_002:FILEDIR=TRAN
+ARM13_MSK_002:FILENAME=ARMRESITO
+ARM13_MSK_002:COMPRESS=2
+ARM13_MSK_002:FTPIP=10.100.1.99
+ARM13_MSK_002:FTPUSER=arm_tmd
+ARM13_MSK_002:FTPPWD=arm_tmd@2015
+ARM13_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#仕入伝票出力 設定者：刑鳳章  設定日：20160427
+#------------------------------------------------------------------------------#
+ARM14_MSK_002:CMDNAME=仕入伝票
+ARM14_MSK_002:FILEDIR=TRAN
+ARM14_MSK_002:FILENAME=ARMSIRE
+ARM14_MSK_002:COMPRESS=2
+ARM14_MSK_002:FTPIP=10.100.1.99
+ARM14_MSK_002:FTPUSER=arm_tmd
+ARM14_MSK_002:FTPPWD=arm_tmd@2015
+ARM14_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#振替伝票出力 設定者：刑鳳章  設定日：20160427
+#------------------------------------------------------------------------------#
+ARM15_MSK_002:CMDNAME=振替伝票
+ARM15_MSK_002:FILEDIR=TRAN
+ARM15_MSK_002:FILENAME=ARMFURIKAE
+ARM15_MSK_002:COMPRESS=2
+ARM15_MSK_002:FTPIP=10.100.1.99
+ARM15_MSK_002:FTPUSER=arm_tmd
+ARM15_MSK_002:FTPPWD=arm_tmd@2015
+ARM15_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#廃棄伝票出力 設定者：刑鳳章  設定日：20160427
+#------------------------------------------------------------------------------#
+ARM16_MSK_002:CMDNAME=廃棄伝票
+ARM16_MSK_002:FILEDIR=TRAN
+ARM16_MSK_002:FILENAME=ARMHAIKI
+ARM16_MSK_002:COMPRESS=2
+ARM16_MSK_002:FTPIP=10.100.1.99
+ARM16_MSK_002:FTPUSER=arm_tmd
+ARM16_MSK_002:FTPPWD=arm_tmd@2015
+ARM16_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#リベート伝票出力 設定者：刑鳳章  設定日：20160427
+#------------------------------------------------------------------------------#
+ARM17_MSK_002:CMDNAME=リベート伝票
+ARM17_MSK_002:FILEDIR=TRAN
+ARM17_MSK_002:FILENAME=ARMRIBETO
+ARM17_MSK_002:COMPRESS=2
+ARM17_MSK_002:FTPIP=10.100.1.99
+ARM17_MSK_002:FTPUSER=arm_tmd
+ARM17_MSK_002:FTPPWD=arm_tmd@2015
+ARM17_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+# 支払相殺照合照会 設定者：刑鳳章  設定日：20160610
+#------------------------------------------------------------------------------#
+ARM18_MSK_002:CMDNAME=照合
+ARM18_MSK_002:FILEDIR=TRAN
+ARM18_MSK_002:FILENAME=JNMDS83002-billInfo
+ARM18_MSK_002:COMPRESS=0
+ARM18_MSK_002:FTPIP=10.100.1.99
+ARM18_MSK_002:FTPUSER=arm_tmd
+ARM18_MSK_002:FTPPWD=arm_tmd@2015
+ARM18_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#リベート伝票(進捗管理用) 設定者：刑鳳章  設定日：20160624
+#------------------------------------------------------------------------------#
+ARM19_MSK_002:CMDNAME=進捗管理
+ARM19_MSK_002:FILEDIR=TRAN
+ARM19_MSK_002:FILENAME=SINTYOKUKANRI
+ARM19_MSK_002:COMPRESS=2
+ARM19_MSK_002:FTPIP=10.100.1.99
+ARM19_MSK_002:FTPUSER=arm_tmd
+ARM19_MSK_002:FTPPWD=arm_tmd@2015
+ARM19_MSK_002:FTPDIR=ARM
+#------------------------------------------------------------------------------#
+#リベート伝票(月次締め用） 設定者：王希信  設定日：20161205
+#------------------------------------------------------------------------------#
+ARM20_MSK_002:CMDNAME=月次締め
+ARM20_MSK_002:FILEDIR=TRAN
+ARM20_MSK_002:FILENAME=JNMDS83001-closeMonthInfo
+ARM20_MSK_002:COMPRESS=0
+ARM20_MSK_002:FTPIP=10.100.1.99
+ARM20_MSK_002:FTPUSER=arm_tmd
+ARM20_MSK_002:FTPPWD=arm_tmd@2015
+ARM20_MSK_002:FTPDIR=ARM
+
+#------------------------------------------------------------------------------#
+# 支払相殺照合照会(自動確定分) 設定者：温春燕  設定日：20200917
+#------------------------------------------------------------------------------#
+SEIKYU_TMACB0200:CMDNAME=照合
+SEIKYU_TMACB0200:FILEDIR=TRAN
+SEIKYU_TMACB0200:FILENAME=billInfo
+SEIKYU_TMACB0200:COMPRESS=0
+SEIKYU_TMACB0200:FTPIP=10.100.1.99
+SEIKYU_TMACB0200:FTPUSER=arm_tmd
+SEIKYU_TMACB0200:FTPPWD=arm_tmd@2015
+SEIKYU_TMACB0200:FTPDIR=ARM
+
+#------------------------------------------------------------------------------#
+# 支払相殺照合照会(支払確定されていない分) 設定者：劉憲飛  設定日：20201030
+#------------------------------------------------------------------------------#
+SEIKYU_TMACB0210:CMDNAME=支払
+SEIKYU_TMACB0210:FILEDIR=TRAN
+SEIKYU_TMACB0210:FILENAME=vendorInfo
+SEIKYU_TMACB0210:COMPRESS=0
+SEIKYU_TMACB0210:FTPIP=10.100.1.99
+SEIKYU_TMACB0210:FTPUSER=arm_tmd
+SEIKYU_TMACB0210:FTPPWD=arm_tmd@2015
+SEIKYU_TMACB0210:FTPDIR=ARM
+
+#-------------------------------------------------------------------------#
+#物流契約情報出力 設定者：陳宝良  設定日：20190612
+#-------------------------------------------------------------------------#
+ARM30_BUTURYUFEE_002:CMDNAME=物流契約情報
+ARM30_BUTURYUFEE_002:FILEDIR=TRAN
+ARM30_BUTURYUFEE_002:FILENAME=TMDLO0140
+ARM30_BUTURYUFEE_002:COMPRESS=2
+ARM30_BUTURYUFEE_002:FTPIP=10.2.7.40
+ARM30_BUTURYUFEE_002:FTPUSER=arm_tmd
+ARM30_BUTURYUFEE_002:FTPPWD=arm_tmd@2015
+ARM30_BUTURYUFEE_002:FTPDIR=ARM

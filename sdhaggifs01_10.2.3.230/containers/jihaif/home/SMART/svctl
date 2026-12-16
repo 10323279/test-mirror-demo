@@ -1,0 +1,118 @@
+#!/bin/bash
+#
+# ac_svctl >>> メインサブコントロールテーブルアクセスツール Bash版
+#
+# Written by wangjun(tre-japan /Date : 20 Apr. 2012
+# Alter: jiaoguofeng / Date: 15 Aug. 2018
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# セレクト条件
+# -host    : マシン名
+# -job     : 役割
+# -msflg   : メイン／サブ
+# -ctrl    : コントロール
+
+# 初期設定
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+
+# コントロールテーブルの取得
+tbl_honban="/home/FMT/MSCTRLTABLE"
+tbl_kaihatu="/home/FMT/MSCTRLTABLE.KAIHATU"
+
+
+# テーブルの存在確認
+[ ! -s "${tbl_honban}"  ] && { echo "${tbl_honban}"がありません"  1>&2 ; exit 1 ; }
+[ ! -s "${tbl_kaihatu}" ] && { echo "${tbl_kaihatu}"がありません" 1>&2 ; exit 1 ; }
+
+# USAGEを表示して終了する関数
+function USAGE {
+	cat <<- END 1>&2
+	<< ac_svctl >>
+	
+	使用方法： ac_svctl セレクト条件  出力条件 
+	
+	           注意！！   $tbl_file についてシェルより直接アクセスすることは禁止します。
+	
+	＜セレクト条件＞
+	
+	#マシン名 役割 メインサブ 有効無効
+	        マシン名       -host  [マシン名]
+	        役割           -job   [役割名]
+	        メインサブ     -msflg [M/S/B/K]   M :メイン
+	                                          S :サブ
+	                                          B :負荷分散(メインサブなし)
+	        稼動判定       -ctrl  [C/-]       C :稼動中マシン
+	                                          - :障害等
+	
+	＜出力条件＞
+	        -print 出力内容  >>>>>> host job msflg ctrl で指定
+	
+	               (指定した順番に出力します）
+	END
+	rm -f $tmp-*
+	exit 0
+}
+
+# 引数がなければUSAGEを表示して終了
+[ "${#@}" -eq 0 ] && USAGE
+
+# テーブル用意
+: > $tmp-table
+awk '$0!~/^#/{print $1,$2,$3,$4}' ${tbl_kaihatu} > $tmp-kaihatu
+awk '$0!~/^#/{print $1,$2,$3,$4}' ${tbl_honban}  > $tmp-honban
+#$(grep ${HOSTNAME} $tmp-kaihatu > /dev/null) &&   cp  $tmp-kaihatu               $tmp-table
+#$(grep ${HOSTNAME} $tmp-honban  > /dev/null) &&   cp  $tmp-honban                $tmp-table
+#[ ! -s $tmp-table ] && echo "${HOSTNAME} が ${tbl_honban} ${tbl_kaihatu} に登録されていません"
+
+cat $tmp-honban $tmp-kaihatu > $tmp-table
+[ "$1" = "-H" ]                              && { cp  $tmp-honban                $tmp-table ; shift ; }
+[ "$1" = "-K" ]                              && { cp  $tmp-kaihatu               $tmp-table ; shift ; }
+[ "$1" = "-A" ]                              && { cat $tmp-honban $tmp-kaihatu > $tmp-table ; shift ; }
+
+
+# タグ用意
+TAG0=(-host -job -msflg -ctrl )
+TAG1=( host  job  msflg  ctrl )
+
+# レコードセレクト
+for ((i=1;i<=${#@};i++)) ; do
+
+  [ "${1}" = "-print" ] && break
+
+  #n="$(include "${1}" in ${TAG0[@]})"
+  n="$(echo ${TAG0[@]} | tov | insseq | awk '$2=="'${1}'"{print $1}' | fstrow -k1)"
+  [ "$n" -eq 0 ] && USAGE
+
+  awk '$'"${n}"'=="'"${2}"'"{print}' $tmp-table > $tmp-table.new
+  mv $tmp-table.new $tmp-table
+
+  shift
+  shift
+done
+
+# フィールド編集
+shift
+[ $? -ne 0 ] && exit 1
+
+j=${#@}
+for ((i=1;i<=j;i++)); do
+  #n="$(include ${1} in ${TAG1[@]})"
+  n="$(echo ${TAG1[@]} | tov | insseq | awk '$2=="'${1}'"{print $1}' | fstrow -k1|awk '{print "-c"$1}')"
+  [ "$n" == "-c0" ] && USAGE
+
+  FLD=(${FLD[@]} $n)
+
+  shift
+done
+# 出力
+selcol ${FLD[@]} $tmp-table        	       |
+LANG=C sort                                    |
+uniq					       
+
+
+# 終了
+rm -f $tmp-*
+exit 0

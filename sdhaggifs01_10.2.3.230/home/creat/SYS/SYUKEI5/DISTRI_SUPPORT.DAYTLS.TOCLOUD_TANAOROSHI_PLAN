@@ -1,0 +1,120 @@
+#!/bin/sh -xv
+# DISTRI_SUPPORT.DAYTLS.TOCLOUD_TANAOROSHI_PLAN:DBサーバ(棚卸スケジュール)からCLOUDに転送する
+# Usage :DISTRI_SUPPORT.DAYTLS.TOCLOUD_TANAOROSHI_PLAN <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Zhang.Yunfeng Date:20211229 集計Serverｸﾗｳﾄﾞ化
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+sqld=/home/DB
+server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c2)
+user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c3)
+pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c4)
+db=dbLogisticsSupport
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT05
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+# 当月
+smonth=${sday:0:6}
+
+# 計算月
+if [ ${sday:6:2} -le "05" ] ; then
+  acct_month=$(sdate  ${smonth}m/-1)
+else
+  acct_month=${smonth}
+fi;
+ymonth=$(sdate  ${acct_month}m/-1)
+acct_day=${acct_month}01 #計算月の計上日
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#棚卸スケジュール
+cat <<FIN >${tmp}-sqldata
+IF (SELECT COUNT(CENTERCD) FROM dbo.TB_MST_Tanaoroshi_Plan WHERE YEARMONTH=${acct_month} AND CONVERT(VARCHAR(8),PLAN_DATE,112)<=${sday})>0
+BEGIN
+    SELECT RIGHT('0000'+CAST(T1.CENTERCD AS varchar(10)),4) AS CENTERCD
+        ,CONVERT(VARCHAR(8),T1.PLAN_DATE,112) AS PLAN_DATE
+        ,CONVERT(VARCHAR(8),ISNULL(T2.PLAN_DATE,CAST(DATEADD(d,-1,'${acct_day}') AS DATE)),112) AS PRE_PLAN_DATE
+    FROM dbo.TB_MST_Tanaoroshi_Plan T1
+    LEFT JOIN dbo.TB_MST_Tanaoroshi_Plan T2
+    ON T1.CENTERCD=T2.CENTERCD
+    AND T2.YEARMONTH=${ymonth}
+    WHERE T1.YEARMONTH=${acct_month}
+    ORDER BY RIGHT('0000'+CAST(T1.CENTERCD AS varchar(10)),4)
+END
+ELSE
+BEGIN
+     SELECT RIGHT('0000'+CAST(CENTERCD AS varchar(10)),4) AS CENTERCD
+       ,CONVERT(VARCHAR(8),PLAN_DATE,112) AS PLAN_DATE
+       ,CONVERT(VARCHAR(8),PLAN_DATE,112) AS PRE_PLAN_DATE
+     FROM dbo.TB_MST_Tanaoroshi_Plan 
+     WHERE YEARMONTH=${acct_month} 
+     AND CONVERT(VARCHAR(8),PLAN_DATE,112)<=${sday}
+END
+FIN
+
+:>${tmp}-dbdata
+jd2s.jar -s${server}:${db}:${user}:${pawd} -q ${tmp}-sqldata >${tmp}-dbdata 2>${tmp}-error2
+#1:センターCD 2:棚卸日 3:前回棚卸日
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "棚卸スケジュール同期"
+
+rowcount=$(cat ${tmp}-dbdata|rowc)
+if [ ${rowcount} -gt 0 ] ;then
+  #smart-cloud rclone
+ rclone copy -v $tmp-dbdata gs:${gcsd}/DBRCV/TLS_SUPPORT/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#棚卸判断
+cat $tmp-dbdata
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

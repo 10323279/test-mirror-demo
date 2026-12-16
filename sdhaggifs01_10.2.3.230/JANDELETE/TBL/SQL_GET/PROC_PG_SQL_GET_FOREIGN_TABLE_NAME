@@ -1,0 +1,5 @@
+SELECT foreign_table_name AS table_name
+FROM information_schema.foreign_tables
+WHERE foreign_table_schema = '{DB_SV}'
+  AND foreign_table_name ~ '^{DB_TABLE}[0-9]+$'
+ORDER BY foreign_table_name;

@@ -1,0 +1,23 @@
+DELETE FROM SCHEMA.areas AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_areas  wdi
+                      WHERE bpi.areacd = wdi.areacd 
+);
+
+INSERT INTO SCHEMA.areas
+SELECT
+    areacd
+    , blockcd
+    , COALESCE(areaname,'_')
+    , COALESCE(areaname_read,'_')
+    , COALESCE(areaname_abbr,'_')
+    , author
+    , maintainer
+    , registered
+    , modified
+FROM
+    rcv_coresaver.wrk_areas
+WHERE 
+    delflag = 0 ;
+

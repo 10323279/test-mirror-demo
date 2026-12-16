@@ -1,0 +1,93 @@
+#!/bin/sh -xv
+#
+# DISTRI_MISYUKIN_DAY24_SEIKYU :集計からTLSサーバーまで仕入データ転送
+#
+# Usage : DISTRI_MISYUKIN_DAY24_SEIKYU <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Song.Yinging Date :20190103
+# Modified by :JiangLan  Date :20190805 (軽減税率対応)
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数定義
+sqld=/home/DB
+tbl_in=WK_HenpinResult
+server=10.4.4.46
+#server=10.100.1.238
+user=sa
+pawd=TLS
+#pawd=test
+db=dbWK
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rcv=/RCV/GCS/SYUKEI1/DBSEND/MISYUKIN/SEIKYU
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+sday=$(date +%Y%m%d)
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#フォルダ作成
+mkdir -p ${rcv}
+
+#rclone cloud
+rclone copy -v gs:${gcsd}/DBSEND/MISYUKIN/SEIKYU/HENPINSEIKYU_MEISAI.gz ${rcv}/
+[ $? -eq 0 ] || ERROR_EXIT "GCSへ送信成功"
+
+zcat ${rcv}/HENPINSEIKYU_MEISAI.gz             >${tmp}-lstresult
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#一時テーブルデータの削除
+echo "truncate table dbWK.dbo.WK_HenpinResult" >$tmp-sqlscript
+
+#データ転送
+#対象データ取得
+[ -s ${tmp}-lstresult ] || ERROR_EXIT "DMからデータ取得失敗対象データがない"
+
+#一時テーブルデータ消す
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+dbset -C MISYUKIN_TLS -d ${db} -t ${tbl_in} ${tmp}-lstresult
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+#rclone delete
+rclone delete -v gs:${gcsd}/DBSEND/MISYUKIN/SEIKYU/HENPINSEIKYU_MEISAI.gz
+[ $? -eq 0 ] || ERROR_EXIT "GCS削除失敗"
+
+rm ${rcv}/HENPINSEIKYU_MEISAI.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

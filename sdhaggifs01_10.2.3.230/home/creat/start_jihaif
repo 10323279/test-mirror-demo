@@ -1,0 +1,22 @@
+#!/bin/bash 
+
+docker run -d \
+  --name jihaif \
+  --hostname jihaif \
+  -v /home/FMT:/home/FMT \
+  -v log:/home/trial/LOG \
+  -v tmp:/tmp/ \
+  -v vartmp:/var/tmp/ \
+  -v /JIHAXM:/JIHAXM \
+  -v /SND/STOCK/JIHAXM/:/SND/STOCK/ \
+  -v /SEMAPHORE:/home/trial/SEMAPHORE \
+  -v /home/creat/configs:/configs \
+  -e SMART_NOHTTPD \
+  -e SMART_DSAKEY \
+  -e SMART_RSAKEY \
+  -e SMART_JOBGROUP=JIHAXMA \
+  -e SMART_JOBCON=JIHAXM \
+  -e SMART_HOSTNAME=SDHAGGIFS01 \
+  -e SMART_SVFLG=HONBAN \
+  --restart unless-stopped \
+  dockerhub.tre/autoorder/jihaif:20261112a

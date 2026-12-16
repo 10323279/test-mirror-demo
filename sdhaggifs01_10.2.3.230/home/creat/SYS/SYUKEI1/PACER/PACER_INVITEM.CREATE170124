@@ -1,0 +1,317 @@
+#!/bin/bash -xv
+#
+# PACER_INVITEM.CREATE >>棚卸用共通商品マスタ
+# Usage : PACER_INVITEM.CREATE
+#
+# Written by chen.baoliang /Date : 2016.05.10
+
+HOME=/home/creat													
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+													
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+													
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+rcvd=/RCV/FTP/PCR                                    # 結果テーブルディレクトリ
+tbld=/SYUKEI1/TBL                                     # 共通テーブルディレクトリ
+sep=/RCV/FTP/SEP                                     # 売上仕入テーブルディレクトリ
+#sendpath=/SYUKEI/TBL/PACER_TANAOROSHI
+sendpath=/SYUKEI1/LV3/TANAOROSI
+sday=$(sdate today)									
+
+# エラー時の終了処理定義								
+ERROR_EXIT(){								
+  if [ $# -gt 0 ]; then								
+     echo "error: get file $1 failed"								
+  fi								
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}								
+  exit 1								
+}								
+								
+# 前回セマフォの消去								
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \								
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \								
+   ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}								
+								
+# 起動時刻の記録								
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT								
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}								
+								
+								
+#/////////////////////////////////////////////////////////////////////////								
+# データの整理保管								
+#/////////////////////////////////////////////////////////////////////////	   
+#ENDファイル存在の判断
+[ ! -e ${rcvd}/TMMSO0440_??????????????.END ] && ERROR_EXIT "TMMSO0440_??????????????.END"
+[ ! -e ${rcvd}/TMMSO0020_??????????????.END ] && ERROR_EXIT "TMMSO0020_??????????????.END"
+[ ! -e ${rcvd}/TMMSO0030_??????????????.END ] && ERROR_EXIT "TMMSO0030_??????????????.END"
+
+#臨時表のクリア
+:>${tmp}-TENANNTO
+:>${tmp}-KAYISYU
+:>${tmp}-KEIYAKUHANI
+:>${tmp}-JANIN
+:>${tmp}-URIAGE
+:>${tmp}-result
+:>${tmp}-SetJAN
+:>${tmp}-Bundleresult
+
+DataFile=InventoryDB.db3;
+#回収品項目の番号
+#KaishuNo=$(nkf -wxLu TMMSO0020_20160711112502.CSV |csv_text|head -1
+# |tov |insseq |awk '$2=="回収品" {print $1}')
+
+#テナント商品マスタ
+TENANNTO_NAME_END=$(ls ${rcvd}/TMMSO0440_??????????????.END |tail -1)
+[ -z ${TENANNTO_NAME_END} ] && ERROR_EXIT
+TENANNTO_NAME=${TENANNTO_NAME_END%.*}."CSV"
+[ -z ${TENANNTO_NAME} ] && ERROR_EXIT
+
+nkf -wxLu ${TENANNTO_NAME}                                                        |
+csv_text                                                                          |
+# 1.有効開始日 2.有効終了日 3.親テナントコード 4.店舗コード 5.商品コード 6.POS商品名
+# 7.POS商品名カナ 8.売単価(税込) 9.原単価(1000倍) 10.削除フラグ 11.上位分類コード1
+# 12.上位分類コード2 13.上位分類コード3 14.上位分類コード4 15.上位分類コード5
+# 16.上位分類コード6 17.上位分類コード7 18.上位分類コード8 19.上位分類コード9
+# 20.上位分類コード10
+#sed 's/[[:space:]]//g'                                                             |
+#sed 's/_//g'                                                                       |
+#sed 's/,,/,_,/g'                                                                   |
+#sed 's/,,/,_,/g'                                                                   |
+#sed 's/,/ /g'                                                                      |
+tail -n+2                                                                          |
+selcol -c5 -c1                                                                     |
+#1.商品コード 2.有効開始日
+fmtfixed -w20 -c1                                                                  |
+ssort -k1                                                                          |
+fstrow -k1                                                                         >${tmp}-TENANNTO
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#回収商品ファイル
+KAYISYU_NAME_END=$(ls ${rcvd}/TMMSO0020_??????????????.END |tail -1)
+[ -z ${KAYISYU_NAME_END} ] && ERROR_EXIT
+KAYISYU_NAME=${KAYISYU_NAME_END%.*}."CSV"
+[ -z ${KAYISYU_NAME} ] && ERROR_EXIT
+
+#バンドル商品ファイル
+BUNDLE_NAME_END=$(ls ${rcvd}/TMMSO0030_??????????????.END |tail -1)
+[ -z ${BUNDLE_NAME_END} ] && ERROR_EXIT
+BUNDLE_NAME=${BUNDLE_NAME_END%.*}."CSV"
+[ -z ${BUNDLE_NAME} ] && ERROR_EXIT
+
+
+#回収品項目の番号
+KaishuNo=$(nkf -wxLu ${KAYISYU_NAME} |csv_text|head -1|tov |insseq |awk '$2=="回収品" {print $1}')
+[ -z ${KaishuNo} ] && ERROR_EXIT
+
+nkf -wxLu ${KAYISYU_NAME}                                                          |
+csv_text                                                                           |
+#1.有効開始日 2.有効終了日 3.商品ID 4.商品コード 5.商品名称 6.商品名称カナ 7.商品略称 8.規格名称 
+#9.規格名称カナ 10.POS商品名 11.POS商品名カナ 12.仕入商品フラグ 13.販売商品フラグ 14.原材料商品フラグ 
+#15.加工品フラグ 16.衣料品フラグ 17.医薬品フラグ 18.酒フラグ 19.ダミー商品フラグ 20.商談ID 
+#21.削除フラグ 22.メーカーコード 23.製造メーカーコード 24.税区分 25.税率コード 26.ケースバラ区分 
+#27.シーズン区分 28.ブランドコード 29.管理温度帯区分 30.アレルギー項目 31.PBフラグ 32.参考仕入先コード 
+#33.参考売価 34.参考原価(1000倍) 35.メーカー希望価格 36.メーカー発売日 37.年度 38.賞味期間 
+#39.賞味期間単位コード 40.販売期間 41.販売期間単位コード 42.内容量 43.内容量単位コード 
+#44.ユニットプライス単位数 45.商品サイズ(高さ) 46.商品サイズ(幅) 47.商品サイズ(奥行) 48.重量(g) 
+#49.パレット入数 50.生産者 51.ITFコード 52.バンドルフラグ 53.POP名称1 54.POP名称2 55.POPコピー1 
+#56.POPコピー2 57.プライスカード商品名1 58.プライスカード商品名2 59.商品説明 60.衣料品品番ID 
+#61.カラーコード 62.サイズコード 63.衣料品品番コード 64.衣料品品番名称 65.衣料品品番名称カナ 
+#66.衣料品品番略称 67.メーカー品番 68.衣料品集約品番コード 69.酒税法分類コード 70.酒類正味容量 
+#71.医薬品区分 72.リスク分類区分 73.医療機器区分1 74.医療機器区分2 75.毒薬・劇薬区分 76.毒物・劇物区分 
+#77.動物用医薬品フラグ 78.農薬フラグ 79.医療費控除フラグ 80.部門コード 81.ミニ部門コード 82.品種コード 
+#83.品目コード 84.サブセグメントコード 85.商品入数(内箱) 86.商品入数(外箱) 87.荷主コード 88.ボール入数 
+#89.ケース入数 90.項目テストー宋０５１２−０５ 91.項目テストー宋０５１２−０３ 
+#92.項目テストー宋０５１２−０４ 93.項目テストー宋０５１２−０５ 94.回収品 95.テスト
+#sed 's/[[:space:]]//g'                                                             |
+#sed 's/_//g'                                                                       |
+#sed 's/,,/,_,/g'                                                                   |
+#sed 's/,,/,_,/g'                                                                   |
+#sed 's/,/ /g'                                                                      |
+tail -n+2                                                                          |
+#awk '{if($KaishuNo=="1"){print $0}}'                                               |
+selcol -c4 -c$KaishuNo                                                             |
+#1.商品コード 2.汎用フラグ
+awk '{if($2==1){print $0}}'                                                        |
+fmtfixed -w20 -c1                                                                  |
+ssort -k1                                                                          |
+fstrow -k1                                                                         >${tmp}-KAYISYU
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#回収商品マスタ
+#append -k1 ${tmp}-KAYISYU ${rcvd}/KAYISYUJAN                                       |
+#1.商品コード 2.汎用フラグ
+#fstrow -k1                                                                         >${rcvd}/KAYISYUJAN
+
+
+
+#売上仕入商品マスタ
+cat ${sep}/SLDL_MST_SALESPURCHASE_KEIYAKUHANI                                      |
+#1.ベンダーCD 2.部門CD 3.原価率
+nkf -wxLu                                                                          |
+sed 's/\t/ /g'                                                                     |
+selcol -c2 -c1                                                                     |
+#1.部門CD 2.ベンダーCD
+kuniq -k1,2                                                                        |
+ssort -k2                                                                          >${tmp}-KEIYAKUHANI
+#1.部門CD 2ベンダーCD
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${sep}/SLDL_MST_SALESPURCHASE_JAN_IN                                           |
+#1.ベンダーCD 2.JAN
+nkf -wxLu                                                                          |
+sed 's/\t/ /g'                                                                     |
+ssort -k1                                                                          >${tmp}-JANIN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+crossjoin -k2 ${tmp}-JANIN ${tmp}-KEIYAKUHANI                                      |
+#1.部門CD 2.ベンダーCD 3.JAN
+selcol -c1 -c3 -c2                                                                 |
+#1.部門CD 2.JAN 3.ベンダーCD
+ssort -k1,2                                                                        |
+fstrow -k1,2                                                                       >${tmp}-URIAGE
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+
+#棚卸用共通商品マスタの生成					
+#ojoin -i_ -k1 ${tbld}/JAN_NAME ${tbld}/JAN_KIKAKU ${tbld}/JAN_BUMON
+ojoin -i_ -k1 ${tbld}/JAN_NAME ${tbld}/JAN_KIKAKU ${tbld}/JAN_BUMON_MINIBUMON_HINSYU                |
+selcol -c1,4                                                                                   |
+# 1.JAN 2.商品名 3.規格 4.部門CD
+ssort -k4                                                                          |
+rjoin -i_ -k4 ${tbld}/BUMON_LINE -                                                 |
+# 1.JAN 2.商品名 3.規格 4.部門CD 5.ラインCD
+ssort -k5                                                                          |
+rjoin -i_ -k5 ${tbld}/LINE_NAME -                                                  |
+# 1.JAN 2.商品名 3.規格 4.部門CD 5.ラインCD 6.ラインNM
+#生鮮と非生鮮の判断　フラグ列の追加
+# 0022:青果 0052:青果テナント 0023:鮮魚 0053:鮮魚テナント 0024:精肉 0054:精肉テナント 
+# 0025:惣菜 0056:惣菜テナント 0026:トライアルベーカリー 0056:ベーカリーテナント
+awk '{if($5=="0022" || $5=="0052" || $5=="0023" || $5=="0053" || $5=="0024" || $5=="0054" || $5=="0025" || $5=="0055"|| $5=="0026" || $5=="0056")
+{print $0,"2"} else {print $0,"1"}}'                                               |
+# 1.JAN 2.商品名 3.規格 4.部門CD 5.ラインCD 6.ラインNM 7.フラグ
+ssort -k1                                                                          |
+#テナント商品のフラグの更新 フラグ3:テナント
+rjoin -i_ -k1 ${tmp}-TENANNTO -                                                    |
+#1.JAN  2.有効開始日 3.商品名 4.規格 5.部門CD 6.ラインCD 7.ラインNM 8フラグ
+awk '{if($2!="_"){print $5,$1,$3,$4,$6,$7,"3"} else {print $5,$1,$3,$4,$6,$7,$8}}' |
+#1.部門CD 2.JAN 3.商品名 4.規格 5.ラインCD 6.ラインNM 7.フラグ 
+ssort -k1,2                                                                        |
+#売上仕入商品のフラグの更新　フラグ4:売上仕入
+rjoin -i_ -k1,2 ${tmp}-URIAGE -                                                    |
+#1.部門CD 2.JAN 3.ベンダーCD 4.商品名 5.規格 6.ラインCD 7.ラインNM 8.フラグ
+awk '{if($3!="_"){print $2,$4,$5,$6,$7,"4"} else {print $2,$4,$5,$6,$7,$8}}'       |
+#1.JAN 2.商品名 3.規格 4.ラインCD 5.ラインNM 6.フラグ
+ssort -k1                                                                          |
+#回収商品のフラグの更新　フラグ5:回収商品
+#rjoin -i_ -k1 ${rcvd}/KAYISYUJAN -                                                 |
+rjoin -i_ -k1 ${tmp}-KAYISYU -                                                     |
+#1.JAN 2.汎用フラグ 3.商品名 4.規格 5.ラインCD 6.ラインNM 7.フラグ
+awk '{if($2!="_"){print $1,$3,$4,$5,$6,"5"} else {print $1,$3,$4,$5,$6,$7}}'       |
+fmtfloat -c1                                                                       >${tmp}-result
+#1.JAN 2.商品名 3.規格 4.ラインCD 5.ラインNM 6.フラグ
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+## luofeifu  バンドルマスタ対応追加　20160909 START
+
+#nkf -wxLu ${KAYISYU_NAME}                                                          |
+#csv_text                                                                           |
+#1.有効開始日 2.有効終了日 3.商品ID 4.商品コード 5.商品名称 6.商品名称カナ 7.商品略称 8.規格名称
+#9.規格名称カナ 10.POS商品名 11.POS商品名カナ 12.仕入商品フラグ 13.販売商品フラグ 14.原材料商品フラグ
+#15.加工品フラグ 16.衣料品フラグ 17.医薬品フラグ 18.酒フラグ 19.ダミー商品フラグ 20.商談ID
+#21.削除フラグ 22.メーカーコード 23.製造メーカーコード 24.税区分 25.税率コード 26.ケースバラ区分
+#27.シーズン区分 28.ブランドコード 29.管理温度帯区分 30.アレルギー項目 31.PBフラグ 32.参考仕入先コード
+#33.参考売価 34.参考原価(1000倍) 35.メーカー希望価格 36.メーカー発売日 37.年度 38.賞味期間
+#39.賞味期間単位コード 40.販売期間 41.販売期間単位コード 42.内容量 43.内容量単位コード
+#44.ユニットプライス単位数 45.商品サイズ(高さ) 46.商品サイズ(幅) 47.商品サイズ(奥行) 48.重量(g)
+#49.パレット入数 50.生産者 51.ITFコード 52.バンドルフラグ 53.POP名称1 54.POP名称2 55.POPコピー1
+#56.POPコピー2 57.プライスカード商品名1 58.プライスカード商品名2 59.商品説明 60.衣料品品番ID
+#61.カラーコード 62.サイズコード 63.衣料品品番コード 64.衣料品品番名称 65.衣料品品番名称カナ
+#66.衣料品品番略称 67.メーカー品番 68.衣料品集約品番コード 69.酒税法分類コード 70.酒類正味容量
+#71.医薬品区分 72.リスク分類区分 73.医療機器区分1 74.医療機器区分2 75.毒薬・劇薬区分 76.毒物・劇物区分
+#77.動物用医薬品フラグ 78.農薬フラグ 79.医療費控除フラグ 80.部門コード 81.ミニ部門コード 82.品種コード
+#83.品目コード 84.サブセグメントコード 85.商品入数(内箱) 86.商品入数(外箱) 87.荷主コード 88.ボール入数
+#89.ケース入数 90.項目テストー宋０５１２－０５ 91.項目テストー宋０５１２－０３
+#92.項目テストー宋０５１２－０４ 93.項目テストー宋０５１２－０５ 94.回収品 95.テスト
+
+#tail -n+2                                                                          |
+#selcol -c4 -c26                                                                    |
+#1.商品コード 2.ケースバラ区分
+#セットJANを洗い出し
+#awk '{if($2==4){print $1}}'                                                        |
+#fmtfixed -w20 -c1                                                                  |
+#ssort -k1                                                                          |
+#fstrow -k1                                                                         >${tmp}-SetJAN
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+
+
+#BUNDLE マスタデータ処理
+nkf -wxLu ${BUNDLE_NAME}                                                                  |
+csv_text                                                                                  |
+#1.有効開始日 2.有効終了日 3.商品コード(ケース) 4.商品コード(バラ) 5.単位数 6.削除フラグ 17.Type  18.商談ID 
+tail -n+2                                                                                 |
+#1、親商品コード 2、単品商品コード 3、入数 4.Type 
+selcol -c3 -c4 -c5 -c17                                                                   |
+awk '{if($4!=4){print $1,$2,$3}}'                                                         |
+fmtfixed -w20 -c1                                                                         |
+#ejoin -v -k1 ${tmp}-SetJAN -                                                              |
+
+fmtfloat -c1                                                                              >${tmp}-Bundleresult
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+## luofeifu  バンドルマスタ対応追加　20160909 END
+
+rm -rf $sendpath/Data
+mkdir -p $sendpath/Data/DATA
+#version_????.txt
+  
+date +%Y.%m.%d_%H.%M.%S>$sendpath/Data/DATA/version.txt;
+
+# import sqlit3
+cd $sendpath
+sqlite3 $DataFile<<!
+.separator " "
+CREATE TABLE IF NOT EXISTS PACER_Products(ProductCD varchar(13) primary key not null,
+ProductName nvarchar(50) not null,SpecName nvarchar(32),lineCD NUMERIC, lineNM VARCHAR,flag NUMERIC);
+.import ${tmp}-result PACER_Products
+CREATE TABLE IF NOT EXISTS PACER_BUNDLE(OYAItemCode varchar(13) not null,
+KOItemCode varchar(13) not null,Irisu int not null);
+.import ${tmp}-Bundleresult PACER_BUNDLE
+.exit
+!
+
+zip $sendpath/Data/DATA/data.zip $DataFile
+rm -rf $DataFile
+#sudo -u trial -H -E cp -r $sendpath/Data/DATA /home/trial/AP/TEST/HTML/Data/
+sudo -u trial -H -E cp -r $sendpath/Data/DATA /home/trial/AP/TANAOROSI/HTML/Data
+
+
+#mv ${rcvd}/TMMSO0440_??????????????.* ${rcvd}/bk/
+#mv ${rcvd}/TMMSO0020_??????????????.* ${rcvd}/bk/
+rm -rf ${rcvd}/TMMSO0440_??????????????.*
+rm -rf ${rcvd}/TMMSO0020_??????????????.*
+rm -rf ${rcvd}/TMMSO0030_??????????????.*
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+													
+# 終了
+rm $tmp-*
+exit

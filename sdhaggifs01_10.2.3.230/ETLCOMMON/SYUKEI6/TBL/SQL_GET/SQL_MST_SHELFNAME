@@ -1,0 +1,30 @@
+SELECT BranchCD
+      ,ShelfNo
+      ,ShelfName
+      ,CatCode
+      ,ShelfClassCD
+      ,PatternStandardCD
+      ,ShelfSequenceCD
+      ,Steps
+      ,ShelfGaugeCD
+      ,Width
+      ,Height
+      ,Depth
+      ,ShelfTypeCD
+      ,ShelfStatus
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SetDate,120),' ',''),'-',''),':','') as SetDate
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,DisusedDate,120),' ',''),'-',''),':','') as DisusedDate
+      ,Author
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Registered,120),' ',''),'-',''),':','') as Registered
+      ,MaintainerCode
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Modified,120),' ',''),'-',''),':','') as Modified
+      ,DeepLow
+      ,WayNo
+      ,DBFlag
+      ,PropertyCD
+      ,PatternCD
+      ,SpecialCD
+      ,ReDisplay
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,ShelfChangeDate,120),' ',''),'-',''),':','') as ShelfChangeDate
+      ,ShelfChangeFlag
+  FROM ShelfDB.dbo.MST_ShelfName with(NOLOCK)

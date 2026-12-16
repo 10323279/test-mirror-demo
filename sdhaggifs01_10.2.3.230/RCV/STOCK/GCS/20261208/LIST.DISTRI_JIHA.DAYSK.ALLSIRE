@@ -1,0 +1,9 @@
+#///////////////////////////////////////////////////////////////////
+#
+# DISTRI_JIHA.DAYSK.ALLSIRE  用配信リスト
+# 1:ディレクトリ 2:データ名 3:配信先JOBGROUP 4:配信データ先 
+# 5:配信セマフォ(エンド)先 6:配信処理END先 7:配信優先FLG
+# 8:配信FLG
+# 注意:USP送信の場合　配信FLGの設定なし　SMARTの場合　配信FLGを「.END」に設定
+#///////////////////////////////////////////////////////////////////
+/SND/DATA ALLSIRE_MEISAI.${sday} JIHAXM /JIHAXM/LV3/DM/SIRE/ALLSIRE_MEISAI /RCV/SEMAPHORE /home/creat/SEMAPHORE 1 

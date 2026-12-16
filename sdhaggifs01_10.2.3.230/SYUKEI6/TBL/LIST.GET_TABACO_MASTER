@@ -1,0 +1,6 @@
+#ST.FTPSEND.TMMSO0340_POS トランワークーFTP用送信ファイルリスト
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード
+# 7:送信先ディレクトリ 8:処理時刻 9:コメント
+#
+#/////////////////////////////////////////////////////////////////////////////////////////
+JANTAX MST_MST_JAN_INCLUSIVE_TAX_TARGET SQL 192.168.1.146 1433 __REDACTED__ biztalk biztalk SQL_MST_JAN_INCLUSIVE_TAX_TARGET

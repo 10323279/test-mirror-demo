@@ -1,0 +1,14 @@
+SELECT                              
+    InventoryID AS InventoryID,                         
+    InventoryScheduleID AS InventoryScheduleID,                         
+    BranchCD AS BranchCD,                           
+    InventoryDate AS InventoryDate,                         
+    ScheduleStatus AS ScheduleStatus,                           
+    InventoryLeaderCD AS InventoryLeaderCD,                         
+    InventoryAuditorLeaderCD AS InventoryAuditorLeaderCD,                           
+    SystemLeaderCD AS SystemLeaderCD,                           
+    CountNoControl AS CountNoControl,                           
+    IsTransferData  AS IsTransferData                       
+FROM dbo.InventorySchedulesAll                              
+WHERE InventoryDate  >= DATEADD(DAY,-3,CONVERT(NVARCHAR,GETDATE(),111))                             
+AND InventoryDate  < CONVERT(NVARCHAR,GETDATE(),111)                                

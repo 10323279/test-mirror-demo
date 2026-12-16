@@ -1,0 +1,75 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.MONTHOTB.SUM_TCM_JIKEN 単品集約OTB
+#   入力パラメータ (YYYYMMDD)(YYYYMMDD)<FlgName>
+#
+# Usage : DATAMASTER.MONTHOTB.SUM_TCM_JIKEN YYYYMMDD YYYYMMDD
+#
+# Written by : LiuJianFen    /Date: 20150602
+# Alter by: WenChunYan /Date: 20200330 販売荒利版と売価還元版両方実行できるようにパラメータ追加
+
+# 走行ログの記録
+echo  "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &>/dev/null
+exec 2>${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#///////////////////////////////////////////////////////////////////////////////
+# 初期設定
+#///////////////////////////////////////////////////////////////////////////////
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS                          #IDC送信シールディレクトリ
+svname=otb1                               #cloudのサーバ名
+sday=$(date +%Y%m%d)
+
+# 変数の定義
+if [ $# -eq 1 ];then
+    accountday=$(sdate thismonth/-1)01
+    sday=$(date +%Y%m%d)
+    flgname=$1      #KANGEN:売価還元法 HANBAI:販売荒利版
+elif [ $# -eq 3 ]; then
+    accountday=$1
+    sday=$2
+    flgname=$3      #KANGEN:売価還元法 HANBAI:販売荒利版
+else
+    echo "Parameter DATE error:パラメーター数が間違いです、ゼロか三つのパラメーターだけ許します。" ;
+    exit 1
+fi
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+### 単品OTBデータ作成
+##shl=CHUPDATE.MONTHOTB_SUM_TCM_JIKEN
+##${shld}/${shl} ${accountday} ${sday} ${flgname}
+##[ $? -ne 0 ] && exit 1
+
+#CLOULDのシール実行--単品OTBデータ作成
+shl=CHUPDATE.MONTHOTB_SUM_TCM_JIKEN
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl} ${accountday} ${sday} ${flgname}
+[ $? -ne 0 ] && exit 1
+
+#10.2.7.55停止対応
+##単品集約OTB送信
+#shl=DISTRI_SCP_MONTHOTB_SUM_TCM_JIKEN 
+#${shld}/otb1/${shl} ${accountday} ${sday} ${flgname}
+#[ $? -ne 0 ] && exit 1
+
+#///////////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+exit 0

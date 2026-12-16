@@ -1,0 +1,82 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_AZURE_DATA_SPARALLEL.SMART >>> 店舗類
+#
+# Usage : CHUPDATE_AZURE_DATA_SPARALLEL.SMART
+#
+# Written by : chen.baoliang / Date : 2026-02-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#[ $# -eq 1 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=SYUKEI6        # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  rm -Rf ${tmp}-* &> /dev/null
+  exit 1
+}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#storeCode=$1
+
+AZURE_OUTDATA=/AZURE/OUTDATA
+AZURE_DIR=${HOME}/SYS/AZURE
+
+cat ${AZURE_DIR}/branches >${tmp}-branches
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+DBserver=10.2.2.223
+DBdatabase=BuyingDB
+DBusr=mastersupport
+DBpsw=master
+
+if [ -s ${tmp}-branches ] ; then
+cat ${tmp}-branches                                                          |
+while read storeCode; do  
+  storeCd=$(echo ${storeCode}|fmtdecimal -c1|fmtfixed -w3 -c1)
+  #1.店舗(3桁)
+  store_cd=$(echo ${storeCode}|fmtdecimal -c1)
+  #1.店舗(ゼロを省く)
+  sakiTB="JISHA_POS_"${storeCd}
+  #削除
+  echo 'delete from BuyingDB.dbo.{table} where StoreCode <> {store_cd};'               |
+  sed 's/{table}/'${sakiTB}'/g'                                              |
+  sed 's/{store_cd}/'${store_cd}'/g'                                         >${tmp}-proc_del                                           
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  cat ${tmp}-proc_del >${AZURE_DIR}/proc_del
+  retry -r${loopCnt} -w${waitTim} java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${DBdatabase}:${DBusr}:${DBpsw} -q${tmp}-proc_del &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

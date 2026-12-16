@@ -1,0 +1,1 @@
+update TrnMstProductBizTalk set TrnMstProductBizTalk.DelType=1 from TrnMstProductBizTalk inner join tmpTrnMstProductBizTalk on TrnMstProductBizTalk.ID=tmpTrnMstProductBizTalk.ID where tmpTrnMstProductBizTalk.DelType=0

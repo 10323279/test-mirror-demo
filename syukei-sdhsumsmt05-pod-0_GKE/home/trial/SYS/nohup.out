@@ -1,0 +1,453 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_JOIN.HOURSK.ALLSIRE >>> 仕入データ 作成（ジョインした一時な生データ)
+#  
+# Usage : CHUPDATE_JOIN.HOURSK.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+# Altered by Qin.Qingwei  /Date: 28 Oct. 2015 新MD対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.CHUPDATE_JOIN.HOURSK.ALLSIRE.20160428_154618_22823
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# CHUPDATE_JOIN.HOURSK.ALLSIRE >>> 仕入データ 作成（ジョインした一時な生データ)
+#  
+# Usage : CHUPDATE_JOIN.HOURSK.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+# Altered by Qin.Qingwei  /Date: 28 Oct. 2015 新MD対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.CHUPDATE_JOIN.HOURSK.ALLSIRE.20160428_160807_23200
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# CHUPDATE_JOIN.HOURSK.ALLSIRE >>> 仕入データ 作成（ジョインした一時な生データ)
+#  
+# Usage : CHUPDATE_JOIN.HOURSK.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+# Altered by Qin.Qingwei  /Date: 28 Oct. 2015 新MD対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.CHUPDATE_JOIN.HOURSK.ALLSIRE.20160428_163358_23694
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160423
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_163710_23898.20160423
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.HAIKI_RIYU >>> HAIKIDATAの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.HAIKI_RIYU
+#
+# Written by Yang.Xuhui / Date : 1 Feb. 2012
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160423
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.HAIKI_RIYU
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.HAIKI_RIYU.20160428_165858_12518.20160423
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.HAIKI_RIYU
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# CHUPDATE_JOIN.HOURSK.ALLSIRE >>> 仕入データ 作成（ジョインした一時な生データ)
+#  
+# Usage : CHUPDATE_JOIN.HOURSK.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+# Altered by Qin.Qingwei  /Date: 28 Oct. 2015 新MD対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.CHUPDATE_JOIN.HOURSK.ALLSIRE.20160428_170911_27178
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# CHUPDATE_JOIN.HOURSK.ALLSIRE >>> 仕入データ 作成（ジョインした一時な生データ)
+#  
+# Usage : CHUPDATE_JOIN.HOURSK.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+# Altered by Qin.Qingwei  /Date: 28 Oct. 2015 新MD対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.CHUPDATE_JOIN.HOURSK.ALLSIRE.20160428_172947_8917
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./CHUPDATE_JOIN.HOURSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160423
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_173531_9560.20160423
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160424
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_181324_14592.20160424
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160425
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_182458_6356.20160425
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160426
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_183425_25173.20160426
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160427
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_184337_13888.20160427
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.ALLSIRE >>> データマート:仕入データの更新スケジューラ
+# Usage : DATAMASTER.DAYSK.ALLSIRE
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 15 Jun. 2011
+# Alter by Dai.Chunqing / Date: 31 Aug. 2011 / 廃棄処理追加
+# Alter by Chen.changjie/ Date:19 Mar.2012 /物流へ全仕入データ送信
+# Alter by Yang.Xuhui/ Date:23 Mar.2012 /全仕入財務計上別LV3データ&GP送信
+# Alter by Qin.Qingwei    / Date : 20150831　送信合併
+# Alter by Liu.Xiaosha /Date:20151008 日別リスト合併
+# Alter by Qin.Qingwei   /date : 02 Nov. 2015 新MD対応
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
++ '[' 1 -eq 0 ']'
++ sday=20160428
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.DAYSK.ALLSIRE.20160428_185352_6793.20160428
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
++ exec
+basename $0
+++ basename ./DATAMASTER.DAYSK.ALLSIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S

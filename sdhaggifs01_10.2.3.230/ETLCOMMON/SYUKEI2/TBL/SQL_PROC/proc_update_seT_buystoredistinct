@@ -1,0 +1,4 @@
+TRUNCATE TABLE [ETL_db].[dbo].[seT_buystoredistinct]
+
+INSERT INTO [seT_buystoredistinct]
+SELECT * FROM [wk_seT_buystoredistinct]

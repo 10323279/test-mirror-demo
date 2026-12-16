@@ -1,0 +1,177 @@
+#!/bin/bash -xv
+#
+# DISTRI_COUNTLABELLOG.DAYSK.DWH2 >>> 他サーバへデータの同期をとる
+# Usage :DISTRI_COUNTLABELLOG.DAYSK.DWH2  <YYYYMMDD>
+#
+# Written  Song.Yingying / Date:20190805 値下ラベル履歴データ送信
+# Altered by: Jiang.Lan Date :20220209 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI2/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI2/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI2/LV3                         # Level3ディレクトリ
+tblst=LIST.DISTRI_DISCOUNT_REASON.DAYSK.DWH2     # 送信リスト
+myjob=PACER
+shelld=${HOME}/SYS
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT02/SCPRCV
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK 
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+
+rm -rf ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+##/////////////////////////////////////////////////////////////////////////
+## 処理部
+##/////////////////////////////////////////////////////////////////////////
+#:>${tmp}-FUKYU_DATA
+#:>${tmp}-FUKYU_SEM
+#shld=LOGIC.DISTRI_DISCOUNT_REASON.DAYSK.DWH2 
+
+awk '$1!~/^#/{print $0}' ${tbld}/${tblst}|cln          >${tmp}-tbl
+# 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+[ $? -ne 0 ] && ERROR_EXIT
+
+rclone copy -v ${tbld}/${tblst} gs:${gcsd}/
+[ $? -ne 0 ] && ERROR_EXIT
+
+cat ${tmp}-tbl                                       |
+# 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+ssort -k6                                            |
+# 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+while read dir target job recv end flg; do
+  rclone copy -v /${myjob}/${dir}/${target} gs:${gcsd}/${job}/
+  [ $? -ne 0 ] &&  echo 1 > ${tmp}-err
+: ; done
+[ -s ${tmp}-err ] && ERROR_EXIT
+
+#kuniq -k3 ${tmp}-tbl                                  |
+#  # 1.配信先JOBGROUP 
+#while read job ; do
+#  svctl   -ctrl C -job ${job} -print host             |
+#  awk '{print "'${job}'",$1}'                                                  
+#: ; done                                              |
+#sort -k1                                              |
+#crossjoin -k3 - <(sort -k3 ${tmp}-tbl)                             >${tmp}-tbl_list
+## 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:配信先SV 5:データ配信先 6:処理END配信先
+## 7:送信優先FLG
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#
+#cat ${tmp}-tbl_list                                   |
+#selcol -c4 -c7                                        |
+## 1.配信先SV 2.送信優先FLG
+#kuniq -k1,2                                           |
+#fstrow -k1                                            |
+#ssort -k2                                             >${tmp}-svgp
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#
+## メインマシンのみ処理
+#if [ $(svctl   -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+#  selcol -c1 ${tmp}-svgp                                      |
+#  awk '{print $1,"'${tmp}'-tbl_list","'${sday}'","'${tmp}'-FUKYU_DATA","'${tmp}'-FUKYU_SEM","'$(basename $0)'"}' |
+#  sparallel -n2 ${shelld}/${shld}:%1%2%3%4%5%6               >$tmp-ret_info
+#  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#  [ $(awk '$7=="ERROR"' $tmp-ret_info | rowc) -ne 0 ] && ERROR_EXIT
+#
+#  #リスト一次送信終わったら、RCV　LV3同期など送信開始
+#  touch ${semd}/$(basename $0).${HOSTNAME}.END.TEMP.${sday}
+#
+#  #一次送信失敗すれば、下記の処理で送信
+#  while [ -s ${tmp}-FUKYU_DATA ] ; do
+#    sleep 10s
+#    # 日付が変わったら処理を終了する。
+#    [ $(date +%Y%m%d) -ne "${sday}" ] && break
+#
+#    # 緊急終了フラグが存在する場合は停止する
+#    if [ -e ${semd}/$(basename $0).${HOSTNAME}.STOP.${sday} ] ; then
+#      touch ${semd}/$(basename $0).${HOSTNAME}.STOP_DONE.${sday}_$(date +%H%M%S)
+#      break
+#    fi
+#    rm -f ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+#
+#    #データ送信失敗場合、データとセマフォー配信
+#    if [ -s ${tmp}-FUKYU_DATA ] ;then
+#      kuniq -k1,7 ${tmp}-FUKYU_DATA       >${tmp}-data
+#      # 1:送信元job 2:送信元pass 3.送信元 4.配信先sv 5.送信先job 6.送信先 7.配信先セマフォー
+#      :>${tmp}-FUKYU_DATA
+#
+#      selcol -c4 -c7 ${tmp}-data                      |
+#       # 1.送信先SV 2.配信先セマフォー
+#      kuniq -k1,2                                     |
+#      while read host end ; do 
+#        awk '$4=="'${host}'"{print $0}' ${tmp}-data   |
+#        while read myjob dir target host job recv end ; do
+#          echo "${job} ${host} ${dir} ${target} ${recv} ${end}"
+#          targetdata=$(ls /${myjob}/${dir}/${target}/*                     | tov  |tail -n1)
+#          rsync -avzr -e ssh --delete /${myjob}/${dir}/${target} ${host}:${recv}/${target} < /dev/null 
+#          if [ $? -ne 0 ] ; then
+#            echo ${myjob} ${dir} ${target} ${host} ${job} ${recv} ${end} >>${tmp}-FUKYU_DATA
+#            # 1:送信元job 2:送信元pass 3.送信元 4.配信先sv 5.送信先job 6.送信先 7.配信先セマフォー
+#            touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}
+#          fi
+#        : ; done
+#      : ; done
+#    fi
+#  : ; done
+#fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

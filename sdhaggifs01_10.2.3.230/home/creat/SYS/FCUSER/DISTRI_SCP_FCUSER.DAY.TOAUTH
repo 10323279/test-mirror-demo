@@ -1,0 +1,300 @@
+#!/bin/sh -xv
+#
+# GETDATA.DAY.FCUSER >>> FCユーザマスタ同期
+# Usage : GETDATA.DAY.FCUSER
+#
+# Author :song.Yingying Date :20220324
+# Modified by JiangLan /Date : 20221202 基幹ｸﾗｳﾄﾞ化対応
+
+HOME=/home/creat
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+#server=10.100.2.94
+#user=postgres
+#pwd=__REDACTED__
+#db=authentication
+authserver=10.2.6.5
+authuser=fc_authentication_sync
+authpwd=__REDACTED__
+authdb=authentication
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+#updatetime=$(date +%Y%m%d%H%M%S)
+rcvd=/RCV/FCUSER
+stock=/RCV/STOCK
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#データパス確保
+
+#認証基盤へ同期
+
+# WKテーブルクリア
+echo " TRUNCATE TABLE ${authdb}.uas.accounts_tmp_fc"             > ${tmp}-accounts_truncate
+jrun_pg -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-accounts_truncate &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-accounts_truncate &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+echo " TRUNCATE TABLE ${authdb}.uas.privileges_tmp_fc"             > ${tmp}-privileges_truncate
+jrun_pg -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-privileges_truncate &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-privileges_truncate &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+
+
+#echo " TRUNCATE TABLE ${authdb}.uas.jobs_tmp_fc"             > ${tmp}-jobs_truncate
+#jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-jobs_truncate &> /dev/null
+#[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#1.開始日 2.終了日 3.ユーザID 4.ユーザCD 5.ユーザ名称 6.ユーザ名称カナ 7.メール 8.備考
+#9.ユーザ区分 10.社員コード 11.取引先コード 12.削除フラグ 13.会社CD 14.パースワード 15.所属店舗CD 16.権限
+cat ${rcvd}/datatoaut                                          |
+#1.ユーザCD 2.ユーザ名称 3.社員区分 4.メール 5.パスワード 6.誕生日 7.社員名カナ 8.退職区分
+awk '{print $4,$5,8,"",$14,"20210101",$6,$12}'                   >${tmp}-accounts
+
+#一時にデータ挿入
+jdfs_pg -P -s${authserver}:${authdb}:uas.accounts_tmp_fc:${authuser}:${authpwd} -f${tmp}-accounts  &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jdfs_pg.jar -P -s${authserver}:${authdb}:uas.accounts_tmp_fc:${authuser}:${authpwd} -f${tmp}-accounts  &> /dev/null
+[ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#1.開始日 2.終了日 3.ユーザID 4.ユーザCD 5.ユーザ名称 6.ユーザ名称カナ 7.メール 8.備考
+#9.ユーザ区分 10.社員コード 11.取引先コード 12.削除フラグ 13.会社CD 14.パースワード 15.所属店舗CD 16.権限
+cat ${rcvd}/datatoaut                                          |
+#1.システム 2.区分(アカウントCDによる条件) 3.社員コード 4.権限
+awk '{print 90,3,$4,$16}'                                >${tmp}-privileges
+
+#一時にデータ挿入
+jdfs_pg -P -s${authserver}:${authdb}:uas.privileges_tmp_fc:${authuser}:${authpwd} -f${tmp}-privileges  &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jdfs_pg.jar -P -s${authserver}:${authdb}:uas.privileges_tmp_fc:${authuser}:${authpwd} -f${tmp}-privileges  &> /dev/null
+[ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#1.開始日 2.終了日 3.ユーザID 4.ユーザCD 5.ユーザ名称 6.ユーザ名称カナ 7.メール 8.備考
+#9.ユーザ区分 10.社員コード 11.取引先コード 12.削除フラグ 13.会社CD 14.パースワード 15.所属店舗CD 16.権限
+#cat ${tmp}-data                                          |
+#1.ユーザCD 2.ポジション 3.レベル1 4.レベル2 5.レベル3 6.レベル4 7.レベル5 8.レベル6
+#9.レベル7 10.レベル8 11.レベル9 12.フラグ 13.manager 14.所属CD 15.所属名
+#awk '{print $4,175,10001,10502,11675,14158,19033,$15,0,0,0,"TRUE","FALSE",$15,$15}'                   >${tmp}-jobs
+
+#一時にデータ挿入
+#jdfs_pg.jar -P -s${authserver}:${authdb}:uas.jobs_tmp_fc:${authuser}:${authpwd} -f${tmp}-jobs  &> /dev/null
+#[ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#updateクエリ実行
+echo "update    uas.accounts as ACC
+set    commonname = ACT.employeename
+    ,displayname = ACT.employeename
+    ,typeid = ACT.employee_division
+    ,email = ACT.mailaddress
+    ,userpassword = ACT.password
+    ,jpname = employeename_syllabary
+    ,birthday = ACT.birthday
+from    uas.accounts_tmp_fc as ACT
+where    ACC.id = cast(ACT.employeecode as integer)
+    and (ACC.commonname <> ACT.employeename
+    or ACC.displayname <> ACT.employeename
+    or ACC.typeid <> ACT.employee_division
+    or ACC.userpassword <> ACT.password
+    or coalesce(ACC.email,'') <> coalesce(ACT.mailaddress,'')
+    or coalesce(ACC.jpname,'') <> coalesce(employeename_syllabary,'')
+    or ACC.birthday <> ACT.birthday) " >${tmp}-accounts_update
+jrun_pg -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-accounts_update &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-accounts_update &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT "データの更新が失敗した"
+
+#insertクエリ実行
+echo "insert into uas.accounts
+select
+    ACT.employeecode as id
+    ,ACT.employeecode as accountname
+    ,ACT.employeename as commonname
+    ,ACT.employeename as displayname
+    ,ACT.employee_division as typeid
+    ,ACT.mailaddress as email
+    ,ACT.password as userpassword
+    ,cast('2099-12-31' as date) as pwddurationtime
+    ,current_timestamp as activestarttime
+    ,cast('2099-12-31' as date) as activeendtime
+    ,ACT.birthday
+    ,ACT.employeename_syllabary as jpname
+    ,3650 as pwdlifecycle
+from uas.accounts_tmp_fc as ACT
+left join uas.accounts as ACC
+on ACC.id = ACT.EmployeeCode
+where ACC.id is null " >${tmp}-accounts_insert
+
+jrun_pg -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-accounts_insert &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-accounts_insert &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT "データの更新が失敗した"
+
+#updateクエリ実行
+echo "update uas.accounts as ACC
+set activeendtime = current_timestamp + '-1 days'
+from uas.accounts_tmp_fc as ACT
+where
+    activeendtime >= current_timestamp
+    and ACC.id = ACT.EmployeeCode
+    and ACT.retirement_division  in (1,2);
+
+update uas.accounts as ACC
+set activeendtime = cast('2099-12-31' as date)
+from uas.accounts_tmp_fc as ACT
+where
+    activeendtime < current_timestamp
+    and ACC.id = ACT.EmployeeCode
+    and ACT.retirement_division not in (1,2);"  >${tmp}-activeend_update
+
+jrun_pg -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-activeend_update &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-activeend_update &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT "データの更新が失敗した"
+
+
+#権限同期
+echo "update uas."privileges" as PRI
+      set "content" = MST."id"
+      from uas.privileges_tmp_fc as PRT
+      inner join uas.mst_privilege as MST
+      on PRT.appid = MST.appid
+      and PRT."content" = MST."content"
+      where PRI.appid = PRT.appid
+      and PRI."type" = PRT."type" 
+      and PRI.accountid = PRT.accountid
+      and PRI."content" <> MST.id;
+
+     insert into uas."privileges"(appid,"type",accountid,accounttypeid,orgid,positionid,activestarttime,activeendtime,"content")
+      select PRT.appid,PRT."type",PRT.accountid,NULL,NULL,NULL,current_timestamp as activestarttime
+      ,cast('2099-12-31' as date) as activeendtime,MST.id
+      from uas.privileges_tmp_fc as PRT
+      inner join uas.mst_privilege as MST
+      on PRT.appid = MST.appid
+      and PRT."content" = MST."content"
+      left join uas.privileges as PRI
+      on PRT.accountid = PRI.accountid
+      and PRT.appid = PRI.appid
+      and PRT.type = PRI.type
+      where PRI.accountid is null"  >${tmp}-privileges_update
+
+jrun_pg -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-privileges_update &> /dev/null
+#/usr/java/jdk1.6.0_31/bin/java -jar /home/SMART_TRIAL/jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-privileges_update &> /dev/null
+[ $? -eq 0 ] || ERROR_EXIT "データの更新が失敗した"
+
+
+
+echo "update    uas.jobs as JOB
+set positionid = JOT.positionid
+    ,orglv1id = JOT.orglv1id
+    ,orglv2id = JOT.orglv2id
+    ,orglv3id = JOT.orglv3id
+    ,orglv4id = JOT.orglv4id
+    ,orglv5id = JOT.orglv5id
+    ,orglv6id = JOT.orglv6id
+    ,orglv7id = JOT.orglv7id
+    ,orglv8id = JOT.orglv8id
+    ,orglv9id = JOT.orglv9id
+    ,flag = JOT.flag
+    ,manager = JOT.manager
+    ,orgid = JOT.orgid
+    ,orgname = JOT.orgname
+from    uas.jobs_tmp_fc as JOT
+where    JOB.accountid = JOT.accountid
+    and (JOB.positionid <> JOT.positionid
+    or JOB.orglv1id <> JOT.orglv1id
+    or JOB.orglv2id <> JOT.orglv2id
+    or JOB.orglv3id <> JOT.orglv3id
+    or JOB.orglv4id <> JOT.orglv4id
+    or JOB.orglv5id <> JOT.orglv5id
+    or JOB.orglv6id <> JOT.orglv6id
+    or JOB.orglv7id <> JOT.orglv7id
+    or JOB.orglv8id <> JOT.orglv8id
+    or JOB.orglv9id <> JOT.orglv9id
+    or JOB.flag <> JOT.flag
+    or JOB.manager <> JOT.manager
+    or JOB.orgid <> JOT.orgid
+    or JOB.orgname <> JOT.orgname
+    );
+
+insert into uas.jobs
+    (
+    accountid
+    ,positionid
+    ,orglv1id
+    ,orglv2id
+    ,orglv3id
+    ,orglv4id
+    ,orglv5id
+    ,orglv6id
+    ,orglv7id
+    ,orglv8id
+    ,orglv9id
+    ,flag
+    ,manager
+    ,orgid
+    ,orgname
+    )
+select
+    JOT.accountid
+    ,JOT.positionid
+    ,JOT.orglv1id
+    ,JOT.orglv2id
+    ,JOT.orglv3id
+    ,JOT.orglv4id
+    ,JOT.orglv5id
+    ,JOT.orglv6id
+    ,JOT.orglv7id
+    ,JOT.orglv8id
+    ,JOT.orglv9id
+    ,JOT.flag
+    ,JOT.manager
+    ,JOT.orgid
+    ,JOT.orgname
+from uas.jobs_tmp_fc as JOT
+left join uas.jobs as JOB
+on JOT.accountid = JOB.accountid
+where JOB.accountid is null; " >${tmp}-jobs_update
+
+#jrun_pg.jar -P -s${authserver}:${authdb}:${authuser}:${authpwd} -q${tmp}-jobs_update &> /dev/null
+#[ $? -eq 0 ] || ERROR_EXIT "データの更新が失敗した"
+
+mkdir -p ${stock}/FCUSER/${sday}
+rm -rf ${stock}/FCUSER/${sday}/datatoaut
+mv ${rcvd}/datatoaut ${stock}/FCUSER/${sday}/
+[ $? -eq 0 ] || ERROR_EXIT "データのバックアップが失敗した"
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

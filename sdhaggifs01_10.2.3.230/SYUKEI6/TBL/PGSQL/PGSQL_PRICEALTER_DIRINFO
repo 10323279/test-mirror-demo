@@ -1,0 +1,56 @@
+TRUNCATE TABLE aruco.public.tb_pacer_pricealter_dirinfo ;
+
+INSERT INTO aruco.public.tb_pacer_pricealter_dirinfo
+SELECT 
+pacerdirno
+, branchcd
+, dircontrolno
+, dircontroldetailno
+, workcd
+, prtypecd
+, prtypename_abbr
+, prreasoncd
+, reason
+, taskstatustype
+, linecd
+, linename_abbr
+, departmentcd
+, departmentname
+, subdeptcd
+, subdeptname
+, varietycd
+, varietyname
+, salesstartdate
+, salesenddate
+, oldsalesprice
+, newsalesprice
+, pricealtertype
+, productcd
+, productname_read
+, brandname
+, specname_read
+, shelfno
+, shelfnoa
+, face
+, stockqty
+, seasontype
+, seasontypename
+, suppliercd
+, suppliername
+, makername
+, branchname_abbr
+, isspepriceflag
+, orderunit
+, shippingtype
+, register
+, registered
+, maintainer
+, modified
+, labelflg
+, popflg
+, workflg
+, cyplateflag
+FROM
+    rcv_coresaver.wrk_pacer_pricealter_dirinfo
+WHERE
+    delflag = 0 ;

@@ -1,0 +1,7 @@
+SELECT  BranchCD
+      ,LineCD
+      ,TaxFlag
+      ,Maintainer
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Modified,120),' ',''),'-',''),':','') Modified
+      ,0 as delFlag
+  FROM MasterDB.dbo.mst_inclusive_tax_target

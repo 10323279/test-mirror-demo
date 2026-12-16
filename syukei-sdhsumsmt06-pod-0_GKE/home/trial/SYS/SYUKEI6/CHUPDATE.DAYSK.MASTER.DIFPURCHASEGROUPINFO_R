@@ -1,0 +1,134 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : CHUPDATE.DAYSK.MASTER.DIFPURCHASEGROUPINFO_R >>> 3次調達基準差分作成_リアル
+# Usage : CHUPDATE.DAYSK.MASTER.DIFPURCHASEGROUPINFO_R
+#
+# Author :Yin.Xuemei  Date :20170811
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+# Alter by : Lv.xuanxuan / Date : 2019-01-11
+# Comment  : マスタ5次基準データ作成方法変更
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI6/LV3
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+swait -f ${semd}/CHUPDATE.DAYSK.MASTER.PURCHASEGROUPPRODUCTS_R.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+[ ! -e ${lv3d}/MST/DIFPURCHASEGROUPINFO/SABUN ] && mkdir -p ${lv3d}/MST/DIFPURCHASEGROUPINFO/SABUN
+[ ! -e ${lv3d}/MST/DIFPURCHASEGROUPINFO/VALID ] && mkdir -p ${lv3d}/MST/DIFPURCHASEGROUPINFO/VALID
+[ ! -e ${lv3d}/MST/DIFPURCHASEGROUPINFO/RIREKI ] && mkdir -p ${lv3d}/MST/DIFPURCHASEGROUPINFO/RIREKI
+
+zcat ${lv3d}/MST/PURCHASEGROUPPRODUCTS/SABUN/${sday}_R.gz  |
+# 1.商品コード 2.調達Grコード 3.処理ID 4.処理明細ID 5.条件区分 6.MD 7.ベンダーＣＤ
+# 8.発注開始日 9.発注終了日 10.最小発注数量 11.最大発注数量 12.発注単位 13.発注単位数
+# 14.発注原価 15.発注売価 16.発注停止フラグ 17.ベンダー発注停止 18.本部発注停止
+# 19.納品先 20.納品方法 21.伝票振分番号 22.通常リベート有無 23.単品リベート額
+# 24.リベート契約開始日 25.リベート契約終了日 26.リベート種別 27.リベート限定数量
+# 28.返品区分 29.発生元 30.追加項目１ 31.追加項目２ 32.追加項目３ 33.追加項目４
+# 34.追加項目５ 35.登録担当者 36.更新担当者 37.登録日時 38.更新日時 39.削除フラグ
+#awk '$39==0{print $2,$1,$7,$8,$9,$10,$11,$12,$13,$19,$20,$14,$22,$23,$24,$25,$26,$27,$21,$28,$16,"0",$35,$36,$37,$38}' |
+awk '$39==0{print $2,$1,$7,$8,$9,$10,$11,$12,$13,$19,$20,$14,"0","0","_","_","0","0",$21=="_"?"0":$21,$28,$16,"0",$35,$36,$37,$38}' |
+# 1.調達グループCD 2.商品コード 3.ベンダーCD 4.発注開始日 5.発注終了日 6.最小発注数量
+# 7.最大発注数量 8.発注単位 9.発注単位数 10.納品先 11.納品方法 12.発注原価 13.リベートフラグ 14.単品リベート額
+# 15.リベート契約開始日 16.リベート契約終了日 17.リベート種別 18.リベート限定数量 19.伝票振分番号
+# 20.返品区分 21.発注停止フラグ 22.マルチベンダーフラグ 23.登録担当者 24.登録日時 25.更新担当者
+# 26.更新日時
+ssort -k1,2                                             |
+# 1.調達グループCD 2.商品コード 3.ベンダーCD 4.発注開始日 5.発注終了日 6.最小発注数量
+# 7.最大発注数量 8.発注単位 9.発注単位数 10.納品先 11.納品方法 12.発注原価
+# 13.リベートフラグ 14.単品リベート額 15.リベート契約開始日 16.リベート契約終了日
+# 17.リベート種別 18.リベート限定数量 19.伝票振分番号 20.返品区分 21.発注停止フラグ
+# 22.マルチベンダーフラグ 23.登録担当者 24.更新担当者 25.登録日時 26.更新日時
+tee $tmp-tsabun                                         |
+gzip                                                    >${lv3d}/MST/DIFPURCHASEGROUPINFO/SABUN/${sday}_R.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+## 日次差分作成
+cp ${lv3d}/MST/DIFPURCHASEGROUPINFO/SABUN/${sday}_R.gz ${lv3d}/MST/DIFPURCHASEGROUPINFO/SABUN/${sday}.gz
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 全件
+touchg ${lv3d}/MST/DIFPURCHASEGROUPINFO/VALID/${yday}.gz
+zcat ${lv3d}/MST/DIFPURCHASEGROUPINFO/VALID/${yday}.gz  |
+# 1.調達グループCD 2.商品コード 3.ベンダーCD 4.発注開始日 5.発注終了日 6.最小発注数量
+# 7.最大発注数量 8.発注単位 9.発注単位数 10.納品先 11.納品方法 12.発注原価
+# 13.リベートフラグ 14.単品リベート額 15.リベート契約開始日 16.リベート契約終了日
+# 17.リベート種別 18.リベート限定数量 19.伝票振分番号 20.返品区分 21.発注停止フラグ
+# 22.マルチベンダーフラグ 23.登録担当者 24.更新担当者 25.登録日時 26.更新日時
+lstd -k1,2 - ${tmp}-tsabun                              |
+gzip                                                    >${lv3d}/MST/DIFPURCHASEGROUPINFO/VALID/${sday}_R.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#履歴
+#touchg ${lv3d}/MST/DIFPURCHASEGROUPINFO/RIREKI/${yday}.gz
+#zcat ${lv3d}/MST/DIFPURCHASEGROUPINFO/RIREKI/${yday}.gz |
+# 1.調達グループCD 2.商品コード 3.ベンダーCD 4.発注開始日 5.発注終了日 6.最小発注数量
+# 7.最大発注数量 8.発注単位 9.発注単位数 10.納品先 11.納品方法 12.発注原価
+# 13.リベートフラグ 14.単品リベート額 15.リベート契約開始日 16.リベート契約終了日
+# 17.リベート種別 18.リベート限定数量 19.伝票振分番号 20.返品区分 21.発注停止フラグ
+# 22.マルチベンダーフラグ 23.登録担当者 24.更新担当者 25.登録日時 26.更新日時
+#cat $tmp-tsabun -                                       |
+#ssort -k1,2                                             |
+#gzip                                                    >${lv3d}/MST/DIFPURCHASEGROUPINFO/RIREKI/${sday}_R.gz
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+if [ ${smind} -ge 1830 ]; then
+    touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}.1900
+fi
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

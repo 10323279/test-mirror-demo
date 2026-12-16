@@ -1,0 +1,69 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_SCP.SYSTEM >>> 集計サーバーから送信
+# Usage : ETLCOMMON_DISTRI_SCP.SYSTEM
+#
+# Written by zheng.jihui /Date : 2017/10/12
+# update by lv.xuanxuan /Date : 2022/02/18
+# comment : 集計6クラウド化対応、ETL廃棄分対応
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+cloudshld=${HOME}/SYS/ETLCOMMON           #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+if [ $# -eq 0 ] ; then
+   para="ALL"
+else
+   para=$1
+fi
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${ts}
+    exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${ts}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# クラウド上のジョブ起動
+# GCSからデータ取得
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/ETLCOMMON_DISTRI_GCSGET.SYSTEM "${para}"
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+# クラウドSVへ送信
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/ETLCOMMON_DISTRI_SCP.SYSTEM "${para}"
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${ts}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

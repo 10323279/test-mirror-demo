@@ -1,0 +1,14 @@
+#------------------------------------------------------------------------------#
+# SKS_TRAN_DENSIMONEY会社データ抽出   設定者：劉征 設定日：2016/11/15
+
+#------------------------------------------------------------------------------#
+
+SKS_TRAN_DENSIMONEY:CMDNAME=電子マネーチャージ金額
+SKS_TRAN_DENSIMONEY:FILEDIR=TRAN
+SKS_TRAN_DENSIMONEY:FILENAME=DENSIMONEY
+SKS_TRAN_DENSIMONEY:COMPRESS=2
+SKS_TRAN_DENSIMONEY:FTPIP=10.2.7.183
+SKS_TRAN_DENSIMONEY:FTPUSER=sks_tmd
+SKS_TRAN_DENSIMONEY:FTPPWD=sks_tmd@2015
+SKS_TRAN_DENSIMONEY:FTPDIR=SKS
+

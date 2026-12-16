@@ -1,0 +1,66 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.MONTH.SHIIRESHIWAKE.SAGAKUREPORT:仕入仕訳差額情報処理
+#
+# Usage :CHUPDATE.MONTH.SHIIRESHIWAKE.SAGAKUREPORT  
+#
+# Author :xuejiao  Date :20200521
+# Modified By:10058798 Date:20200713
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=/home/creat/SYS
+lv3d=/SYUKEI1/LV3
+SHIWAKE=${lv3d}/ACC/SHIIRESHIWAKE
+tbld=/SYUKEI1/TBL
+sday=$(date +%Y%m%d)
+yday=$(sdate ${sday}/-1)
+
+cloudshld=${HOME}/SYS                                #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+#日付
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; ERROR_EXIT ; }
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#///////////////////////////////////////////////////////////////////////////////
+#   処理開始
+#///////////////////////////////////////////////////////////////////////////////
+
+#Cloud Shell実行
+shl=CHUPDATE.MONTH.SHIIRESHIWAKE.SAGAKUREPORT
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////
+# 処理終了
+#///////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-*
+echo "$(basename $0) exit 0"
+exit 0

@@ -1,0 +1,87 @@
+#!/bin/bash -xv
+#
+#//PYGET.MIXMATCH.DAYJHX.IF 
+#
+#/-----------------------------------------------------
+#/作成課題：502670122 自動発注非日配品薄対策&ﾐｯｸｽﾏｯﾁ対応
+#/作成時間：20240223
+#/作成者　：10225132DiaoYanhui
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+#tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+#msflg>M正、S副、B分散
+msflg=$(svctl -host ${SMART_HOSTNAME} -print msflg)
+#副サーバ
+fukusv_tmp=$(svctl -job ${jobgroup} -msflg S  -print host)
+fukusv=${fukusv_tmp:-_}
+
+sday=$(sdate today)
+sday=20250406
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${msflg}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${msflg}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//正、副サーバー対応、副サーバーを転送しないように修正する
+if [ ${msflg} == "M" ];then
+    ##PYTHON
+    /usr/bin/python3.6 /home/trial/SYS/GetManagementData.py
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    #//副サーバへ転送
+    if [ ${fukusv} != "_" ];then
+        ssh creat@${fukusv} "mkdir -p ${lv3d}/MIXMATCH/OBJECTLIST/" </dev/null
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+        scp -rp ${lv3d}/MIXMATCH/OBJECTLIST/${sday} creat@${fukusv}:${lv3d}/MIXMATCH/OBJECTLIST/ 2>/dev/null
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    else
+        echo "副検証サーバがなしので、送信しません"
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    fi
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    echo "正サーバではない"
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${msflg}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,95 @@
+#!/bin/bash -xv
+#
+#//RCMDORDER_FILED.TENKAN >> フィールド転換
+#//Usage : RCMDORDER_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/-----------------------------------------------------
+#/作成課題:502670122:(TRIALGO_Format支援)自動発注非日配品薄対策&ﾐｯｸｽﾏｯﾁ対応
+#/作成時間:20231113
+#/作成者　:10225132DiaoYanhui
+#/作成内容:フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+#rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+#sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+#tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/GO/KEPPIN_RCMDORDER/${sday}/${tencd}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/GO/KEPPIN_RCMDORDER/${sday}/${tencd}.gz  >${tmp}-sndfile-tmp
+#1.店舗CD 2.JAN 3.システム推奨数 4.ベンダーCD 5.納品日 6.Ordertype(1:日配 0:非日配と生鮮) 7.更新日
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+    echo "tencd 00000000000000000000 _ _ _ _ _"       |
+    # 1.tencd 2.20個0 3._ 4._ 5._6._7._
+    sed 's/tencd/'${tencd}'/g'                        >${tmp}-sndfile
+    # 1.店舗CD 2.20個0 3._ 4._5._6._7._
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+else
+    cat ${tmp}-sndfile-tmp                            >${tmp}-sndfile
+    #1.店舗CD 2.JAN 3.システム推奨数 4.ベンダーCD 5.納品日 6.Ordertype(1:日配 0:非日配と生鮮) 7.更新日
+    [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+fi
+
+#//非空データ転送
+cat ${tmp}-sndfile                                    |
+# 1.店舗CD 2.JAN 3.修正後推奨数 4.ベンダーCD 5.納品日 6.Ordertype(1:日配 0:非日配と生鮮) 7.更新日
+fmtfloat -c1,2                                        |
+awk '{print $1,$2,($3=="_")?0:$3,$4,($5=="_")?"19000101":$5,($6=="_")?0:$6,($7=="_")?"19000101":$7}' >${tmp}-sndfile-end
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-sndfile-end
+# # 1.店舗CD 2.JAN 3.修正後推奨数 4.納品日 5.Ordertype(1:日配 0:非日配と生鮮) 6.更新日
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,73 @@
+################################################################################
+#
+# myconfig
+#　外部IF FTP転送先の詳細を定義する
+# COMPRESS 0：圧縮なし　1：　Windows用ZIP圧縮ファイル　2:Linux用ｇｚ圧縮ファイル
+################################################################################
+
+#共通なFTPサーバーの情報
+
+COMMON:FTPIP=
+COMMON:FTPUSER=acc_tmd
+COMMON:FTPPWD=acc_tmd@2015
+COMMON:FTPDIR=/ACC
+
+
+#共通な送信用ディレクトリ
+#10.100.2.92  テスト機の設定
+COMMON:OPTD=/share/TCMDshare/RUN01/OSYSIF/SEND
+COMMON:OPTT=/share/TCMDshare/RUN01/OSYSIF/SENT
+
+################################################################################
+# 個別設定
+################################################################################
+
+#------------------------------------------------------------------------------#
+# 取引先マスタ                            設定者：劉建芬 設定日：20160310
+#------------------------------------------------------------------------------#
+JBACC0100202:CMDNAME=取引先マスタ
+JBACC0100202:FILEDIR=MST
+JBACC0100202:FILENAME=MtVendor
+JBACC0100202:COMPRESS=0
+JBACC0100202:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT02/RCV/FTP/ACC
+JBACC0100202:SVNAME=sdhsumsmt02
+
+#------------------------------------------------------------------------------#
+# 取引先締めマスタ                      設定者：劉建芬 設定日：20160310
+#------------------------------------------------------------------------------#
+JBACC0100302:CMDNAME=取引先締めマスタ
+JBACC0100302:FILEDIR=MST
+JBACC0100302:FILENAME=MtVendorClose
+JBACC0100302:COMPRESS=0
+JBACC0100302:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT02/RCV/FTP/ACC
+JBACC0100302:SVNAME=sdhsumsmt02
+
+#------------------------------------------------------------------------------#
+# 名称マスタ                             設定者：劉建芬 設定日：20160310
+#------------------------------------------------------------------------------#
+JBACC0100402:CMDNAME=名称マスタ
+JBACC0100402:FILEDIR=MST
+JBACC0100402:FILENAME=MtCodeName
+JBACC0100402:COMPRESS=0
+JBACC0100402:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT02/RCV/FTP/ACC
+JBACC0100402:SVNAME=sdhsumsmt02
+
+#------------------------------------------------------------------------------#
+# 区分マスタ                             設定者：劉建芬 設定日：20160310
+#------------------------------------------------------------------------------#
+JBACC0100502:CMDNAME=区分マスタ
+JBACC0100502:FILEDIR=MST
+JBACC0100502:FILENAME=MtType
+JBACC0100502:COMPRESS=0
+JBACC0100502:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT02/RCV/FTP/ACC
+JBACC0100502:SVNAME=sdhsumsmt02
+
+#------------------------------------------------------------------------------#
+# 銀行マスタ                             設定者：劉建芬 設定日：20160310
+#------------------------------------------------------------------------------#
+JBACC0100102:CMDNAME=銀行マスタ
+JBACC0100102:FILEDIR=MST
+JBACC0100102:FILENAME=MtBank
+JBACC0100102:COMPRESS=0
+JBACC0100102:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT02/RCV/FTP/ACC
+JBACC0100102:SVNAME=sdhsumsmt02

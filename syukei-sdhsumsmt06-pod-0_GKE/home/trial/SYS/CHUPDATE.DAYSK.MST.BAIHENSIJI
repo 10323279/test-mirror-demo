@@ -1,0 +1,85 @@
+#!/bin/bash -xv
+#
+# 集計サーバ売上データLV3作成（H & D）
+# Usage : CHUPDATE_SEND.DAYSK.MST.BAIHENSIJI
+#
+# Author : You.YuanBao / Date : 2015/06/27
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#環境変数
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3/MST
+sndd=/RCV/FTP/BAIHEN
+smin=$1
+sday=${smin:0:8}
+smind=${smin:8:4}
+HourMin=\[0-9\]\[0-9\]\[0-9\]\[0-9\]
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+### フォルダ確保
+[ ! -e ${lv3d}/BAIHENSIJI/VALID ] && mkdir -p ${lv3d}/BAIHENSIJI/VALID
+
+if [ $(ls ${lv2d}/MST/MST_BAIHENSIJI/${sday}/${HourMin}.gz* 2>/dev/null | tov | rowc) -ne 0 ]; then
+    zcat ${lv2d}/MST/MST_BAIHENSIJI/${sday}/${HourMin}.gz*                          |
+    # 1.売変指示ID 2.店舗コード 3.商品コード 4.当初指示予定日 5.指示日
+    # 6.旧売価 7.新売価 8.特売指示フラグ 9.商談ID 10.指示確定日 11.削除フラグ
+    nkf -wxLu                                                                       |
+    sed 's/,,/,0,/g;s/,,/,0,/g;s/\_/0/g'                                            |
+    sed 's/\,/ /g'                                                                  |
+    round -tC -c6.0 -c7.0                                                           |
+    fmtfixed -w4 -c2                                                                |
+    fmtfixed -w20 -c3                                                               | 
+    fmtfixed -w10 -c1                                                               |
+    sort                                                                            |
+    uniq                                                                            |
+    ssort -k2,3                                                                     |
+    gzip -cf                                                                        > ${lv3d}/BAIHENSIJI/VALID/${sday}.gz
+    # 1.売変指示ID 2.店舗コード 3.商品コード 4.当初指示予定日 5.指示日
+    # 6.旧売価 7.新売価 8.特売指示フラグ 9.商談ID 10.指示確定日 11.削除フラグ
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+exit 0

@@ -1,0 +1,119 @@
+#!/bin/bash -xv
+#
+# PJ    : 生鮮新商談 UI改善とマスタ更新
+# SHELL : DATAMASTER.DAYSK.MASTER.RECIPE >>> 商品レシピマスタ_日次_作成処理
+# Usage : DATAMASTER.DAYSK.MASTER.RECIPE
+#
+# Create by : You.Yuanbao / Date : 2018-06-06
+# Alter by : JiangLan / Date : 2026-04-14
+# Comment  : LV3データ日跨ぎ処理の対応
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+shld=/home/creat/SYS/SYUKEI6
+tbld=/SYUKEI6/TBL
+sday=${smin:0:8}
+sdayh=${smin:8:2}
+sdayhms=${smin:8:6}
+yday=$(sdate ${sday}d/-1d)
+ysmin=${yday}${sdayhms}
+
+cloudshld=${HOME}/SYS/SYUKEI6              #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+#昨日分作成できる開始時刻
+starth=$(awk '$1!~/#/' ${tbld}/MASTER_MAKECONTROL_DAILY | selcol -c1)
+#昨日分作成できる終了時刻
+endth=$(awk '$1!~/#/' ${tbld}/MASTER_MAKECONTROL_DAILY | selcol -c2)
+#処理失敗終了時刻
+errendth=$(awk '$1!~/#/' ${tbld}/MASTER_MAKECONTROL_DAILY | selcol -c3)
+
+# endth～errendth 左閉右開区間　処理失敗で終了、昨日分と当日分ファイルを作成しない
+if [ "${sdayh}" -ge "${endth}" ] && [ "${sdayh}" -lt "${errendth}" ]; then
+  ERROR_EXIT
+fi
+
+# starth～endth 左閉右開区間　昨日分ファイル作成
+if [ "${sdayh}" -ge "${starth}" ] && [ "${sdayh}" -lt "${endth}" ]; then
+  smin=${ysmin}
+fi
+
+#1.クラウドの日次商品レシピマスタ成処理起動
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/DATAMASTER.DAYSK.MASTER.RECIPE "${smin}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#2.CLOUND >>>> GCS 共通処理
+shl=DISTRI.DAYSK.MASTER.TOGCS
+# LV3_商品レシピマスタ作成
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "RECIPEMASTER" "SEISEN"
+[ $? -ne 0 ] && ERROR_EXIT
+
+# LV3_商品レシピグループマスタ作成
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "RECIPEMASTERMGROUP" "SEISEN"
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+#3.GCS >>>> IDC 共通処理
+shl=GETDATA_FROMGCS.DAYCRM.MASTER
+# LV3_商品レシピマスタ
+${shld}/${shl} "${smin}" "LV3" "RECIPEMASTER" "SEISEN"
+[ $? -ne 0 ] && ERROR_EXIT
+
+# LV3_商品レシピグループマスタ
+${shld}/${shl} "${smin}" "LV3" "RECIPEMASTERMGROUP" "SEISEN"
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

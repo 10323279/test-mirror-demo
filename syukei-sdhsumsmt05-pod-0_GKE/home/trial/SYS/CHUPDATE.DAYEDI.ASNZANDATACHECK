@@ -1,0 +1,157 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAYEDI.ASNZANDATACHECK  >> EDI一括確定漏れチェック
+#  
+# Usage : CHUPDATE.DAYEDI.ASNZANDATACHECK
+#
+# Written by liujianfen /Date: 20151207
+
+HOME=/home/creat/
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+#[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv2=/SYUKEI5/LV2
+tbld=/SYUKEI5/TBL
+ftpd=/RCV/FTP/ASNCHK
+ftpst=/RCV/FTP/STOCK
+sday=$(date +%Y%m%d)
+yday=$(sdate ${sday}/-1)
+begindate=$(date --date "3 months ago" +%Y%m%d)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+[ ! -e ${ftpd}/ZANASN_20170117_${yday}.END ] && ERROR_EXIT
+[ ! -e ${ftpd}/MtEDIConfirmRoute_${sday}*.END ] && ERROR_EXIT
+
+cat ${ftpd}/ZANASN_20170117_${yday}.CSV                                       |
+nkf -wxLu                                                                      |
+csv_text                                                                       |
+awk '{if(NR!=1){print $0}}'                                                    |
+#1:伝票日 2:伝票ID 3:伝票履歴先頭ID 4:伝票区分 5:伝票番号 6:店舗コード 7:部門コード 8:仕入先コード
+#9:納品先店舗・センターコード 10:発注伝票番号 11:納品経路区分 12:通過在庫区分 13:納品形式区分
+#14:物流タイプ 15:温度帯区分 16:合計原価金額(税抜) 17:合計売価金額(税込) 18:税区分 19:税率ID
+#20:計上日 21:削除フラグ 22:登録日 23:登録時分秒 24:登録者コード 25:登録機能コード 26:登録操作コード
+#27:同一伝票枝番 28:納品予定受取区分ID 29:発注伝票NO 30:発注日 31:納品予定日 32:納品数合計
+#33:便 34:店舗名 35:センター納品日 36:納品先店舗・センターコード
+#
+fmtfixed -w10 -c5                                                              |
+fmtfixed -w4 -c6,7                                                             |
+fmtfixed -w8 -c8                                                               |
+selcol -c5 -c6 -c8 -c7 -c30 -c1 -c31 -c4 -c32 -c16,17                          |
+sort -k1,3                                                       >${tmp}-zanasn
+#1:伝票NO 2:店CD 3:ベンダーCD 4:部門CD 5:発注日 6:納品日 7:納品予定日 8:伝票区分 
+#9:納品数合計 10:原価合計 11:売価合計
+#
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#マスタ転換
+cat ${ftpd}/MtEDIConfirmRoute_${sday}*.CSV                               |
+nkf -wxLu                                                                      |
+csv_text                                                                       |
+awk '{if(NR!=1&&$5!=1){print $0}}'                                             |
+#1:取引先コード 2:センターコード 3:組織コード 4:自動確定開始日 5:削除フラグ
+fmtfixed -w8 -c1                                                               |
+fmtfixed -w4 -c2,3                                                             |
+selcol -c3 -c1 -c2 -c4                                                         |
+#1:組織コード 2:取引先コード 3:センターコード 4:自動確定開始日
+#
+sort -k1,2                                                        >${tmp}-edimst
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+echo 伝票NO 店CD 店舗名 ベンダーCD 部門CD 部門名 発注日 納品日 納品予定日 伝票区分 納品数合計 \
+     原価合計 売価合計 納品先 区分 EDI開始日                           >${tmp}-header
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+sdate -e ${begindate} ${sday}                                                  |
+tov                                                                            |
+while read day;do
+  zcat ${lv2}/SIRE/SIRE_TRAN/${day}/*.gz                                       |
+  # 1.納品日 2.伝票ID 3.伝票履歴先頭ID  4.伝票区分  5.伝票番号 6.店舗コード 7.部門コード
+  #8.仕入先コード 9.納品先店舗・センターコード 10.発注伝票番号 11.納品経路区分 12.通過在庫区分
+  #13.納品形式区分 14.物流タイプ 15.温度帯区分 16.検品チェック済みフラグ 17.原価金額(税抜)
+  #18.売価金額(税込) 19.税区分 20.税率コード 21.計上日 22.削除フラグ 23.登録日 24.登録時分秒
+  # 25.登録者コード  26.登録機能コード 27.登録操作コード 28.同一伝票枝番 29.行番号 30.数量（1000倍小数）
+  #31.原単価（1000倍小数） 32.原価金額 33.売価金額 34.売単価 35.JAN 36.理由区分 37.発注伝票ID 
+  #38.発注日 39.納品予定日 40.納品数合計 41.支払ベンダーCD 42.締日 43.支払予定日 44.店名
+  #45.仕入ベンダー名 46.部門名 47.伝票状態 48.ミニ部門CD 49.発注数 50.発注原単価 51.発注原価金額
+  #52.品名 53.ブランド 54.規格 55.色 56.サイズ 57.入数 58.単位
+  selcol -c5 -c6 -c8                                                           |
+  #1:伝票番号 2:店舗CD 4:ベンダーCD
+  fmtfixed -w10 -c1                                                            |
+  fmtfixed -w4 -c2                                                             |
+  fmtfixed -w8 -c3                                                             |  
+  kuniq -k1,3
+:;done                                                                         |
+kuniq -k1,3                                                         >${tmp}-sire
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+hejoin -v -k1,3 ${tmp}-sire ${tmp}-zanasn                                      |
+#1:伝票NO 2:店CD 3:ベンダーCD 4:部門CD 5:発注日 6:納品日 7:納品予定日 8:伝票区分 
+#9:納品数合計 10:原価合計 11:売価合計
+#
+hijoin -k2,3 ${tmp}-edimst -                                                   |
+#1:伝票NO 2:店CD 3:ベンダーCD 4:センターコード 5:自動確定開始日 6:部門CD 7:発注日
+#8:納品日 9:納品予定日 10:伝票区分 11:納品数合計 12:原価合計 13:売価合計
+#
+#awk '$8>=$5{if($4==0){$4=$2}print $0}'                                        |
+awk '$8>=$5{$11=$11/1000;if($4==0){print $0,"店直"}else{print $0,"センター納品"}}' |
+selcol -c1,3 -c6,13 -c4 -c14 -c5                                               |
+#1:伝票NO 2:店CD 3:ベンダーCD 4:部門CD 5:発注日 6:納品日 7:納品予定日 8:伝票区分
+#9:納品数合計 10:原価合計 11:売価合計 12:センターコード 13:区分 14:自動確定開始日 
+#
+hrjoin -k2 ${tbld}/TEN_NAME                                                    |
+#1:伝票NO 2:店CD 3:店舗名 4:ベンダーCD 5:部門CD 6:発注日 7:納品日 8:納品予定日 9:伝票区分
+#10:納品数合計 11:原価合計 12:売価合計 13:センターコード 14:区分 15:自動確定開始日 
+#
+hrjoin -k5 ${tbld}/BUMON_NAME                                                  |
+#1:伝票NO 2:店CD 3:店舗名 4:ベンダーCD 5:部門CD 6:部門名 7:発注日 8:納品日 9:納品予定日
+#10:伝票区分 11:納品数合計 12:原価合計 13:売価合計 14:センターコード 15:区分 16:自動確定開始日 
+#
+cat ${tmp}-header -                                                            |
+sed 's/ /,/g'                                                                  |
+nkf -wxLw                                                    >${ftpd}/ASNZANCHK_${sday}.csv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+mv ${ftpd}/ZANASN_20170117_${yday}* ${ftpst}/ASNCHK/
+mv ${ftpd}/MtEDIConfirmRoute*  ${ftpst}/ASNCHK/
+
+#rm /tmp/ASNZANCHK.csv
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm ${tmp}-* 2>/dev/null
+exit 0

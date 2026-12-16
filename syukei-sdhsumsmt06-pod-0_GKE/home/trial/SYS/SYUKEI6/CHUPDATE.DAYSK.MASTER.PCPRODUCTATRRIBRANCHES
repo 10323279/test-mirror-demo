@@ -1,0 +1,163 @@
+#!/bin/bash -xv
+#
+# PJ    : 生鮮新商談 UI改善とマスタ更新
+# SHELL : CHUPDATE.DAYSK.MASTER.PCPRODUCTATRRIBRANCHES >>> LV3_属性個店(PC)作成
+# Usage : CHUPDATE.DAYSK.MASTER.PCPRODUCTATRRIBRANCHES
+#  
+# Create by : You.Yuanbao / Date : 2018-05-10
+# Comment   : 生鮮マスタ作成_商品生鮮マスタ
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    smin=$(date +%Y%m%d%H%M%S)
+else
+    smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2/MST
+lv3d=/SYUKEI6/LV3/SEISEN
+file=MST_SYOHIN_SEISEN
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)        # 昨日日付
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+### フォルダ確保
+[ ! -e ${lv3d}/PCPRODUCTATRRIBRANCHES/SABUN ] && mkdir -p ${lv3d}/PCPRODUCTATRRIBRANCHES/SABUN
+[ ! -e ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID ] && mkdir -p ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID
+[ ! -e ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI ] && mkdir -p ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI
+
+### データ確保
+touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/SABUN/${sday}.gz
+touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${sday}.gz
+touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${sday}.gz
+
+### 差分更新
+if [ -e ${lv2d}/${file}/${sday}/${smind}.gz ]; then
+    zcat ${lv2d}/${file}/${sday}/${smind}.gz                                    |
+    # 1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.商品属性用組織区分
+    # 6.呼出品番 7.POS商品名 8.POS商品名カナ 9.加工賃 10.風袋重量(g)
+    # 11.上限重量(g)（1000倍） 12.下限重量(g))（1000倍） 13.加工品区分
+    # 14.産地コード 15.広告文コード 16.コメントコード 17.作業グループコード 18.加熱処理フラグ
+    # 19.調理方法区分 20.ラベラー区分 21.二枚下貼区分 22.コンテナタイプコード 23.コンテナ入数
+    # 24.牛肉種コード 25.計量器対象フラグ 26.定貫フラグ 27.PC加工商品フラグ 28.産地伝達フラグ
+    # 29.商談ID 30.削除フラグ 31.商品属性用組織区分 32.PC原価(税抜)（1000倍）
+    # 33.PC原価(税込)（1000倍） 34.店原価(税抜)（1000倍） 35.店原価(税込)（1000倍）
+    # 36.原材料区分 37.カロリー 38.蛋白質 39.脂質 40.炭水化物 41.ナトリウム
+    # 42.登録日 43.登録時分秒 44.登録者コード 45.登録機能コード 46.登録操作コード
+    # 47.更新日 48.更新時分秒 49.更新者コード 50.更新機能コード 51.更新操作コード
+    # 52.商品名 53.商品名カナ 54.規格分量 55.規格単位CD 56.標準内容量
+    # 57.標準内容量単位CD 58.グループCD（ラインCD) 59.部門CD 60.ミニ部門CD 61.品種CD
+    # 62.品目CD 63.賞味期間 64.高さ 65.幅 66.奥行き 67.バーコード区分 68.ベンダーCD
+    # 69.発注入数量 70.発注入数量単位CD 71.商品種別CD 72.サブ商品種別CD 73.保存方法CD
+    # 74.個体識別印字フラグ 75.加工日印字フラグ 76.加工時印字フラグ 77.消費日印字フラグ
+    # 78.消費時印字フラグ 79.調理フラグ 80.調理方法区分 81.レンジアップ時間 82.添加物
+    # 83.売価 84.社内賞味期限日数 85.アラーム期限日数 86.論理在庫計算区分
+    # 87.サブセグメントCD 88.ロット数 89.賞味期限対象フラグ 90.ブランドネーム 91.ITFコード
+    # 92.開封後賞味期限 93.開封後賞味期限単位区分 94.eBase仕様書コード 95.自動発注計算区分
+    # 96.INフラグ 97.メーカ名コード 98.メーカJANコード 99.原産国CD 100.発注制御仕入原価（税抜）１０００倍
+    # 101.発注制御仕入原価（税込）１０００倍 102.リードタイム 103.便区分CD 104.物流タイプCD
+    # 105.納品先センタCD 106.最小発注数量 107.最大発注数量 108.店舗発注開始日
+    # 109.店舗発注終了日 110.廃盤日 111.販売開始指示日 112.発注停止理由区分CD
+    # 113.返品可フラグ 114.伝票振分番号 115.売価（税抜） 116.販売開始日 117.販売終了日
+    # 118.重点管理区分CD 119.POS通過不可フラグ 120.ランク売価適用フラグ
+    # 商品属性用組織区分(1:店舗　2:発納グループ 3:会社)
+    selrow -e '$5==1'                                                           |
+    selrow -e '$7!="_"'                                                         |
+    selrow -e '$96==0'                                                          |
+    awk '{print $3,$4,$9,$32/1000,$44,$49,\
+                length($43)<5?$42"00"$43:length($43)<6?$42"0"$43:$42$43,\
+                length($48)<5?$47"00"$48:length($48)<6?$47"0"$48:$47$48,$30}'   |
+    # 1.商品CD 2.店舗CD 3.加工賃 4.基準PC原単価 5.登録者
+    # 6.更新者 7.登録日時 8.更新日時 9.削除フラグ
+    fmtfixed -w20 -c1                                                           |
+    fmtfixed -w4 -c2                                                            |
+    round -tA -c3.2 -c4.2                                                       |
+    ssort -k1,2@7@8                                                             |
+    lstrow -k1,2                                                                |
+    tee ${tmp}-tvalid                                                           |
+    gzip                                                                        > ${lv3d}/PCPRODUCTATRRIBRANCHES/SABUN/${sday}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+### 差分データがない場合、昨日のデータを利用する
+if [ $(zcat ${lv3d}/PCPRODUCTATRRIBRANCHES/SABUN/${sday}.gz | rowc) -eq 0 ]; then
+    # 全件
+    touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${yday}.gz
+    cp ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${yday}.gz ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    # 履歴
+    touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${yday}.gz
+    cp ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${yday}.gz ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+
+else
+    # 全件
+    touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${yday}.gz 
+    zcat ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${yday}.gz                        |
+    # 1.商品CD 2.店舗CD 3.加工賃 4.基準PC原単価 5.登録者
+    # 6.更新者 7.登録日時 8.更新日時 9.削除フラグ
+    ejoin -v -k1,2 <(awk '$9=="1"' ${tmp}-tvalid) -                             |
+    lstd -k1,2 -  <(awk '$9=="0"' ${tmp}-tvalid)                                |
+    uniq                                                                        |
+    gzip                                                                        > ${lv3d}/PCPRODUCTATRRIBRANCHES/VALID/${sday}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    # 履歴
+    touchg ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${yday}.gz
+    zcat ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${yday}.gz                       |
+    # 1.商品CD 2.店舗CD 3.加工賃 4.基準PC原単価 5.登録者
+    # 6.更新者 7.登録日時 8.更新日時 9.削除フラグ
+    cat - ${tmp}-tvalid                                                         |
+    gzip                                                                        > ${lv3d}/PCPRODUCTATRRIBRANCHES/RIREKI/${sday}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

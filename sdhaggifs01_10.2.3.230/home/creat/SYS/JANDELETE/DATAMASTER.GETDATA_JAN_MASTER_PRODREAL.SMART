@@ -1,0 +1,102 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART >>> 商品マスタ
+#
+# Usage : DATAMASTER.GETDATA_JAN_MASTER_PRODREAL.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+jobgrp=JANDELETE                          # ジョブグループ
+shld=/home/creat/SYS/JANDELETE/
+sday=$(date +%Y%m%d)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+ERROR_FILE_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           echo $1
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+getd=/JANDELETE/GETDATA/
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+
+#POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                         |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-postgre
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+DBserver=$(cat ${tmp}-postgre|selcol -c1)
+port=$(cat ${tmp}-postgre|selcol -c2)
+database=$(cat ${tmp}-postgre|selcol -c3)
+DBusr=$(cat ${tmp}-postgre|selcol -c4)
+DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+if [ ${port} == "_" ] || [ ${port} == "-" ]; then
+  port=5432
+fi
+
+##バックアップリストの取得
+cat ${tbld}/SQL_GET/postgre_henimos_get_deletedaterange                         |
+PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -p ${port}  -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' ' |
+#1.スタート日 2.削除開始日 3.削除終了日
+awk '{if($1=="'${sday}'"){print $0}}'                                          >${tmp}-get_deletedaterange
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ ! -s ${tmp}-get_deletedaterange ] && ERROR_FILE_EXIT "削除開始日と削除終了日テーブルのメンテナンスを行ってください。"
+
+
+##開始日
+stdate=$(cat ${tmp}-get_deletedaterange|selcol -c2)000000     
+
+#商品マスタ
+zcat /SYUKEI6/LV3/MST/PRODUCTS/VALID/${sday}_R.gz                              |
+selcol -c1 -c71                                                                |
+#1.JAN(20) 2.登録日時
+awk '{if($2<'${stdate}'){print $0}}'                                           |
+gzip                                                                           >${getd}/product_master.gz
+ [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# アクティブ商品
+shl=CHUPDATE_CLOCKED.GETDATA_PRODREAL_LIST.SMART
+${shld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

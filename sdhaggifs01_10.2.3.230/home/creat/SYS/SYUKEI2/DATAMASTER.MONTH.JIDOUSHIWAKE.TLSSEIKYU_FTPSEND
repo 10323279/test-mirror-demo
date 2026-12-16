@@ -1,0 +1,134 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.MONTH.JIDOUSHIWAKE.TLSSEIKYU_FTPSEND >>> TLS請求書Ⅱ自動仕訳
+# Usage : DATAMASTER.MONTH.JIDOUSHIWAKE.TLSSEIKYU_FTPSEND <YYYYMMDD>
+
+# Author :JiangLan  Date :20190627
+# Altered by: Jiang.Lan Date :20220128 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    [ $# -ne 1 ] && exit -1
+    sday=$1
+fi
+fmon=$(sdate $(sdate -m ${sday})m/-1)
+yday=$(sdate ${sday}/-1) # 昨日
+datanml="TRN_SEIKYU"
+datanmr=CF #物流フィーのデータタイプ
+datanmflg=CFTLS #物流フィー転送のflg·
+
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+    echo "Parameter DATE error:[${sday}]"
+    exit -1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                      # ログディレクトリ
+semd=${HOME}/SEMAPHORE                # セマフォディレクトリ
+shld=${HOME}/SYS/SYUKEI2              # シェルディレクトリ
+tbld=/SYUKEI2/TBL                     # 共通テーブルディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+    exit -1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)_${fmon}.${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0)_${fmon}.${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0)_${fmon}.${HOSTNAME}.ERROR.${sday}
+
+# 待ちセマフォ
+#swait -f ${semd}/DATAMASTER.MONTH.MISYUKINSHIWAKE.MASTER_.${HOSTNAME}.END.${sday} -T 2359 -D ${sday} || ERROR_EXIT
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+#:> $tmp-motodata
+#
+## 車両系請求仕訳作成_間接請求
+#shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSSEIKYU_ONE_MAKE_BUTURYUHI
+#${shld}/${shl} ${fmon}
+#[ $? -ne 0 ] && ERROR_EXIT
+#
+## TLS車両系請求仕訳作成_未収振替対象
+#shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSSEIKYU_TWO_MAKE_BUTURYUHI
+#${shld}/${shl} ${fmon}
+#[ $? -ne 0 ] && ERROR_EXIT
+#
+## 月次TRW宛請求書仕訳作成
+#shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSSEIKYU_THREE_MAKE_BUTURYUHI
+#${shld}/${shl} ${fmon}
+#[ $? -ne 0 ] && ERROR_EXIT
+#
+## 月次TRC（旧CRT宛）計算書仕訳作成
+#shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSSEIKYU_FOUR_MAKE_BUTURYUHI
+#${shld}/${shl} ${fmon}
+#[ $? -ne 0 ] && ERROR_EXIT
+#
+## TLS直接請求仕訳_元データ作成
+### shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSDAIREKUTOSEIKYU_DATA
+### ${shld}/${shl} ${fmon} $tmp-motodata
+### [ $? -ne 0 ] && ERROR_EXIT
+#
+## TLS直接請求仕訳_月次仕訳作成(20日締め)
+### shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSDAIREKUTOSEIKYU_ONE
+### ${shld}/${shl} ${fmon} $tmp-motodata
+### [ $? -ne 0 ] && ERROR_EXIT
+#
+## TLS直接請求仕訳_月次仕訳作成(末締め)
+### shl=CHUPDATE.MONTH.JIDOUSHIWAKE_TLSDAIREKUTOSEIKYU_TWO
+### ${shld}/${shl} ${fmon} $tmp-motodata
+### [ $? -ne 0 ] && ERROR_EXIT
+#
+## エラーデータチェック
+#shl=CHUPDATE.MONTH.JIDOUSHIWAKE.TLSSEIKYU_ERRCHECK
+#${shld}/${shl} ${fmon} ${datanml} ${datanmr}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+# 仕訳転送
+ftpday=$(date +%Y%m%d)
+shl=FTPSEND_FTP.MONTH.JIDOUSHIWAKE.TLSSEIKYU
+${shld}/${shl} ${ftpday} ${fmon} ${datanml} ${datanmr} ${datanmflg}
+[ $? -ne 0 ] && ERROR_EXIT
+
+## エラーデータ送信
+#shl=CHUPDATE.DAYACC.Mail_JIDOUSHIWAKE.TLSSEIKYU
+#${shld}/${shl} ${sday} ${fmon} ${datanml} ${datanmr}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+# 終了
+#rm -f $tmp-*
+exit 0

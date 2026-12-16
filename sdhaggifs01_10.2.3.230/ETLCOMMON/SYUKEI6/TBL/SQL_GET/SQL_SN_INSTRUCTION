@@ -1,0 +1,32 @@
+SELECT InstructionID
+      ,ApplicationCD
+      ,DivisionCD
+      ,LineCD
+      ,Title
+      ,BranchCD
+      ,SystemType
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,DayStart,120),' ',''),'-',''),':','') DayStart
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,DayEnd,120),' ',''),'-',''),':','') DayEnd
+      ,TimeStart
+      ,TimeEnd
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,OrderDate,120),' ',''),'-',''),':','') OrderDate
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,DeliveryDate,120),' ',''),'-',''),':','') DeliveryDate
+      ,ShelfNums
+	  ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,ActualizedDate,120),' ',''),'-',''),':','') ActualizedDate
+      ,OperationHours
+      ,OrderFlag
+      ,CenterOutportFlag
+      ,ActualizedFlag
+      ,IReturnFlag
+      ,ICountFlag
+      ,IsignFlag
+      ,ICount
+      ,Author
+      ,Maintainer
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Registered,120),' ',''),'-',''),':','') Registered
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Modified,120),' ',''),'-',''),':','') Modified
+      ,UpdateFlag
+      ,0 as delFlag
+  FROM ShelfDB.dbo.SN_Instruction WITH(NOLOCK)
+where DayStart >=convert(varchar,dateadd(day,-14,'${YYYYMMDD}'),111) 
+OR CONVERT(varchar,Modified,111) >= convert(varchar,dateadd(day,-14,'${YYYYMMDD}'),111)

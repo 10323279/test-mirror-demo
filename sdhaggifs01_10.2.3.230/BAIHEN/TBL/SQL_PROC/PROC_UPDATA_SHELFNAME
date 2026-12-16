@@ -1,0 +1,1 @@
+SELECT pricealter_pre.PROC_BAIHENMST_WKTOMST('mst_shelfname')

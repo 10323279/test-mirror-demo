@@ -1,0 +1,52 @@
+SELECT		
+	right(replicate('0',10)+cast(B.ProcessID as varchar),10) AS ProcessID	
+	,right(replicate('0',6)+cast(B.ProcessLine as varchar),6) AS ProcessLine	
+	,right(replicate('0',4)+cast(B.BranchCD as varchar),4) AS BranchCD	
+	,right(replicate('0',8)+cast(B.SupplierCD as varchar),8) AS SupplierCD	
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.OrderStartDate,112),' ',''),'-',''),':','')  AS OrderStartDate	
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.OrderEndDate,112),' ',''),'-',''),':','')  AS OrderEndDate	
+	,cast(B.MinOrderQty as varchar) AS MinOrderQty	
+	,cast(B.MaxOrderQty as varchar) AS MaxOrderQty	
+	,right(replicate('0',2)+cast(B.OrderUnit as varchar),2) AS OrderUnit	
+	,cast(B.OrderUnitQty as varchar) AS OrderUnitQty	
+	,right(replicate('0',2)+cast(B.ShippingTypeCD as varchar),2) AS ShippingTypeCD	
+	,right(replicate('0',4)+cast(B.StoreHouseCD as varchar),4) AS StoreHouseCD	
+	,cast(round(B.CostPrice,2) as varchar) AS CostPrice	
+	,cast(round(B.SalesPrice,2) as varchar) AS SalesPrice	
+	,cast(B.MdCD as varchar) AS MdCD	
+	,right(replicate('0',1)+cast(B.IsRebated as varchar),1) AS IsRebated	
+	,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(B.LimitQty,''))))=0 THEN '_'                            	
+	         ELSE                    	
+		REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(REPLACE(B.LimitQty, '　',' '),'　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') 
+               END AS LimitQty		
+	,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(B.RebateValue,''))))=0 THEN '_'                            	
+	         ELSE                    	
+		cast(round(B.RebateValue,2) as varchar)
+	END AS RebateValue	
+	,ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.RebateStartDate,112),' ',''),'-',''),':',''),'19000101') AS RebateStartDate	
+	,ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.RebateEndDate,112),' ',''),'-',''),':',''),'99999999') AS RebateEndDate	
+	,right(replicate('0',1)+cast(B.RebateType as varchar),1) AS RebateType	
+	,right(replicate('0',1)+cast(B.ReturnType as varchar),1) AS ReturnType	
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.ReturnStartDate,112),' ',''),'-',''),':','') as ReturnStartDate	
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.ReturnEndDate,112),' ',''),'-',''),':','') as ReturnEndDate	
+	,ISNULL(cast(B.SortSlipNo as varchar),'_') AS SortSlipNo	
+	,right(replicate('0',1)+cast(B.IsLimitBargain as varchar),1) AS IsLimitBargain	
+	,right(replicate('0',4)+cast(B.PurchaseGroupCD as varchar),4) AS PurchaseGroupCD	
+	,right(replicate('0',4)+cast(B.UpperCD as varchar),4) AS UpperCD	
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(B.author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author	
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(B.maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer	
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.registered,120),' ',''),'-',''),':','')  AS registered	
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,B.modified,120),' ',''),'-',''),':','')  AS modified	
+FROM TRNBRANCHPURCHASEINFO AS B WITH(NOLOCK)
+where EXISTS(
+	select 
+		* 
+	FROM 
+		Transfer_ProdImportRegInfo A 
+	where 
+		A.ProcessID=B.ProcessID 
+	AND 
+		A.ProcessLine=B.ProcessLine 
+	and 
+		A.Status=3
+	)	

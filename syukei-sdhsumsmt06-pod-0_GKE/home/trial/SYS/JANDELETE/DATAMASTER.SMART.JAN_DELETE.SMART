@@ -1,0 +1,98 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.SMART.JAN_DELETE.SMART >>> (SMART)JAN対象削除
+#
+# Usage : DATAMASTER.SMART.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-21
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 4 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+shld=/home/creat/SYS/JANDELETE
+sday=$(date +%Y%m%d)
+yday=$(sdate ${sday}d/-1)                 # 処理日昨日
+yyday=$(sdate ${sday}d/-2)                # 処理日先先日
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+syukei=$1
+address=$2
+filename=$3
+col=$4
+outd=/${syukei}/LV3/JANDELETE/OUTDATA
+backupd=/${syukei}/LV3/JANDELETE/BACKUP
+getd=/${syukei}/LV3/JANDELETE/GETDATA/TODO
+mkdir -p ${outd}
+mkdir -p ${backupd}
+mkdir -p ${getd}
+shl=CHUPDATE_CLOCKED.SMART.JAN_DELETE.SMART
+
+
+##todo.gz GCS >>>> CLOUD
+#shl=CHUPDATE_CLOCKED.SMART_GET_TO_DO_DATA.FROMGCS.SMART
+#${shld}/${shl} "TODO" ${syukei}
+#[ $? -ne 0 ] && ERROR_EXIT
+[ -s ${getd}/todo.gz ] || ERROR_EXIT                                                                  
+
+
+if echo ${filename} | grep -q "{TEN}"; then
+  ##店舗別
+  newfile_address1=$(echo ${filename}|sed 's/{TEN}/ /g'|selcol -c1)
+  newfile_address2=$(echo ${filename}|sed 's/{TEN}/ /g'|selcol -c2)
+
+  ls ${address}/${newfile_address1}                                            |
+  tov                                                                          |
+  awk '{print "'${syukei}'","'${address}'","'${newfile_address1}'"$1"'${newfile_address2}'","'${col}'"}'    >${tmp}-store
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  #cat ${tmp}-store
+
+  #並行実行
+  if [ -s ${tmp}-store ] ; then
+    cat ${tmp}-store                                                           |
+    #1.address 2.filename
+    sparallel -n12 ${shld}/${shl}:%1%2%3%4                                     >${tmp}-hose-ret
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    [ $(awk '$5=="ERROR"' ${tmp}-hose-ret | rowc) -eq 0 ] || ERROR_EXIT
+  fi
+else
+  ${shld}/${shl} ${syukei} ${address} ${filename} ${col}
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

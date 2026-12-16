@@ -1,0 +1,2 @@
+/*NO LOAD BALANCE*/ delete FROM public.tm_lacksurvey
+ WHERE to_date(modified,'yyyy-mm-dd')<=to_date(to_char(('${YYYYMMDD}'::timestamp +'-90 days'),'yyyy-mm-dd'),'yyyy-mm-dd');

@@ -1,0 +1,108 @@
+#!/bin/bash -xv
+#
+#   CHUPDATE_TANPIN.DAYDM.ALLSIRE >>>単品別仕入作成
+#   入力パラメータYYYYMMDDの日単位で
+#   L3のデータを作成する(全件)
+#
+# Usage : CHUPDATE_TANPIN.DAYDM.ALLSIRE YYYYMMDD
+#
+# Written by Guo Jinxing /Date:20131028
+# Altter  by Liu Xiaosha /Date:20150920
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+yday=$(sdate   ${sday}/-1)
+tbld=/SYUKEI5/TBL                                  # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                                  # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3/SIRE                                  # Level3ディレクトリ
+daytime=$(date +%Y%m%d%H%M%S)
+shld=${HOME}/SYS
+alldaylistd=ALLSIRE_DAYLIST             #対象ディーリスト
+siremeisaid=ALLSIRE_MEISAI               #仕入明細ディレクトリ
+hibetutanpind=HIBETU_TANPIN_SIRE      #日別ディレクトリ
+upday=$(date +%Y%m%d)
+
+[ ${sday} -ne "19000102" ] && alldaylistd=ALLSIRE_DAYLIST_PART
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#フォルダー事前に作成
+#仕入れ関連フォルダ作成
+mkdir -p ${lv3d}/${hibetutanpind}
+
+#バンドル取得
+cat ${tbld}/BUNDLEID_PRODUCTCD_IRISU                                         |
+#1:子JAN、2:親JAN、3:入数
+selcol -c2 -c1 -c3                                                           |
+#1:親JAN、2:子JAN、3:入数
+#JAN登録日付付け、ない場合00000000000000をつける
+hrjoin -i00000000000000 -k2 ${tbld}/JAN_TOUROKUDAY -                         |
+ssort -k1@3@2                                                                |
+lstrow -k1                                                                   |
+selcol -c1,2 -c4                                                             |
+ssort -k1                           >${tmp}-bundle
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+:> ${tmp}-daylist
+#日別単品別仕入
+zcat ${lv3d}/${alldaylistd}/${sday}.gz                                       |
+while read day;do
+    :>${tmp}-siremeisaid
+    zcat ${lv3d}/${siremeisaid}/${day}.gz				     |
+    selrow -e '$12!=31&&$12!=30' 			                     |
+    head -1                        >  ${tmp}-siremeisaid
+
+    if [ -s ${tmp}-siremeisaid ]; then
+    echo ${day}                                >> ${tmp}-daylist
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+
+: ;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#######仕入れリスト作成
+#ディーリスト取得
+
+#単品日別データ並列処理
+zcat ${lv3d}/${alldaylistd}/${sday}.gz					     |
+awk '{print "'${upday}'","'${tmp}'",$1}'					     |
+sparallel -n10 ${shld}/CHUPDATE_TANPIN_SIRE_HIBETU.DAYDM.ALLSIRE.SPARAL:%1%2%3 >${tmp}-sprst
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ $(awk '$4=="ERROR"' $tmp-sprst | rowc) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+exit 0

@@ -1,0 +1,152 @@
+#!/bin/bash -xv
+#
+# DISTRI_DATA.DAYSK.HANBAISYOREKIN >>> 販売奨励金転送
+# Usage : DISTRI_DATA.DAYSK.HANBAISYOREKIN [YYYYMMDD]
+#Param :  YYYYMMDD:実行日
+# Written by 2200837wenchunyan / Date : 20180219
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI1/TBL                        # 共通テーブルディレクトリ
+lv3d=/SYUKEI1/LV3                        # Level3ディレクトリ
+path="MISYUKIN/BUTURYUHICALC"
+jobgrp=SYUKEI1                           # jobgroup
+username=creat                           # ユーザー
+tblst=LIST.DISTRI.DAY.HANBAISYOREKIN
+
+cloudshld=${HOME}/SYS                                #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+
+yday=$(sdate ${sday}/-1)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_$(date +%H%M%S)
+  rm -rf ${semd}/$(basename $0)_${sday}_$(date +%H%M%S).${HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_$(date +%H%M%S)
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}_$(date +%H%M%S).${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}_$(date +%H%M%S).${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+rm -f ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}_$(date +%H%M%S)
+
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}_$(date +%H%M%S).${HOSTNAME}.LOCK
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${lv3d}/${path}
+
+#Cloud Shell実行
+shl=DISTRI_DATA.DAYSK.HANBAISYOREKIN
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${sday}
+[ $? -ne 0 ] && ERROR_EXIT
+
+rclone move -v gs:${gcsd}/SCPSEND/${path}/TDFEESHIP_${sday}.gz ${lv3d}/${path}/
+[ $? -ne 0 ] && ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/${path}/BUTURYUFEE_${sday}.gz ${lv3d}/${path}/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/MISYUKIN/TBL/MST_TAXRATE ${lv3d}/MISYUKIN/TBL/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/MISYUKIN/TBL/MST_TAXCODERATE ${lv3d}/MISYUKIN/TBL/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/MISYUKIN/TBL/MSTACCOUNTDATE ${lv3d}/MISYUKIN/TBL/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/MISYUKIN/TBL/HANBAISRK_MSTACCOUNTDATE ${lv3d}/MISYUKIN/TBL/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/MISYUKIN/TBL/VENDER_NAME ${tbld}/
+[ $? -eq 0 ] || ERROR_EXIT
+rclone move -v gs:${gcsd}/SCPSEND/MISYUKIN/TBL/TEN_NAME ${tbld}/
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+##ファイル送信リスト作成
+#awk '$1!~/^#/{print $1,$2,$3}' ${tbld}/${tblst}             >${tmp}-tbl
+#1:配信先JOBGROUP 2:データ配信先 3:処理END配信先
+#EIGYOUJISEKI /RCV/DATA /RCV/SEMAPHORE
+#[ $? -eq 0 ] || exit 1
+
+##ファイル送信リスト作成
+#kuniq -k1 ${tmp}-tbl                                                          |
+#1:配信先JOBGROUP
+#while read job ; do
+#  svctl -ctrl C -job ${job} -print host                                       |
+#  awk '{print "'${job}'",$1}'                                                 |
+#  sort -k1                                                                    |
+#  crossjoin -k1 - <(sort -k1 ${tmp}-tbl)
+#: ; done                                                              >${tmp}-list
+#1:配信先JOBGROUP 2:配信先IP 3:データ配信先 4:処理END配信先
+#EIGYOUJISEKI SDHDSSSCM01 /RCV/DATA /RCV/SEMAPHORE
+#[ $? -eq 0 ] || ERROR_EXIT
+
+## 配信(通常配信) 正サーバーのみに転送
+#touch $tmp-sem
+#cat $tmp-list |
+#selcol -c2,4  |
+#while read toip fileurl fileurlend ; do
+#  if [ $(svctl -ctrl C -host ${toip} -print msflg) == "M"  ] ; then
+#      scp ${lv3d}/${path}/TDFEESHIP_${sday}.gz ${username}@${toip}:${fileurl}/TDFEESHIP_${sday}.gz < /dev/null
+#      [ $? -eq 0 ] || ERROR_EXIT
+#      scp $tmp-sem ${username}@${toip}:${fileurlend}/TDFEESHIP_${sday}.gz.END < /dev/null
+#      [ $? -eq 0 ] || ERROR_EXIT
+#  fi
+#: ;done
+
+[ -e ${lv3d}/${path}/TDFEESHIP_${yday}.gz ] && rm ${lv3d}/${path}/TDFEESHIP_${yday}.gz
+[ -e ${lv3d}/${path}/BUTURYUFEE_${yday}.gz ] && rm ${lv3d}/${path}/BUTURYUFEE_${yday}.gz
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}_$(date +%H%M%S).${HOSTNAME}.LOCK
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_$(date +%H%M%S)
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

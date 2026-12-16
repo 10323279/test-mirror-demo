@@ -1,0 +1,9 @@
+#/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#
+# DBGET.DAYSM.ITEMMASTER 用 処理マスタリスト
+# 1:マスタ名 2:SQL文(抽出) 3:SQL文(一時作成) 4:SQL文(トラン更新) 5:SQL文(一時削除)
+# 6:出力レイアウト 7:処理時刻 8:コメント
+#
+#/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+ITEMS ITEMSSQL ITEMSTMPSQL ITEMSUPDATESQL ITEMSTMPDELSQL ITEMSLAYOUT 1800 品目マスタ
+ITEMPRODUCT ITEMPRODUCTSQL ITEMPRODUCTTMPSQL ITEMPRODUCTUPDATESQL ITEMPRODUCTTMPDELSQL ITEMPRODUCTLAYOUT 1800 品目商品マスタ

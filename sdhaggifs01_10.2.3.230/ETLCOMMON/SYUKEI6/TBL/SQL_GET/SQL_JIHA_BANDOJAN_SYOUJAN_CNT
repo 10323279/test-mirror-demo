@@ -1,0 +1,11 @@
+SELECT		
+    right(replicate('0',20)+cast(JAN as varchar),20) AS JAN,
+    right(replicate('0',20)+cast(SKUJAN as varchar),20) AS SKUJAN,	
+    ISNULL(cast(BundleQty as varchar),'_') AS BundleQty,	
+    cast('system' as varchar) AS author,	
+    cast('system' as varchar) AS maintainer,	
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,getdate(),120),' ',''),'-',''),':','')  AS registered ,	
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,getdate(),120),' ',''),'-',''),':','')  AS modified	
+FROM		
+    CAOLogic.dbo.CAOR_BundleList WITH(NOLOCK)	
+

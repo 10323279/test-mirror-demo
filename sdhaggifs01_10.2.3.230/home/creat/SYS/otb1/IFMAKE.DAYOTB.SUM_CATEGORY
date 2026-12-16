@@ -1,0 +1,112 @@
+#!/bin/bash -xv
+#IFMAKE.DAYOTB.SUM_CATEGORY >>>SmartかDBへ カテゴリOTBデータ転送
+# Usage : IFMAKE.DAYOTB.SUM_CATEGORY <YYYYMMDD> flgname
+
+# Written by:liujianfen   /Date: 20150414
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 引き数の確認
+[ $# -eq 3 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/OTB/LV3            # Level3ディレクトリ
+thisday=$(date +%Y%m%d)
+smon=${1:0:6} #★★★★★★★会計年月指定
+now=$(date +%Y%m%d%H%M%S)
+flgname=$2
+tmpd=$3
+
+myjob=otb1
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${myjob}/SCPSEND
+rcvd=/RCV/GCS/${myjob}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+if [ ${flgname} == "KANGEN" ]; then
+  path="SUM_TCM_CATEGORY_SUM"
+  db="TCMPL"
+  subject="日曜実数(売価還元法版)転送結果"         #タイトル
+elif [ ${flgname} == "HANBAI" ]; then
+  path="SUM_TCM_CATEGORY_SUM_HANBAIARARI"
+  db="ManageTCMPL"
+  subject="日曜実数(販売荒利版)転送結果"         #タイトル
+else
+  { echo "Parameter error:[$2]" ; exit 1 ; }
+fi
+
+dbservername="SDHWINTMP" #本番
+
+dbserver=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c4)
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部分
+#/////////////////////////////////////////////////////////////////////////
+
+#★★★★★★★★★★TCM_棚_管理会計年月報告書_棚
+
+##GCSからデータを中継サーバーに取得
+rclone copy -v gs:${gcsd}/${path}/${smon}.gz ${rcvd}/${path}/ < /dev/null 
+
+#既存ファイル削除
+mkdir -p ${tmp}/otb${smon}
+
+zcat ${rcvd}/${path}/${smon}.gz                                            |
+#1:会計年月 2:店舗CD 3:ゾーニングCD 4:部門CD 5:カテゴリCD 6:棚FLG 7:曜日
+#8:納品数 9:返品SKU数 10:返品数 11:返品ベンダー数 12:POS売変数 13:廃棄SKU数
+#14:廃棄数 15:申請売変数 16:売上SKU数 17:売上数 18:SKU数
+#
+fmtfloat -c2,7                                                                 |
+awk '{print $0,"'${now}'"}'                                                    |
+fsplit ${tmp}/otb${smon}/%2
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#既存データ削除
+#sqlcmd -S ${dbserver} -U ${user} -P ${pawd} -d ${db} -Q "truncate table TB_LHA_IFCategoryOTBBaseData"
+echo "truncate table TB_LHA_IFCategoryOTBBaseData"                          >${tmp}-trsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jrun.jar -s${dbserver}:${db}:${user}:${pawd} -q${tmp}-trsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#データ転送
+cd ${tmp}/otb${smon}
+ls -1 |while read ten;do dbset -C ${dbserver} -d ${db} -t TB_LHA_IFCategoryOTBBaseData ${ten} :;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#転送件数取得
+echo "select count(1) from TB_LHA_IFCategoryOTBBaseData"                   >${tmp}-cosql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jd2s.jar -s${dbserver}:${db}:${user}:${pawd} -q${tmp}-cosql               >${tmpd}-dbcount
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

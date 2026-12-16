@@ -1,0 +1,79 @@
+#!/bin/bash -xv
+#
+# BUTURYUHI_SIME.TOUROKU >>物流フィーの確定入力_検索
+# Usage : BUTURYUHI_SIME.TOUROKU <YYYYMMDD>
+#
+# Written by chen.baoliang /Date : 2015.11.19
+# Modify by liu.meijun /Date : 2016.10.19
+# Modify by liu.meijun /Date : 2016.10.20
+# Modify by liu.meijun /Date : 2016.10.24
+# Modify by liu.meijun /Date : 2016.10.29
+# Modified by xing.fengzhang 20170523 物流費計算締め日時更新
+# Modified by chenbaoliang 20171030 取引費日々化の対応
+# Modified by chenbaoliang /Date:2019.06.01 最適化並行行稼働
+# Modified by chen.baoliang / Date: 2019.08.22 物流費最適化の切替
+# Modified by chen.baoliang / Date: 2020.03.18 lstd -k1,12 キーの問題
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#ログディレクトリ定義
+logd=/home/creat/LOG
+
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 変数の定義
+HOME=/home/creat
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+cloudshld=/home/trial/AP/MISYUKIN/CGI                #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+
+lv3d=/SYUKEI1/LV3
+mskd=${lv3d}/MISYUKIN                                # 未収金ディレクトリ
+tbld=${mskd}/TBL
+
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     if [ $1 -eq 0 ]; then
+        echo "error: この締月は確定していました。"
+     else
+        echo "error: $1 まだ生成してありません。確認してください。"
+     fi
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#Cloud Shell実行
+shl=BUTURYUHI_SIME.TOROKU
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+rclone move -v gs:${gcsd}/DBSEND/MISYUKIN/TBL/MSTACCOUNTDATE ${tbld}/
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${smon}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${smon}.${HOSTNAME}.END.${sday}
+
+# 終了
+#rm -rf $tmp-*
+exit 0

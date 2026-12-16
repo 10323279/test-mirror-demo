@@ -1,0 +1,41 @@
+SELECT	
+	right(replicate('0',10)+cast(ProcessID as varchar),10) AS ProcessID
+	,right(replicate('0',6)+cast(ProcessLine as varchar),6) AS ProcessLine
+	,right(replicate('0',4)+cast(PurchaseGroupCD as varchar),4) AS PurchaseGroupCD
+	,right(replicate('0',8)+cast(SupplierCD as varchar),8) AS SupplierCD
+	,right(replicate('0',2)+cast(ShippingTypeCD as varchar),2) AS ShippingTypeCD
+	,right(replicate('0',4)+cast(StoreHouseCD as varchar),4) AS StoreHouseCD
+	,cast(round(CostPrice,2)as varchar) AS CostPrice
+	,right(replicate('0',1)+cast(IsRebated as varchar),1) AS IsRebated
+	,ISNULL(cast(round(RebateValue,2)as varchar),'_') AS RebateValue
+	,ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,RebateStartDate,112),' ',''),'-',''),':',''),'19000101') AS RebateStartDate
+	,ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,RebateEndDate,112),' ',''),'-',''),':',''),'99999999') AS RebateEndDate
+	,right(replicate('0',1)+cast(RebateType as varchar),1) AS RebateType
+	,ISNULL(cast(LimitQty as varchar),'_') AS LimitQty
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,OrderStartDate,112),' ',''),'-',''),':','') as OrderStartDate
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,OrderEndDate,112),' ',''),'-',''),':','') as OrderEndDate
+	,cast(MaxOrderQty as varchar) AS MaxOrderQty
+	,cast(MinOrderQty as varchar) AS MinOrderQty
+	,cast(MdCD as varchar) AS MdCD
+	,ISNULL(cast(SortSlipNo as varchar),'_') AS SortSlipNo
+	,right(replicate('0',1)+cast(ReturnType as varchar),1) AS ReturnType
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,ReturnStartDate,112),' ',''),'-',''),':','') as ReturnStartDate
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,ReturnEndDate,112),' ',''),'-',''),':','') as ReturnEndDate
+	,right(replicate('0',1)+cast(IsLimitBargain as varchar),1) AS IsLimitBargain
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS author
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS maintainer
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS registered
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS modified
+FROM trnPurchaseGroupProducts WITH(NOLOCK)	
+where EXISTS(
+	select 
+		* 
+	FROM 
+		Transfer_ProdImportRegInfo 
+	where 
+		Transfer_ProdImportRegInfo.ProcessID=trnPurchaseGroupProducts.ProcessID 
+	AND 
+		Transfer_ProdImportRegInfo.ProcessLine=trnPurchaseGroupProducts.ProcessLine 
+	and 
+		Transfer_ProdImportRegInfo.Status=3
+	)

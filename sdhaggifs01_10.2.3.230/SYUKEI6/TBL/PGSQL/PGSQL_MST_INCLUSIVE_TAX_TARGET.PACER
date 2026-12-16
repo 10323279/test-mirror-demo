@@ -1,0 +1,13 @@
+TRUNCATE TABLE SCHEMA.mst_inclusive_tax_target ;
+INSERT INTO SCHEMA.mst_inclusive_tax_target
+SELECT
+    branchcd
+  , linecd
+  , taxflag
+  , maintainer
+  , modified
+FROM
+    rcv_coresaver.wrk_mst_inclusive_tax_target
+WHERE 
+    delflag = 0 ;
+

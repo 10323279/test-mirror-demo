@@ -1,0 +1,24 @@
+SELECT	
+	right(replicate('0',10)+cast(BizTalksID as varchar),10) AS 処理ID
+	,right(replicate('0',6)+cast(DetailID as varchar),6) AS 処理明細ID
+	,right(replicate('0',4)+cast(BranchCD as varchar),4) AS 店舗CD
+	,right(replicate('0',20)+cast(ProductCD as varchar),20) AS 商品CD
+	,cast(StandingOrderType as varchar) AS 継続発注区分
+	,right(replicate('0',1)+cast(SpecialType as varchar),1) AS 特売区分
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS 登録担当者
+	,REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') AS 更新担当者
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,registered,120),' ',''),'-',''),':','')  AS 登録日時
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,modified,120),' ',''),'-',''),':','')  AS 更新日時
+FROM TrnIFBranchSpecialType WITH(NOLOCK)	
+WHERE EXISTS(
+	SELECT 
+		* 
+	FROM 
+		Transfer_ProdImportRegInfo A 
+	where 
+		A.ProcessID=TrnIFBranchSpecialType.BizTalksID 
+	AND 
+		A.ProcessLine=TrnIFBranchSpecialType.DetailID 
+	and 
+		A.Status=3
+)

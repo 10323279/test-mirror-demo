@@ -1,0 +1,96 @@
+#!/bin/bash -xv
+#
+# DISTRI_SEISENPC.DAYSK.ALLSIRE_MEISAI.SMART >>> SEISENPCへ仕入明細送信
+# Usage : DISTRI_SEISENPC.DAYSK.ALLSIRE_MEISAI.SMART <YYYYMMDD>
+#
+# Written by Jiang.Lan /Date:20230221
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI5/LV3
+sndjob=SEISENPC
+rcvlv3d=/SEISENPC/LV3
+rcvsemd=/RCV/SEMAPHORE
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+# date
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+rm -f ${semd}/*$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 転送リスト存在するかどうかチェックする
+[ -e ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz ]|| ERROR_EXIT "転送リスト取得失敗"
+
+# 送信処理
+svctl -ctrl C -job ${sndjob} -print host 2>/dev/null                        |
+# 送信対象SV
+while read tohost; do
+  zcat ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz                              |
+  # 1:納品日
+  while read siredate ;  do
+    scp ${lv3d}/SIRE/ALLSIRE_MEISAI/${siredate}.gz ${tohost}:${rcvlv3d}/ALLSIRE_MEISAI/${siredate}.gz < /dev/null    
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ転送失敗"
+  :;done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ転送失敗"
+  # 終了セマフォを配信先サーバへ
+  touch ${rcvsemd}/ALLSIRE_MEISAI.${sday}
+  scp ${rcvsemd}/ALLSIRE_MEISAI.${sday} ${tohost}:${rcvsemd}/ALLSIRE_MEISAI.${sday} < /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT "終了セマフォ転送失敗"
+
+  scp ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz ${tohost}:${rcvlv3d}/ALLSIRE_DAYLIST/${sday}.gz < /dev/null
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ転送失敗"
+
+  touch ${rcvsemd}/ALLSIRE_DAYLIST.${sday}
+  scp ${rcvsemd}/ALLSIRE_DAYLIST.${sday} ${tohost}:${rcvsemd}/ALLSIRE_DAYLIST.${sday} < /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT "終了セマフォ転送失敗"
+
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

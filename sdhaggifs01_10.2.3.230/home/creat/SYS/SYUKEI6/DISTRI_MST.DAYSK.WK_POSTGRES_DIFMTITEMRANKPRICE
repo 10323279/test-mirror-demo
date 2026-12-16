@@ -1,0 +1,109 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_POSTGRES_DIFMTITEMRANKPRICE:集計から生鮮非生鮮商品ランク別売価マスタデータPostgresへ転送
+#
+# Usage :DISTRI_MST.DAYSK.WK_POSTGRES_DIFMTITEMRANKPRICE <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Sun.Yanjun  Date :20171003
+# updater:taroura  Date :20180503  [f_target],[seq]列を追加
+														
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+														
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+														
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="POSTGRES"'|selcol -c4)
+db=commondb
+tbl_in=rcv_coresaver.wrk_trans_MtItemRankPrice
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+file=MST_PROD_PRORANKPRICE
+file2=wrk_trans_MtItemRankPrice
+														
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+														
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+														
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+														
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+:>${tmp}-data														
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz        |
+#1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.売価ランクコード 6.売価(税抜)
+#7.売価(税込) 8.商談ID 9.削除フラグ 10.登録日 11.登録時分秒 12.登録者コード
+#13.登録機能コード 14.登録操作コード 15.更新日 16.更新時刻 17.更新者コード 18.更新機能コード
+#19.更新操作コード20.商品属性用組織区分21.組織コード22.ストコン名称23.参考原価（税抜）1000倍 24.参考原価（税込）1000倍 25.任意グループコード 26.ストコン対象フラグ 27.並び順
+#--------------------------------------非生鮮-------------------------------------------------------
+selrow -e '$4!="_"'                         |
+awk '{print $1,$2,$3,$4=="_"?"0":$4,$5=="_"?"0":$5,$20=="_"?"3":$20==""?"3":$20,$6,$7,$26,$27,$8=="_"?"0":$8,$9,$10,\
+      length($11)<5?"00:"substr($11,1,2)":"substr($11,3,2):length($11)<6?"0"substr($11,1,1)":"substr($11,2,2)":"substr($11,4,2):substr($11,1,2)":"substr($11,3,2)":"substr($11,5,2),\
+$12,$13,$14,$15,\
+     length($16)<5?"00:"substr($16,1,2)":"substr($16,3,2):length($16)<6?"0"substr($16,1,1)":"substr($16,2,2)":"substr($16,4,2):substr($16,1,2)":"substr($16,3,2)":"substr($16,5,2),\
+$17,$18,$19}' |
+kuniq -k1,22       >${tmp}-data
+#1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.売価ランクコード 6.商品属性用組織区分ID 7.売価(税抜)
+#8.売価(税込) 9.ストコン対象フラグ 10.並び順 11.商談ID 12.削除フラグ  13.登録日 14.登録時分秒 15.登録者コード
+#16.登録機能コード 17.登録操作コード 18.更新日 19.更新時刻 20.更新者コード 21.更新機能コード
+#22.更新操作コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#-------------------------------------生鮮--------------------------------------------------------
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz      |
+selrow -e '$4=="_"'                               |
+awk '{print $1,$2,$3,$21,$5=="_"?"0":$5,$20=="_"?"0":$20==""?"0":$20,$6,$7,$26,$27,$8=="_"?"0":$8,$9,$10,\
+      length($11)<5?"00:"substr($11,1,2)":"substr($11,3,2):length($11)<6?"0"substr($11,1,1)":"substr($11,2,2)":"substr($11,4,2):substr($11,1,2)":"substr($11,3,2)":"substr($11,5,2),\
+$12,$13,$14,$15,\
+     length($16)<5?"00:"substr($16,1,2)":"substr($16,3,2):length($16)<6?"0"substr($16,1,1)":"substr($16,2,2)":"substr($16,4,2):substr($16,1,2)":"substr($16,3,2)":"substr($16,5,2),\
+$17,$18,$19}' |
+kuniq -k1,22       >>${tmp}-data
+#1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.売価ランクコード 6.商品属性用組織区分ID 7.売価(税抜)
+#8.売価(税込) 9.ストコン対象フラグ 10.並び順 11.商談ID 12.削除フラグ  13.登録日 14.登録時分秒 15.登録者コード
+#16.登録機能コード 17.登録操作コード 18.更新日 19.更新時刻 20.更新者コード 21.更新機能コード
+#22.更新操作コード
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+										
+echo " select * from rcv_coresaver.proc_newmddeltable('${file2}')" >$tmp-sql-truncate
+
+#データ挿入
+jd2s_pg.jar -P -s${server}:${db}:${user}:${pawd} -q$tmp-sql-truncate
+[ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+
+if [ -s ${tmp}-data ] ;then
+  jdfs_pg.jar -P -s${server}:${db}:${tbl_in}:${user}:${pawd} -f${tmp}-data
+  [ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+fi
+#///////////////////////////////////////////////////////////////////////////////////////////////
+														
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

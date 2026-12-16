@@ -1,0 +1,353 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_GROUPVOLUME_ERRORSET.PROMOTION.DOWNLOAD >>> PROMOTION 全店別設定データ発注単位比較データ加工
+#//Usage :CHUPDATE_GROUPVOLUME_ERRORSET.PROMOTION.DOWNLOAD <lablename> <usercd> <themecd> <markcd>
+#time  ./CHUPDATE_GROUPVOLUME_ERRORSET.PROMOTION.DOWNLOAD GROUPVOLUME_ERRORSET 10004314 21 0
+#全markecd   time ./CHUPDATE_GROUPVOLUME_ERRORSET.PROMOTION.DOWNLOAD GROUPVOLUME_ERRORSET 10004314 21 -1
+#/作成課題：50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20200813
+#/作成者　：jianghuifen
+#/作成内容：設定データ発注単位比較csvダウンロード用
+#/-----------------------------------------------------
+#/作成課題: 50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20201020
+#/修正者　：Xiexiaodan
+#/修正内容:1.group、明細2 列追加
+#/         2.テーマ展開期間=>テーマgroup/テーマjan展開期間
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 4 ] ; then
+   lablename=$1
+   usercd=$2
+   inthemcd=$3
+   inmarkcd=$4
+else
+    exit 1
+fi
+
+sday=$(date +%Y%m%d)
+jikan=$(date +%Y%m%d%H%M%S)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+dbgetlist=LIST.PROMOTIONDBGET_PG.WEBSELECT.IF
+download=/home/trial/APDATA/PROMOTION_DOWNLOAD
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${jikan}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+#${lv2d}/SETMASTER/${sday}/STD_PROMOTION_THEMESET.${sday}.gz
+#${lv2d}/SETMASTER/${sday}/STD_PROMOTION_THEMEGROUP.${sday}.gz
+#${lv2d}/SETMASTER/${sday}/STD_PROMOTION_THEMEITEMSET.${sday}.gz
+#${lv2d}/SETMASTER/${sday}/BRANCHGROUP_DETAIL_BRANCH.${sday}.gz
+#${lv2d}/SETMASTER/${sday}/BRANCHGROUP_DETAIL_BRANCH_SECOND.${sday}.gz
+${tbld}/JAN_TTEN_HATYUTANISU.mat
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//DBサーバー管理ファイル
+cat /home/DB/SQLSVR_CONN                |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+cln                                     |
+awk '$1!~/^#/{print $1,$2,$3,$4}'       |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+kuniq -k1,4                              >${tmp}-config-dbsv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#${usercd}代替
+:>${tmp}-dbget
+if [ ${inmarkcd} -eq -1 ];then
+   #全markcd
+   cat ${tbld}/DBGET_PG/STD_PROMOTION_${lablename}_DOWNLOAD       |
+   sed 's/{themcd}/'${inthemcd}'/g;s/{markcd}/markcd/g;'          >${tmp}-dbget
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   cat ${tbld}/DBGET_PG/STD_PROMOTION_${lablename}_DOWNLOAD       |
+   sed 's/{themcd}/'${inthemcd}'/g;s/{markcd}/'${inmarkcd}'/g;'   >${tmp}-dbget
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#//データファイルのリスト作成
+:>${tmp}-dbdata
+cat ${tbld}/${dbgetlist}                |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.DB
+cln                                     |
+awk '$1!~/^#/&&$1=="'${lablename}'"{print}' |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.DB
+#一つラベルは1件だけ有効する
+head -1                                 |
+hrjoin_default -k2 -i@ -M4 ${tmp}-config-dbsv - |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.IP 4.ユーザ 5.パスワード 6.DB
+selcol -c1 -c3 -c6 -c4,5                |
+#1.表示ラベル 2.IP 3.DB 4.ユーザ 5.パスワード
+while read labelfile IP DB user password ;do
+      #DBGETデータ取得
+      #retry -r4 -w60 'jd2s_pg -P -s'${IP}':'${DB}':'${user}':'${password}' -q '${tbld}/DBGET_PG/${labelfile} >${tmp}-dbdata 2>${tmp}-error-dbget
+      retry -r2 -w5 'jd2s_pg -P -s'${IP}':'${DB}':'${user}':'${password}' -q '${tmp}-dbget >${tmp}-dbdata 2>${tmp}-error-dbget
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat << FIN | awk '$1!~/^#/{print $1,$2}' >${tmp}-filelist
+STD_PROMOTION_THEMESET                 ${tmp}-themesettmp
+STD_PROMOTION_THEMEGROUP               ${tmp}-themegrouptmp
+STD_PROMOTION_THEMEITEMSET             ${tmp}-themeitemtmp
+BRANCHGROUP_DETAIL_BRANCH              ${tmp}-branchgroupdetailtmp
+BRANCHGROUP_DETAIL_BRANCH_SECOND       ${tmp}-branchgroupdetail_secondtmp
+FIN
+
+cat ${tbld}/${dbgetlist}              |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.DB
+cln                                   |
+hijoin -k1 ${tmp}-filelist -          |
+#1.表示ラベル 2.データ保存ファイル 3.データ元 4.DB
+hrjoin_default -k3 -i@ -M4 ${tmp}-config-dbsv - |
+#1.表示ラベル 2.データ保存ファイル 3.データ元 4.IP 5.ユーザ 6.パスワード 7.DB
+while read labelfile labelfile_tmp flg IP user password DB ;do
+    :>${labelfile_tmp}
+    retry -r2 -w5 'jd2s_pg -P -s'${IP}':'${DB}':'${user}':'${password}' -q '${tbld}/DBGET_PG/${labelfile} >${labelfile_tmp} 2>>${tmp}-error-dbget
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#発注単位と比較
+if [ -s ${tmp}-error-dbget ];then
+  echo "データ取得エラーがある"
+  exit 1
+else
+  #CHUPDATE_STDVOLUMESET.DAYJHX.CONFIG参照
+  #STD_PROMOTION_THEMESET STD_PROMOTION_THEMEGROUP BRANCHGROUP_DETAIL_BRANCH 朝のDBGET結果を参照する
+
+  #//テーマ
+  #zcat ${lv2d}/SETMASTER/${sday}/STD_PROMOTION_THEMESET.${sday}.gz         |
+  cat ${tmp}-themesettmp                                                   |
+  # 1.テーマCD 2.テーマName 3.登録者 4.登録flg 5.展開開始日 6.展開終了日 7.登録時間 8.更新者 9.更新時間
+  selcol -c1 -c4                                                           |
+  # 1.テーマCD 2.登録flg
+  fmtfixed -w20 -c1                                                        |
+  # 1.テーマCD(20桁) 2.登録flg
+  ssort -k1                                                                >${tmp}-themeset
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #//テーマグループ
+  #zcat ${lv2d}/SETMASTER/${sday}/STD_PROMOTION_THEMEGROUP.${sday}.gz       |
+  cat ${tmp}-themegrouptmp                                                 |
+  #1.テーマcd 2.GROUPCD 3.展開開始日 4.展開終了日
+  selcol -c1,4                                                             |
+  #1.テーマcd 2.GROUPCD 3.展開開始日 4.展開終了日
+  fmtfixed -w20 -c1                                                        |
+  #1.テーマcd(20桁) 2.GROUPCD 3.展開開始日 4.展開終了日
+  ssort -k1,2                                                              >${tmp}-themegroup
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #//テーマ設定
+  #zcat ${lv2d}/SETMASTER/${sday}/STD_PROMOTION_THEMEITEMSET.${sday}.gz     |
+  cat ${tmp}-themeitemtmp                                                  |
+  #1.テーマcd 2.JAN 3.展開開始日 4.展開終了日 5.登録者CD 6.登録日 7.更新者ID 8.更新日
+  selcol -c1,4                                                             |
+  #1.テーマcd 2.JAN 3.展開開始日 4.展開終了日
+  fmtfixed -w20 -c1                                                        |
+  #1.テーマcd(20桁) 2.JAN 3.展開開始日 4.展開終了日
+  ssort -k1,2                                                              >${tmp}-themejan
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #//グループCD_ミニグループCD_店CD
+  #zcat ${lv2d}/SETMASTER/${sday}/BRANCHGROUP_DETAIL_BRANCH.${sday}.gz      |
+  cat ${tmp}-branchgroupdetailtmp                                          |
+  #1.グループ 2.グループ明細 3.店 4.登録日付 5.登録者
+  selcol -c1,3                                                             |
+  #1.グループ 2.グループ明細 3.店
+  ssort -k1,3                                                              >${tmp}-branchgroupdetail
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #//グループCD_ミニグループCD_ミニグループCD2_店CD
+  #zcat ${lv2d}/SETMASTER/${sday}/BRANCHGROUP_DETAIL_BRANCH_SECOND.${sday}.gz      |
+  cat ${tmp}-branchgroupdetail_secondtmp                                   |
+  #1.グループ 2.グループ明細 3.グループ明細2 4.店 5.登録日付 6.登録者
+  selcol -c1,4                                                             |
+  #1.グループ 2.グループ明細 3.グループ明細2 4.店
+  ssort -k1,4                                                                >${tmp}-branchgroupdetail_second
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #発注単位比較
+  cat ${tmp}-dbdata                                                        |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  selcol -c1,15 -c2,3 -c2 -c2 -c4,6                                        |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd 17.jancd 18.テーマcd 19.テーマcd 20.group 21.groupdetailcd 22.groupdetailcd2
+  fmtfixed -w20 -c16 -c18,19                                               |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.テーマcd(20桁) 19.テーマcd(20桁) 20.group 21.groupdetailcd 22.groupdetailcd2
+  ssort -k18,20                                                            |
+  #//データ有效性 =>データ減少
+  ijoin -k18 ${tmp}-themeset                                               |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.テーマcd(20桁) 19.登録flg 20.テーマcd(20桁) 21.group 22.groupdetailcd 23.groupdetailcd2
+  ijoin -k20,21 ${tmp}-themegroup                                          |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.テーマcd(20桁) 19.登録flg 20.テーマcd(20桁) 21.group 22.展開開始日(group) 23.展開終了日(group)
+  #24.groupdetailcd 25.groupdetailcd2
+  ssort -k16,17                                                            |
+  ijoin -k16,17 ${tmp}-themejan -                                          |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.展開開始日(jan) 19.展開終了日(jan) 20.テーマcd(20桁) 21.登録flg
+  #22.テーマcd(20桁) 23.group 24.展開開始日(group) 25.展開終了日(group)
+  #26.groupdetailcd 27.groupdetailcd2
+  selcol -c1,17 -c23 -c26,27 -c18,19 -c24,25 -c21                          >${tmp}-groupvolumeset
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.group 19.groupdetailcd 20.groupdetailcd2 21.展開開始日(jan) 22.展開終了日(jan)
+  #23.展開開始日(group) 24.展開終了日(group) 25.登録flg  
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #//店舗展開
+  cat ${tmp}-groupvolumeset                                               |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.group 19.groupdetailcd 20.groupdetailcd2 21.展開開始日(jan) 22.展開終了日(jan)
+  #23.展開開始日(group) 24.展開終了日(group) 25.登録flg
+  awk '$20!="_"'                                                          |
+  ssort -k18,20                                                           |
+  crossjoin -k18,20 ${tmp}-branchgroupdetail_second -                     |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.group 19.groupdetailcd 20.groupdetailcd2 21.店 22.展開開始日(jan) 23.展開終了日(jan)
+  #24.展開開始日(group) 25.展開終了日(group) 26.登録flg
+  selcol -c1,3 -c21 -c4,15 -c22,26                                        >${tmp}-std_groupvolumeset_2
+  #1.行号 2.テーマcd 3.jancd 4.店 5.group 6.groupdetailcd 7.groupdetailcd2 8.消化日 9.標準陳列量 10.登録者CD 11.操作日付
+  #12.操作時間 13.更新者CD 14.更新日付 15.更新時間 16.フラグ 17.展開開始日(jan) 18.展開終了日(jan) 19.展開開始日(group) 
+  #20.展開終了日(group) 21.登録flg
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  cat ${tmp}-groupvolumeset                                               |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.group 19.groupdetailcd 20.groupdetailcd2 21.展開開始日(jan) 22.展開終了日(jan)
+  #23.展開開始日(group) 24.展開終了日(group) 25.登録flg
+  awk '$20=="_"'                                                          |
+  ssort -k18,20                                                           |
+  crossjoin -k18,19 ${tmp}-branchgroupdetail -                            |
+  #1.行号 2.テーマcd 3.jancd 4.group 5.groupdetailcd 6.groupdetailcd2 7.消化日 8.標準陳列量 9.登録者CD
+  #10.操作日付 11.操作時間 12.更新者CD 13.更新日付  14.更新時間 15.フラグ
+  #16.テーマcd(20桁) 17.jancd 18.group 19.groupdetailcd 20.店 21.groupdetailcd2 22.展開開始日(jan) 23.展開終了日(jan)
+  #24.展開開始日(group) 25.展開終了日(group) 26.登録flg
+  selcol -c1,3 -c20 -c4,15 -c22,26                                        >${tmp}-std_groupvolumeset_1
+  #1.行号 2.テーマcd 3.jancd 4.店 5.group 6.groupdetailcd 7.groupdetailcd2 8.消化日 9.標準陳列量 10.登録者CD 11.操作日付
+  #12.操作時間 13.更新者CD 14.更新日付 15.更新時間 16.フラグ 17.展開開始日(jan) 18.展開終了日(jan) 19.展開開始日(group)
+  #20.展開終了日(group) 21.登録flg
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+  
+  cat ${tmp}-std_groupvolumeset_1 ${tmp}-std_groupvolumeset_2            |
+  #1.行号 2.テーマcd 3.jancd 4.店 5.group 6.groupdetailcd 7.groupdetailcd2 8.消化日 9.標準陳列量 10.登録者CD 11.操作日付
+  #12.操作時間 13.更新者CD 14.更新日付 15.更新時間 16.フラグ 17.展開開始日(jan) 18.展開終了日(jan) 19.展開開始日(group)
+  #20.展開終了日(group) 21.登録flg
+  awk '{print "0",$1,$2,$3,$4,$8,$5,$6,$7,$17,$18,$19,$20,$9,"0",$11,$12,$10,$21,"0","1",$14,$15,$13,"0","1",$16}'   >${tmp}-std_groupvolumeset
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+  # 1.HEAD 2.行号 3.テーマcd 4.jan 5.店cd 6.消化日 7.group 8.groupdetailcd 9.groupdetailcd2 10.展開開始日(jan) 11.展開終了日(jan) 
+  #12.展開開始日(group) 13.展開終了日(group) 14.ボリューム 15.削除フラグ 16.登録日付 17.登録時間 18.登録者ID 
+  #19.登録flg(0:全て 1: メーカー 2:自動発注 3: カテゴリ 4:PACER 5:その他) 20.登録機能ID 21.登録操作ID 
+  #22.更新日付 23.更新時間 24.更新者ID 25.更新機能ID 26.更新操作ID 27.フラグ
+  
+cat ${tmp}-std_groupvolumeset                                          |
+# 1.HEAD 2.行号 3.テーマcd 4.jan 5.店cd 6.消化日 7.group 8.groupdetailcd 9.groupdetailcd2 10.展開開始日(jan) 11.展開終了日(jan)
+#12.展開開始日(group) 13.展開終了日(group) 14.ボリューム 15.削除フラグ 16.登録日付 17.登録時間 18.登録者ID
+#19.登録flg(0:全て 1: メーカー 2:自動発注 3: カテゴリ 4:PACER 5:その他) 20.登録機能ID 21.登録操作ID
+#22.更新日付 23.更新時間 24.更新者ID 25.更新機能ID 26.更新操作ID 27.フラグ
+kuniq -k4                                                              >${tmp}-janlist
+# 1.JAN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-std_groupvolumeset                                          |
+# 1.HEAD 2.行号 3.テーマcd 4.jan 5.店cd 6.消化日 7.group 8.groupdetailcd 9.groupdetailcd2 10.展開開始日(jan) 11.展開終了日(jan)
+#12.展開開始日(group) 13.展開終了日(group) 14.ボリューム 15.削除フラグ 16.登録日付 17.登録時間 18.登録者ID
+#19.登録flg(0:全て 1: メーカー 2:自動発注 3: カテゴリ 4:PACER 5:その他) 20.登録機能ID 21.登録操作ID
+#22.更新日付 23.更新時間 24.更新者ID 25.更新機能ID 26.更新操作ID 27.フラグ
+kuniq -k5                                                              >${tmp}-tenlist
+# 1.tencd
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//発注単位
+matarr_loop -d  ${tbld}/JAN_TTEN_HATYUTANISU.mat -l ${tmp}-janlist -S ${tmp}-tenlist |
+# 1.JAN 2.tencd 3.発注単位
+kuniq -k1,3                                                            >${tmp}-hatyutanisu
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-std_groupvolumeset                                          |
+# 1.HEAD 2.行号 3.テーマcd 4.jan 5.店cd 6.消化日 7.group 8.groupdetailcd 9.groupdetailcd2 10.展開開始日(jan) 11.展開終了日(jan)
+#12.展開開始日(group) 13.展開終了日(group) 14.ボリューム 15.削除フラグ 16.登録日付 17.登録時間 18.登録者ID
+#19.登録flg(0:全て 1: メーカー 2:自動発注 3: カテゴリ 4:PACER 5:その他) 20.登録機能ID 21.登録操作ID
+#22.更新日付 23.更新時間 24.更新者ID 25.更新機能ID 26.更新操作ID 27.フラグ
+ssort -k4,5                                                            |
+hijoin -k4,5 ${tmp}-hatyutanisu -                                      |
+# 1.HEAD 2.行号 3.テーマcd 4.jan 5.店cd 6.発注単位 7.消化日 8.group 9.groupdetailcd 10.groupdetailcd2 11.展開開始日(jan) 12.展開終了日(jan)
+#13.展開開始日(group) 14.展開終了日(group) 15.ボリューム 16.削除フラグ 17.登録日付 18.登録時間 19.登録者ID
+#20.登録flg(0:全て 1: メーカー 2:自動発注 3: カテゴリ 4:PACER 5:その他) 21.登録機能ID 22.登録操作ID
+#23.更新日付 24.更新時間 25.更新者ID 26.更新機能ID 27.更新操作ID 28.フラグ
+#発注単位と比較、無効SETデータをDOWNLOAD
+awk '$6>$15{print $3,$8,$9,$10,$5,$4,$7,$15,$25,$28,$6}'               |
+#1.テーマcd 2.group 3.groupdetailcd 4.groupdetailcd2 5.店cd 6.JAN 7.消化日 8.標準陳列量 9.更新者CD 10.フラグ 11.発注単位
+ssort -k3,4                                                             >${tmp}-dbdatatmp
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #CSVファイルを作成
+  mkdir -p ${download}/${lablename}
+  echo "テーマcd group groupdetailcd second 店cd JAN 消化日 標準陳列量 更新者CD フラグ 発注単位" |
+  cat - ${tmp}-dbdatatmp                 |
+  sed 's/\n/\n\r/g'                      |
+  sed 's/,/./g'                          |
+  sed 's/ /,/g'                          |
+  nkf -W8 -sxLw                          >${download}/${lablename}/${lablename}_${usercd}.csv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${jikan}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,7 @@
+#///////////////////////////////////////////////////////////////////
+# LIST.DISTRI.HOURDM.ZAIKORIARU 用配信リスト
+# 1:シリーズ名 2:フォルダ名 3:配信先JOBGROUP
+# 4:データ配信先 5:処理END配信先 6:配信優先FLG
+#///////////////////////////////////////////////////////////////////
+/SND/DATA DAILY_DAY_H PACERTANP LV3/DAILY_DAY_H /home/creat/SEMAPHORE 1
+/SND/DATA DAILY_DAY_D PACERTANP LV3/DAILY_DAY_D /home/creat/SEMAPHORE 1

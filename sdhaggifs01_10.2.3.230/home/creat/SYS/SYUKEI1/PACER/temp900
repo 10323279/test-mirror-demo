@@ -1,0 +1,1 @@
+SELECT unitname, maxnum FROM frs_master.inv_unitmaxnum;

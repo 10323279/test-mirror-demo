@@ -1,0 +1,23 @@
+# trial-technology standard .gitignore (Task 110 template) — add language-specific entries per repository
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+# Secrets and local settings — never commit (GL-15)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+# Build output
+build/
+dist/
+target/
+out/
+node_modules/
+*.log

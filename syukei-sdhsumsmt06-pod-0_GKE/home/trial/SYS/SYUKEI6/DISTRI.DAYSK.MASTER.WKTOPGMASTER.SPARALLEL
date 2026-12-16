@@ -1,0 +1,133 @@
+#!/bin/bash -xv
+#
+# 店別商品ﾏｽﾀsv統廃合(非店別共通送信対応だけ)
+# 処理名: DISTRI.DAYSK.MASTER.WKTOMASTER.SPARALLEL >>> WKデータをマスタに作成する
+# Usage : DISTRI.DAYSK.MASTER.WKTOMASTER.SPARALLEL
+# 引数　: <処理日> <wkテーブル> <LV3データ元> <受信対象リストファイル> <データタイプ> <送信実行結果Dir>
+# 
+# Author : Lv.xuanxuan / Date : 2019-07-01
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+sday=$1                   # 対象日(送信データ参照日)
+wkTable=$2                # 処理するwkテーブル名
+lv3Data=$3                # gz送信データ
+sndfile=$4                # 受信対象リストファイル
+dataType=$5               # データタイプ(REAL/DAILY)
+tmpDir=$6                 # 送信実行結果保存DIR
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI6/LV3
+tbld=/SYUKEI6/TBL
+datamaster=DISTRI.DAYSK.MASTER.WKTOPGMASTER    # 親処理名
+logProc=PROC_NEWMDSendTableControl
+shld=/home/creat/SYS/SYUKEI6
+shlName=DISTRI.DAYSK.MASTER.WKTOPGMASTER.SPARALLEL_SUB
+count=3
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+###-------------------日次の場合、LV3作成完了待ち必要------------------------###
+if [ ${dataType} == "DAILY" ] ; then
+    configList=LIST.DISTRI.DAYSK.PGMASTER_CONFIG_DAILY
+    waitShell=$(cat ${tbld}/MASTER_SEMPHORE_DAILY | awk '$1!~/^#/ && $1=="'${wkTable}'"' | cln | selcol -c2)
+
+    [ -z ${waitShell} ] && exit 1
+    # 日次送信対象データMAKE作成処理正常終了待ち
+    swait -f ${semd}/${waitShell}.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+else
+    configList=LIST.DISTRI.DAYSK.PGMASTER_CONFIG_REAL
+fi
+
+###------------- 該当処理日、該当wrkデータの送信サーバー対象作成--------------###
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+selcol -cNF -c1,NF ${sndfile}                                                   |
+substr -c1.1.8                                                                  |
+hejoin -k1,2 <(echo ${sday} ${wkTable}) -                                       |
+delcol -c1                                                                      > ${tmp}-runList
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+###-----------------------------該当wrkの送信データ作成-----------------------###
+:>${tmp}-${sday}.${wkTable}
+fmtfloat_Process=$(cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_FMTFLOAT |
+                   awk '$1!~/^#/ && $1=="'${wkTable}'"' | cln | delcol -c1)
+series=$(cat ${tbld}/${configList} | awk '$1!~/^#/' |
+         cln | awk '$6=="'${wkTable}'"' | selcol -cNF | kuniq -k1)
+[ ${#fmtfloat_Process} -eq 0 -o -z ${series} ] && { cat ${tmp}-runList | crossjoin - <(echo ${dataType} "tmp ERROR") > ${tmpDir}/${sday}.${wkTable} ; ERROR_EXIT ; }
+
+###PGへ配信用CSVデータ加工条件
+if=$(cat ${tbld}/LIST.DISTRI.DAYSK.PGMASTER_FMT |
+                   awk '$1!~/^#/ && $1=="'${wkTable}'"' | cln | selcol -c2)
+#ifnull=$(cat ${tbld}/LIST.DISTRI.DAYSK.PGMASTER_FMT |
+#                   awk '$1!~/^#/ && $1=="'${wkTable}'"' | cln | selcol -c3)
+
+### LV3データ加工(PGへ配信用CSVデータ作成)
+zcat ${lv3d}/${series}/${lv3Data}                                               |
+${fmtfloat_Process}                                                             |
+#sed 's/ /\;/g'                                                                  |
+sed  -e 's/\x00/ /g' -e 's/"//g'                                                |
+awk -F ' ' '{ out=""; for(i=1;i<=NF;i++){                                       \
+            if ($i=="_") out=out"|";                                            \
+            else if (('${if}') && length($i)==14)                               \
+               out=out""substr($i,0,4)"/"substr($i,5,2)"/"substr($i,7,2)" "substr($i,9,2)":"substr($i,11,2)":"substr($i,13,2)"|"  ; \
+            else if (('${if}') && length($i)==6)                                \
+               out=out""substr($i,0,2)":"substr($i,3,2)":"substr($i,5,2)"|"  ;  \
+            else out=out""$i"|" };print substr(out,0,length(out)-1) }'          |
+sed 's/\_/ /g'                                                                  > ${tmp}-${sday}.${wkTable}.csv
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { cat ${tmp}-runList | crossjoin - <(echo ${dataType} "tmp ERROR")       > ${tmpDir}/${sday}.${wkTable} ; ERROR_EXIT ; }
+
+###---------- 該当wrkデータは複数台サーバーへ並列送信-------------------------###
+cat ${tmp}-runList                                                              |
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+awk '{print $0,"'${dataType}'","'${tmp}'-'${sday}'.'${wkTable}'.csv"}'          |
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+# 7.dataType 8.送信データ(tmp)
+sparallel -n${count} ${shld}/${shlName}:%1%2%3%4%5%6%7%8                        > ${tmp}-runHistory
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+# 7.dataType 8.送信データ(tmp) 9.実行結果
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# WK別送信実行履歴一時ファイル保存
+cp ${tmp}-runHistory ${tmpDir}/${sday}.${wkTable}
+[ $? -eq 0 ] || ERROR_EXIT
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+# 7.dataType 8.送信データ(tmp) 9.実行結果
+
+# 異常判断
+[ $(awk '$9=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

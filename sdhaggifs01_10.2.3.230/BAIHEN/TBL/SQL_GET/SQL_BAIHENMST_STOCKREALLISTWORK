@@ -1,0 +1,11 @@
+SELECT
+	BranchCode,
+	ProductCode,
+	RetailStock,
+	BranchAdjustQuantity,
+	LastReceiveDate,
+	LastPurchaseDate,
+	LastSalesDate,
+	GETDATE() AS CreateDatetime
+FROM
+	[StockDB].[dbo].[StockRealList_work] WITH(NOLOCK)

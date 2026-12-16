@@ -1,0 +1,88 @@
+#!/bin/bash -xv
+#
+# BRANCH.JANUNITPRICE.SEARCH >> 店舗別データ取得・解析 (本番環境用)
+# Usage : BRANCH.JANUNITPRICE.SEARCH [StoreCode] [TmpPrefix] [TimeStamp]
+# Written by zhaijiayuan Date : 2026/01/16
+
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#///////////////////////////////////////////////////////////
+# パラメータ受信
+#///////////////////////////////////////////////////////////
+STORE_CODE="$1"
+TMP_PREFIX="$2"
+RAW_TIMESTAMP="$3"
+
+if [ -z "${STORE_CODE}" ] || [ -z "${TMP_PREFIX}" ] || [ -z "${RAW_TIMESTAMP}" ]; then
+    exit 1
+fi
+
+# 店舗コードの空白除去
+STORE_CODE=$(echo "${STORE_CODE}" | tr -d ' ')
+
+# 【重要】タイムスタンプ形式変換 ('T' をスペースに置換)
+TARGET_DATE=$(echo "${RAW_TIMESTAMP}" | sed 's/T/ /')
+
+# 出力ファイルパス定義
+my_output="${TMP_PREFIX}${STORE_CODE}"
+
+#///////////////////////////////////////////////////////////
+# 【本番環境設定】 (Production Config)
+#///////////////////////////////////////////////////////////
+syscd="10244811"
+ACCESS_CODE="181023"      # 本番用 AccessCode
+COMPANY_CODE="1"          # 本番用 CompanyCode
+# 本番環境 API URL
+url="https://trialvenusv2.posaas.net/POSLogicWebService.svc/GetAzureDbData"
+
+#///////////////////////////////////////////////////////////
+# 実行処理
+#///////////////////////////////////////////////////////////
+
+# JSON構築 (LastUpdateDateTimeにパラメータの日付を使用)
+json_data='{
+    "AccessCode": "'"${ACCESS_CODE}"'",
+    "InputData": {
+        "CompanyCode": "'"${COMPANY_CODE}"'",
+        "StoreCode": "'"${STORE_CODE}"'",
+        "TableName": "ItemListByLastUpdateDate",
+        "LastUpdateDateTime": "'"${TARGET_DATE}"'"
+    }
+}'
+
+# API送信 (curl)
+# タイムアウト設定: 接続10秒, 全体60秒
+response=$(curl --noproxy '*' -s -S --fail \
+    --connect-timeout 10 --max-time 60 \
+    -X POST "${url}" \
+    -H "Content-Type: application/json" \
+    -d "${json_data}")
+
+# 通信エラーチェック
+if [ $? -ne 0 ] || [ -z "${response}" ]; then
+    exit 1
+fi
+
+# データ解析 & フォーマット
+# jqでJSONパース -> awkで整形 (価格4桁, 日付_時間形式へ)
+# 出力形式: JAN(13桁) 店舗(5桁) 価格(4桁) 日付_時間
+formatted_result=$(echo "${response}" | jq -r --arg StoreCode "${STORE_CODE}" '
+  if .IsSuccess != true then 
+      empty 
+  else 
+      .Datas | fromjson | 
+      range(0; .ItemCode | length) as $i | 
+      "\(.ItemCode[$i]) \($StoreCode) \(.UnitPrice[$i]) \(.LastUpdateDate[$i])"
+  end
+' 2>/dev/null | awk '{
+  $3 = sprintf("%.4f", $3)
+  print $1, $2, $3, $4"_"$5
+}')
+
+# ファイル出力 (データがある場合のみ)
+if [ -n "${formatted_result}" ]; then
+    echo "${formatted_result}" >> "${my_output}"
+fi
+
+exit 0

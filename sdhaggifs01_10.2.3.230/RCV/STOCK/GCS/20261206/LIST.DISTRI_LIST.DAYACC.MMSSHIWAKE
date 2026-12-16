@@ -1,0 +1,12 @@
+#/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#
+# LIST.DISTRI_LIST.DAYACC.BANKCUSTORMER  送信ファイルリスト
+# 1:送信データ 2:送信元ディレクトリ 3:送信ファイル名 4:送信先IP 5:FTPユーザ 6:FTPパスワード 7:送信先ディレクトリ 8:コメント
+#
+#////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#テスト環境
+#本番
+#CM /home/creat/SYUKEI2/LV3/ACC/MMS/BIZIF ${sday}_CM_${companycode}_${flg}.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ / 現金管理file
+#CM /home/creat/SYUKEI2/LV3/ACC/MMS/BIZIF ${sday}_CM_${companycode}_${flg}.csv.end 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ / 現金管理endfile
+CM /home/creat/SYUKEI2/LV3/ACC/MMS/BIZIF ${sday}_${app}_${companycode}_${flg}.csv 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ / 現金管理file
+CM /home/creat/SYUKEI2/LV3/ACC/MMS/BIZIF ${sday}_${app}_${companycode}_${flg}.csv.end 10.2.3.181 SDHBIZDBS01\\\\ftpuser __REDACTED__ / 現金管理endfile

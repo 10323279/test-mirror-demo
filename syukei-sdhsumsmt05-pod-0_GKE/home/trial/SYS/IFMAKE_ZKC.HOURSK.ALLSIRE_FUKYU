@@ -1,0 +1,90 @@
+#!/bin/bash -xv
+#
+# IFMAKE_ZKC.HOURSK.ALLSIRE >>> ZKCへの仕入データ加工
+# Usage : IFMAKE_ZKC.HOURSK.ALLSIRE <YYYYMMDD>
+#
+# Written by Zhang.Chuanhua / Date : 20160219
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI5/TBL                        # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                        # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                        # Level3ディレクトリ
+tmpd=/SYUKEI5/TMP                        # 一時データ保管ディレクトリ
+sday=$1                                  # 日付
+phhmm=$2                                 # 日時
+#hhmm=${phhmm:0:2}"00"                    # 時間
+hhmm=${phhmm}
+sndatd=/SND/DATA_FUKYU                   # sndデータディレクトリ
+snsemd=/SND/SEMAPHORE                    # snd semaphoreディレクトリ
+
+# 日付処理
+#日次処理後、リアル処理されたデータを翌日に置く
+#if [ -e ${semd}/CHUPDATE_JOIN_RESULT.DAYSK.ALLSIRE.${HOSTNAME}.START.${sday} ] && 
+#   [ $(ls ${semd}/DISTRI_ZKC.HOURSK.ALLSIRE.${HOSTNAME}.END.${sday}* | tov | rowc) -ge 1 ]; then
+#  yday=$(sdate ${sday}/+1)
+#else
+ yday=$(sdate ${sday}/-1)
+#fi
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hhmm}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hhmm}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#仕入データ加工
+cat ${tmpd}/TMP/ALLSIRE/${sday}/${phhmm} | 
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG　
+substr -c7.1.14                         |
+gzip -f                                 > ${sndatd}/SIRE_MEISAI.${yday}_${hhmm}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hhmm}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

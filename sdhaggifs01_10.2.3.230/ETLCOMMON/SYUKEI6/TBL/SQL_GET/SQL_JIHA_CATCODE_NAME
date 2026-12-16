@@ -1,0 +1,11 @@
+SELECT DISTINCT
+    RIGHT(replicate('0',4)+CAST(CatCode AS VARCHAR),4) AS CatCode	
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(CatName,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(CatName, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS CatName
+    ,cast('system' as varchar) AS author
+    ,cast('system' as varchar) AS maintainer
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','')  AS registered
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','')  AS modified	
+FROM		
+    CAO.dbo.CAOBuMonCatcode WITH(NOLOCK)
+ORDER BY
+    RIGHT(replicate('0',4)+CAST(CatCode AS VARCHAR),4) ASC

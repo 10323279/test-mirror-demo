@@ -1,0 +1,12 @@
+SELECT
+    RIGHT(REPLICATE('0',10)+CAST(従業員CD AS VARCHAR),10) AS 従業員CD
+    ,CASE WHEN ISNULL(cast(時給単価 AS VARCHAR),'0')='0' THEN '0.0000' ELSE cast(Convert(decimal(18,4),時給単価) as VARCHAR) END AS 時給単価
+    ,'system' AS 登録者
+    ,CASE WHEN ISNULL(cast(更新担当CD AS VARCHAR),'_')='_' THEN '_' ELSE cast(更新担当CD as VARCHAR) END AS 更新担当CD
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','') AS 登録日時
+    ,CASE WHEN ISNULL(cast(更新日 AS VARCHAR),'_')='_' THEN REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','') ELSE REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,更新日,120),' ',''),'-',''),':','') END AS 更新日
+FROM
+    dbEmployee.dbo.T_M従業員 WITH(NOLOCK)
+ORDER BY
+    RIGHT(REPLICATE('0',10)+CAST(従業員CD AS VARCHAR),10) ASC
+

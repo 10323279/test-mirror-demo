@@ -1,0 +1,106 @@
+#!/bin/bash -xv
+#
+# DISTRI_DAYRBT.REBATE.VENDOR_LASTYEARGOAL.DBSEND.SMART >>取引別リベート昨年実績はPostgreSQLに転送
+# Usage : DISTRI_DAYRBT.REBATE.VENDOR_LASTYEARGOAL.DBSEND.SMART
+#
+# Written by JiangLan /Date : 20221008
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+rcv=/RCV/GCS/SYUKEI1/DBSEND/REBATEMANAGE
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c3)
+pwd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c4)
+db=rebatemanage
+tbl_in=wk_trn_rebatesys_lastyeargoal
+
+# 引き数の確認
+if [ $# -eq 1 ];then 
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#////////////////////////////////////////////////////////////////////////
+mkdir -p ${rcv}
+
+echo "truncate table public.wk_trn_rebatesys_lastyeargoal"   >${tmp}-sqltruncate
+[ $? -eq 0 ] || ERROR_EXIT
+
+echo "select * from public.proc_insertrebatesyslastyeargoal()"       >${tmp}-sqlupdate
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/vendorlastyeargoal.gz ${rcv}/
+#GCSからデータをもらう
+[ $? -eq 0 ] || ERROR_EXIT
+
+[ -e ${rcv}/vendorlastyeargoal.gz ] || exit 0
+
+zcat ${rcv}/vendorlastyeargoal.gz   > ${tmp}-vendorlastyeargoal
+#1:取引先CD 2:契約管理番号 3:明細番号 4:リベート種類 5:リベートパターン 6:SBU 7:年月 8:リベート実績_自社
+#9:リベート実績_先方 10:更新日 11:更新時刻
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-vendorlastyeargoal ] ; then
+
+    jrun_pg.jar -P -s${server}:${db}:${user}:${pwd} -q${tmp}-sqltruncate
+    #一時テーブルデータ消す
+    [ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+    jdfs_pg.jar -P -s${server}:${db}:${tbl_in}:${user}:${pwd} -f${tmp}-vendorlastyeargoal
+    #一時データ挿入
+    [ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+
+    jrun_pg.jar -P -s${server}:${db}:${user}:${pwd} -q${tmp}-sqlupdate
+    #データ更新
+    [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+fi
+
+rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/vendorlastyeargoal.gz
+#GCSのデータ削除
+[ $? -eq 0 ] || ERROR_EXIT
+
+rm ${rcv}/vendorlastyeargoal.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

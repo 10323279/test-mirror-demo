@@ -1,0 +1,193 @@
+#!/bin/bash -xv
+#
+# FUN.DATKOSIN_LV3SNDTGZ  >>> LV3データSCPへ転送
+# Usage : FUN.DATKOSIN_LV3SNDTGZ <filelist> <exectime> <file> <series> <YYYYMMDD>
+# filelist:転送管理リストファイル名 (LIST.DISTRI.DAYJH2.TRAN_DM)
+# exectime:時間点 (0010)
+# file:転送単個ファイル名 (CAOCONFIG)
+# series:シリーズ名 (DM)
+#
+# Written by XieXiaoDan /Date : 20180809
+# ###############################################
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1_$2_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1_$2_$4.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+
+if [ $# -eq 5 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series=$4
+    sday=$5
+elif [ $# -eq 4 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series=$4
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 3 ] ; then
+    tblst=$1
+    exectime=$2
+    file=$3
+    series="_"
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 2 ] ; then
+    tblst=$1
+    exectime=$2
+    file="_"
+    series="_"
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+yday=$(sdate ${sday}/-1)
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+# 正、副サーバー対応、副サーバーを転送しないように修正する
+msflg=$(svctl   -host ${SMART_HOSTNAME} -print msflg)
+if [ $msflg == "M" ];then
+
+   awk '$1!~/^#/{print $0}' ${tbld}/${tblst}               |
+   #1.シリーズ名 2.ファイル 3.ファイル名 4.ディレクトリ(LV3) 5.ディレクトリ(SND) 6.配信先JOBGROUP 7.配信データ先 8.時間点 9.待ちファイル 10.SEMファイル
+   #11.店舗区分 12.ファイル最新日期 13.待ち時間点 14.tgzファイル区分 15.転送日数 16.外部(orSND)ファイル最新日期
+   if [ ${series} != "_" -a ${file} != "_" ] ; then
+      awk '$1=="'${series}'"&&$2=="'${file}'"&&$8=="'${exectime}'"'   
+   elif [ ${series} != "_" -a ${file} == "_" ] ; then
+      awk '$1=="'${series}'"&&$8=="'${exectime}'"'   
+   elif [ ${series} == "_" -a ${file} != "_" ] ; then
+      awk '$2=="'${file}'"&&$8=="'${exectime}'"'   
+   else
+      awk '$8=="'${exectime}'"'   
+   fi                                                      |
+   awk '$14==1'                                            |
+   selcol -c2 -c4,5 -c9 -c11,13 -c15 -c16                  >${tmp}-tbl              
+   #1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.待ちファイル 5.店舗区分 6.ファイル最新日期 7.待ち時間点 8.転送日数 9.外部(orSND)ファイル最新日期
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+   
+   #店別転送
+   cat ${tmp}-tbl                                          |
+   #1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.待ちファイル 5.店舗区分 6.ファイル最新日期 7.待ち時間点 8.daylist 9.外部(orSND)ファイル最新日期
+   sed 's/yday/'${yday}'/g;s/sday/'${sday}'/g'             |
+   sed 's#semd/#'${semd}'/#g;s/SMART_HOSTNAME/'${SMART_HOSTNAME}'/g;s/jobgroup/'${jobgroup}'/g'   |
+   awk '$5=="1"'                                           |
+   delcol -c5                                              |
+   #1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.待ちファイル 5.ファイル最新日期 6.待ち時間点 7.daylist 8.外部(orSND)ファイル最新日期
+   while read file dir dirlv5 waitflg lastday endtime daylist sndday; do
+
+      if [ ${waitflg} != "_" ] ; then
+         swait -f ${waitflg} -T ${endtime} || ERROR_TOUCH
+      fi
+
+      [ -e ${dirlv5} ] || mkdir -p ${dirlv5}
+      #例：
+      #/JIHAXM/LV3/DM/EOB/HIBETU_JIHA_JISEKI/${sday}/{tencd}.gz
+      #⇒
+      #/SND/SCP/JIHAXM/HIBETU_JIHA_JISEKI_DSS/HIBETU_JIHA_JISEKI.${sday}.tgz
+
+      rm -f ${dirlv5}/${file}*.END   2> /dev/null
+      rm -f ${dirlv5}/${file}*gz   2> /dev/null
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      daynum=$((${daylist}-1))
+      filelist=$(sdate -e ${lastday}/-${daynum}|tov|insstr -i.gz -c1|sed 's/ //g'|toh)
+      sdate -e ${lastday}/-${daynum}   |
+      tov                              |
+      while read day ; do
+
+         zcat ${dir}/${file}/${day}/*.gz    |
+         gzip -f >${dirlv5}/${day}.gz
+         [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+      :;done
+
+      cd ${dirlv5}
+      tar -cvzf ${dirlv5}/${file}.${sndday}.tgz ${filelist} 
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      touch ${dirlv5}/${file}.${sndday}.tgz.END
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+      
+      rm ${dirlv5}/*.gz
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+      
+   :;done
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   #日別転送
+   cat ${tmp}-tbl                                          |
+   #1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.待ちファイル 5.店舗区分 6.ファイル最新日期 7.待ち時間点 8.転送日数 9.外部(orSND)ファイル最新日期
+   sed 's/yday/'${yday}'/g;s/sday/'${sday}'/g'             |
+   sed 's#semd/#'${semd}'/#g;s/SMART_HOSTNAME/'${SMART_HOSTNAME}'/g;s/jobgroup/'${jobgroup}'/g'   |
+   awk '$5=="0"'                                           |
+   delcol -c5                                              |
+   #1.ファイル 2.ディレクトリ(LV3) 3.ディレクトリ(SND) 4.待ちファイル 5.ファイル最新日期 6.待ち時間点 7.転送日数 8.外部(orSND)ファイル最新日期
+   while read file dir dirlv5 waitflg lastday endtime daylist sndday; do
+
+      if [ ${waitflg} != "_" ] ; then
+         swait -f ${waitflg} -T ${endtime} || ERROR_TOUCH
+      fi
+
+      [ -e ${dirlv5} ] || mkdir -p ${dirlv5}
+
+      rm -f ${dirlv5}/${file}*.END   2> /dev/null
+      rm -f ${dirlv5}/${file}*gz   2> /dev/null
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      daynum=$((${daylist}-1))
+      filelist=$(sdate -e ${lastday}/-${daynum}|tov|insstr -i.gz -c1|sed 's/ //g'|toh)
+
+      cd ${dirlv5}
+      tar -cvzf ${dirlv5}/${file}.${sndday}.tgz ${filelist} 
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      touch ${dirlv5}/${file}.${sndday}.tgz.END
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      rm ${dirlv5}/*.gz
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   :;done
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${tblst}_${exectime}_${series}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

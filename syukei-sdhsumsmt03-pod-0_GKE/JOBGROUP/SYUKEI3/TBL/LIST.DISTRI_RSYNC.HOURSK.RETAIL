@@ -1,0 +1,6 @@
+# 1:シリーズ名 2:フォルダ名 3:配信先JOBGROUP
+# 4:データ配信先 5:処理END配信先 6:配信優先FLG
+#///////////////////////////////////////////////////////////////////
+/SYUKEI3/LV3 REAL_DAY_D PACERTANP  LV3/REAL_DAY_D /home/creat/SEMAPHORE 1
+/SYUKEI3/LV3 REAL_DAY_H PACERTANP  LV3/REAL_DAY_H /home/creat/SEMAPHORE 1
+/SYUKEI3/LV3 REAL_DAY_D JIHAXM  LV3/DM/SALE/REAL_DAY_D /RCV/SEMAPHORE 1

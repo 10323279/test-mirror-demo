@@ -1,0 +1,305 @@
+#!/bin/bash -xv
+#
+# 店別商品ﾏｽﾀ　PGへ配信
+# 処理名: DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS.SPARALLEL >>> PG向けの店別配信（店別調達＆店別販売）
+# Usage : DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS.SPARALLEL
+# 引数　: <wkテーブル> <サーバーID> <サーバーIP> <サーバー区分(PG/DB)> <対象日時> <処理区分(REAL:リアル DAYLY:日次)> <SV店舗関係リスト>
+#
+# Author: lv.xuanxuan / Date : 2019-06-11
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+wkTable=$1                # 処理するwkテーブル名
+svID=$2                   # サーバーID
+svIP=$3                   # サーバーIP
+svKn=$4                   # サーバー区分(DB:sql / PG:postgres)
+smin=$5                   # 対象日時(復旧時も使う)
+dataType=$6               # データタイプ(REAL/DAILY)
+tmpfile=$7                # 送信SVと店舗関係
+flg=$8                    # FLG(0:正常配信 1:復旧配信)
+
+if [ ${dataType} == "REAL" ] ; then
+    config="LIST.DISTRI.DAYSK.PGMASTER_CONFIG_REAL"
+elif [ ${dataType} == "DAILY" ] ; then
+    config="LIST.DISTRI.DAYSK.PGMASTER_CONFIG_DAILY"
+else
+    exit 1
+fi
+
+# 変数定義
+sday=${smin:0:8}          # 対象日
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI6/LV3
+tbld=/SYUKEI6/TBL
+datamaster=DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS    # 親処理名
+logProc=PROC_NEWMDSendTableControl
+title=$(echo ${datamaster} ${wkTable} ${smin} $(date +%Y%m%d%H%M%S))
+count=3 # 店別目的テーブル更新並行数
+shlName=DISTRI.DAYSK.MASTER.WKTOPGMASTER_FORPS.SPARALLEL_SUB
+shld=/home/creat/SYS/SYUKEI6
+
+# 1.参照処理 2.wkテーブル 3.対象日時 4.処理日時
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+# 異常発生する時、調査のため、logfile情報を追加する
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+[ ! -e ${lv3d}/MST/ERROR_LOG ] && mkdir -p ${lv3d}/MST/ERROR_LOG
+touch ${lv3d}/MST/ERROR_LOG/${sday}
+
+### 条件により送信用データ作成ロジック -------------------------------------- ###
+### SVへ転送対象作成
+cat ${tmpfile}                                                                 |
+# 1.SVIP 2.店CD
+hejoin -k1 <(echo ${svIP}) -                                                   |
+selcol -c2                                                                     >${tmp}-specialList
+# 1.店CD
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+### 該当wkTableのfmtfloat_Process取得 --------------------------------------- ###
+fmtfloat_Process=$(cat ${tbld}/LIST.DISTRI.DAYSK.MASTER_FMTFLOAT |
+                   awk '$1!~/^#/ && $1=="'${wkTable}'"' | cln | delcol -c1)
+
+### 該当wkTable所属dataTypeのLV3情報と参照するprocとfmtfloat情報取得--------- ###
+cat ${tbld}/${config}                                                          |
+# 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル
+# 7.処理用ストアド名 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列 
+# 13.転換前(From) 14.転換後(To) 15.サーバー区分 16.シリーズ(MST:非生鮮 SEISEN:生鮮)
+cln                                                                            |
+awk '$1!~/^#/ && $6=="'${wkTable}'" && $3=="'${svID}'" && $4=="'${svIP}'"'     |
+sed 's/${sday}/'${sday}'/g'                                                    |
+head -n1                                                                       |
+selcol -c6 -c2 -c7 -c5 -c8 -c16 -c9                                            > ${tmp}-dataproc
+# 1.wkテーブル 2.LV3データ元 3.処理用ストアド名 4.送信先DB名 5.反映先DB(PGのsvID) 6.シリーズ(MST:非生鮮 SEISEN:生鮮) 7.スキーマ
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+[ -s ${tmp}-dataproc ] || ERROR_EXIT
+
+lv3data=$(cat ${tmp}-dataproc | selcol -c2)   # lv3data取得
+seriz=$(cat ${tmp}-dataproc | selcol -c6)     # MST
+schema=$(cat ${tmp}-dataproc | selcol -c7)    # スキーマ
+
+# 店別マスタ更新履歴（店別更新履歴）
+# 1.WKテーブル 2.配信先IP 3.スキーマ 4.店CD 5.店別更新結果 6.更新日時
+touch ${lv3d}/MST/ERROR_LOG/${sday}.TEN_HIS
+
+### 該配信SVへ店別更新履歴
+cat ${lv3d}/MST/ERROR_LOG/${sday}.TEN_HIS                                      |
+# 1.WKテーブル 2.配信先IP 3.スキーマ 4.店CD 5.店別更新結果(OK/ERROR) 6.更新日時
+hejoin -k1,3 <(echo ${wkTable} ${svIP} ${schema}) -                            > ${tmp}-PS_UP
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+
+### 転送データ作成 ###
+zcat ${lv3d}/${seriz}/${lv3data}                                               |
+if [ $(rowc ${tmp}-specialList) -eq 1 ] && [ $(cat ${tmp}-specialList) == "_" ] ; then
+    ## 全件送信場合
+    cat -
+else
+    ## 特殊向けの場合、店別送信
+    hejoin -k2 ${tmp}-specialList -
+fi                                                                             |
+${fmtfloat_Process}                                                            |
+selcol -c2 -c1 -c3,NF                                                          |
+tee ${tmp}-data                                                                |
+if [ ${wkTable} == "wrk_DifBranchPurchaseInfo" ] ; then
+    ### 調達
+    awk '{$42=substr($42,0,4)"/"substr($42,5,2)"/"substr($42,7,2)"#"substr($42,9,2)":"substr($42,11,2)":"substr($42,13,2);$43=substr($43,0,4)"/"substr($43,5,2)"/"substr($43,7,2)"#"substr($43,9,2)":"substr($43,11,2)":"substr($43,13,2);$44=substr($44,0,4)"/"substr($44,5,2)"/"substr($44,7,2)"#"substr($44,9,2)":"substr($44,11,2)":"substr($44,13,2);print}'    | 
+    sed 's/ /\|/g;s/\#/ /g'
+elif [ ${wkTable} == "wrk_DifBranchSalesInfo" ] ; then
+    ### 販売
+    awk '{$19=substr($19,0,4)"/"substr($19,5,2)"/"substr($19,7,2)"#"substr($19,9,2)":"substr($19,11,2)":"substr($19,13,2);$20=substr($20,0,4)"/"substr($20,5,2)"/"substr($20,7,2)"#"substr($20,9,2)":"substr($20,11,2)":"substr($20,13,2);$21=substr($21,0,4)"/"substr($21,5,2)"/"substr($21,7,2)"#"substr($21,9,2)":"substr($21,11,2)":"substr($21,13,2);print}'    | 
+    sed 's/ /\|/g;s/\#/ /g'
+else
+    ERROR_EXIT
+fi                                                                             > ${tmp}-data.csv
+
+
+### 該当wkTable所属svIPの情報取得
+db=$(cat ${tmp}-dataproc | selcol -c4)            # DB名
+pgSVID=$(cat ${tmp}-dataproc  | selcol -c5)       # PGのsvID取得
+user=$(cat /home/DB/SQLSVR_CONN |awk '$1!~/^#/' |hejoin -k1,2 <(echo ${svID} ${svIP}) - |selcol -c3 |head -n1) # ユーザー
+psw=$(cat /home/DB/SQLSVR_CONN |awk '$1!~/^#/' |hejoin -k1,2 <(echo ${svID} ${svIP}) - |selcol -c4 |head -n1)  # パスワード
+procnm=$(cat ${tmp}-dataproc | selcol -c3)        # Proc名
+### ------------------------------------------------------------------------- ###
+
+### 事前定義処理
+# Postgres処理系用
+echo " TRUNCATE TABLE ${pgSVID}.${db}.${wkTable};"                                             > ${tmp}-pg_truncate
+echo " delete from ${db}_bk.${wkTable}_bk where backupdate < current_date - interval '3 day';" > ${tmp}-pg_wkbk
+echo " insert into ${db}_bk.${wkTable}_bk select *,now() from ${db}.${wkTable};"               >>${tmp}-pg_wkbk
+echo " select * from ${db}.${procnm}()"                                                        > ${tmp}-pg_update
+
+### メッセージ定義
+errStep1="Step1.ワークテーブルクリアが失敗しました"
+errStep2="Step2.WKテーブルへデータ挿入は失敗しました"
+errStep3="Step3.目的テーブルへ店別更新失敗しました"
+msgStep4="Step4.目的テーブルの店別更新成功しました"
+errStep4="Step4.特殊ロジック更新失敗しました"
+errStep5="Step5.WKBKテーブルへバックアップ失敗しました"
+msgStep6="Step6.店別マスタ夜間同期成功しました"
+msgStep0="Step0.送信データがありません"
+errWait01="サーバー接続上限回数に超えた失敗"
+errWait02="サーバーに接続不可"
+errStep6="Step6.テーブル転送完了FLG更新失敗しました"
+
+### データ送信
+if [ -s ${tmp}-data ] ;then
+
+    ### 送信前に送信先への接続状態確認
+    Times=1         # 実行回数(初期)
+    maxCycle=3      # 最大ループ回数
+    maxWaitTime=20  # 最大待ち時間(秒)
+    loopCnt=4       # 失敗時の最大Loop回数（４だけど、実は3回）
+    while true; do
+        ping -c 1 ${svIP}
+        if [ $? -eq 0 ]; then
+            break
+        else             
+            if [ ${Times} -gt ${maxCycle} ]; then
+                echo ${title} "NG" ${svIP} ${errWait01} ${svKn} ${dataType} ${logfile}                      >> ${lv3d}/MST/ERROR_LOG/${sday}
+                ERROR_EXIT
+            else 
+                echo ${title} "NG" ${svIP} "${Times}回目"${errWait02} ${svKn} ${dataType} ${logfile}        >> ${lv3d}/MST/ERROR_LOG/${sday}
+                Times=$((Times+1))      # 実行回数+１
+                sleep ${maxWaitTime}    # 待ち
+            fi
+        fi
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### Postgres処理系送信
+    if [ ${svKn} == "PG" ]; then
+        if [ ${flg} -eq 1 ] && [ -s ${tmp}-PS_UP ] ; then
+            ### 店別更新失敗場合、復旧
+            ### 該配信SVへ更新成功の店リスト
+            # 1.WKテーブル 2.配信先IP 3.スキーマ 4.店CD 5.店別更新結果(OK/ERROR) 6.更新日時
+            hejoin -k5 <(echo "OK") ${tmp}-PS_UP                               |
+            kuniq -k4                                                          > ${tmp}-PS_UP.OK
+            #1.店CD
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+            ### 復旧更新TENリスト
+            hejoin -v -k5 <(echo "OK") ${tmp}-PS_UP                            |
+            # 1.WKテーブル 2.配信先IP 3.スキーマ 4.店CD 5.店別更新結果(OK/ERROR) 6.更新日時
+            kuniq -k4                                                          |
+            hejoin -v -k1 ${tmp}-PS_UP.OK -                                    > ${tmp}-TenList
+            #1.店CD
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        else
+            ### 正常配信
+            # wkテーブルクリア
+            retry -r${loopCnt} -w${maxWaitTime} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_truncate'
+            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep1} ${svKn} ${dataType} ${logfile}            >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                              ERROR_EXIT ; }
+
+            # wkテーブルにデータ挿入
+            pgDB=$(echo ${pgSVID} | sed 's/\"//g')
+            #retry -r${loopCnt} -w${maxWaitTime} 'jdfs_pg.jar -P -s'${svIP}':'${pgSVID}':'${db}'.'${wkTable}':'${user}':'${psw}' -f'${tmp}'-data'
+            psql -d ${pgDB} -h ${svIP} -U ${user} -t -A -c '\copy '${db}'.'${wkTable}' from '\'${tmp}'-data.csv'\'' with CSV DELIMITER '\''|'\'''
+            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep2} ${svKn} ${dataType} ${logfile}            >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                              ERROR_EXIT ; }
+
+            ### 店リスト
+            selcol -c1 ${tmp}-data                                             |
+            fmtfixed -w4 -c1                                                   |
+            kuniq -k1                                                          >${tmp}-TenList
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep3} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ; kuniq -k1 ${tmp}-data | fmtfixed -w4 -c1 | kuniq -k1 | awk '{print "'${wkTable}'","'${svIP}'","'${schema}'",$1,"ERROR","'$(date +%Y%m%d%H%M%S)'"}' >>${lv3d}/MST/ERROR_LOG/${sday}.TEN_HIS ; ERROR_EXIT ; }
+        fi
+
+        #### PGへ配信する時、特殊ロジックある
+        if [ ${procnm} != "_" ] ; then
+            # ストアド
+            retry -r${loopCnt} -w${maxWaitTime} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_update'
+            [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep4} ${svKn} ${dataType} ${logfile}            >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+                              ERROR_EXIT ; }
+        fi
+
+
+        if [ -s ${tmp}-TenList ] ; then
+          ### 店別更新
+          cat ${tmp}-TenList                                                   |
+          # 1.店CD
+          crossjoin <(echo ${wkTable} ${svIP} ${pgSVID} ${user} ${psw} ${db} ${schema}) -  |
+          tee ${tmp}-run                                                       |
+          # 1.WKテーブル 2.SVIP 3.SCHEMA 4.ユーザ 5.パスワード 6.WKDB名 7.スキーマ 8.店CD
+          sparallel -n${count} ${shld}/${shlName}:%1%2%3%4%5%6%7%8             > ${tmp}-runHistory
+          # 1.WKテーブル 2.SVIP 3.SCHEMA 4.ユーザ 5.パスワード 6.WKDB名 7.スキーマ 8.店CD 9.店別更新結果
+          [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep3} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ;   selcol -c1,2 -c7,8 ${tmp}-run | awk '{print $0,"ERROR","'$(date +%Y%m%d%H%M%S)'"}' >>${lv3d}/MST/ERROR_LOG/${sday}.TEN_HIS ; ERROR_EXIT ; }
+
+          # 店別更新異常判断
+          # 1.WKテーブル 2.SVIP 3.DB 4.ユーザ 5.パスワード 6.WKスキーマ 7.スキーマ 8.店CD 9.店別更新結果
+          selcol -c1,2 -c7,9 ${tmp}-runHistory                                 |
+          # 1.WKテーブル 2.SVIP 3.スキーマ 4.店CD 5.店別更新結果
+          awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                           >> ${lv3d}/MST/ERROR_LOG/${sday}.TEN_HIS
+          # 1.WKテーブル 2.SVIP 3.スキーマ 4.店CD 5.店別更新結果 6.更新日時
+          [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+          [ $(awk '$9=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep3} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday} ;  ERROR_EXIT ; }
+        fi
+
+        # 店別更新成功
+        echo ${title} "OK" ${svIP} ${msgStep4} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday}
+
+        # wkbkテーブルバックアップ
+        retry -r${loopCnt} -w${maxWaitTime} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_wkbk'
+        [ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep5} ${svKn} ${dataType} ${logfile}            >> ${lv3d}/MST/ERROR_LOG/${sday} ; 
+                          ERROR_EXIT ; }
+
+        # 店別マスタ夜間同期成功完了
+        #echo ${title} "OK" ${svIP} ${msgStep6} ${svKn} ${dataType} ${logfile} >> ${lv3d}/MST/ERROR_LOG/${sday}
+
+    ### 未定義タイプ
+    else
+        #### DB/PG以外のは異常状況です、異常終了
+        echo ${title} "NG" ${svIP} "未定義処理タイプ" ${svKn} ${dataType} ${logfile}                        >> ${lv3d}/MST/ERROR_LOG/${sday}
+        ERROR_EXIT
+    fi
+
+else
+    # 差分データ無し終了
+    echo ${title} "OK" ${svIP} ${msgStep0} ${svKn} ${dataType} ${logfile}                                   >> ${lv3d}/MST/ERROR_LOG/${sday}
+fi
+
+### PGDBでマスタ更新成功のFlg記録
+#echo " update ${db}.newmdsendtablecontrol set flag=0 ,updatetime=now() where tablename = ${wkTable} ;"      > ${tmp}-pg_flg
+#
+#retry -r${loopCnt} -w${maxWaitTime} 'jrun_pg.jar -P -s'${svIP}':'${pgSVID}':'${user}':'${psw}' -q'${tmp}'-pg_wkbk'
+#[ $? -eq 0 ] || { echo ${title} "NG" ${svIP} ${errStep6} ${svKn} ${dataType} ${logfile}            >> ${lv3d}/MST/ERROR_LOG/${sday} ;
+#                          ERROR_EXIT ; }
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

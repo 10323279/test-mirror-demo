@@ -1,0 +1,84 @@
+#!/bin/bash -xv
+#
+# 基幹数値監査メール送信
+# Usage : AutoSendMail <to> [<cc>] <attach-file-path>
+#
+# Written by : Zheng.jihui / Date:2018/02/05
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#環境変数
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+#変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=/home/creat/SEMAPHORE
+sname=$(basename $0)
+sday=$(date +%Y%m%d)
+logd=/home/creat/LOG
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    exit 1
+}
+
+if [ $# -eq 2 ]; then
+  addrTo=$1
+  addrCc=""
+  filed=$2
+elif [ $# -eq 3 ]; then
+  addrTo=$1
+  addrCc="-c "$2
+  filed=$3
+elif [ $# -eq 4 ]; then
+  addrTo=$1
+  addrCc="-c "$2
+  filed=$3
+  vdr=$4
+else 
+  echo "Usage: ${sname} <to> [<cc>] <attach-file-path>"
+  exit 1
+fi
+
+mTitle=【出荷データチェック】（${vdr}）チェック結果NG
+#mFrom='vender-info@trial-net.co.jp'
+#sv_ip="10.2.1.211"
+mFrom='vendor-info@me.trial-net.co.jp'
+sv_ip="157.7.165.201"
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# メール中身
+cat <<FIN >${tmp}-mail
+いつもお世話になります。
+トライアルカンパニー出荷データ担当です。
+
+御社から送っていただいた出荷データで、エラーが発生しております。
+エラー内容は確定済でデータの処理ができません。
+修正が必要であれば、トラアイル経理部連絡お願いします。
+エラーデータは添付ファイルを参照してください。
+
+
+※このメールは電文チェックから自動で配信されているため返信はしないでください。
+FIN
+
+
+# メール送信
+# mutt -e "my_hdr from:${mFrom}" ${addrTo} ${addrCc} -s ${mTitle} -a ${filed} <${tmp}-mail
+smail_attach2  -v ${sv_ip} -f ${mFrom} -t ${addrTo} ${addrCc} -s ${mTitle} -a ${filed} ${tmp}-mail
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+rm -rf ${tmp}* &>/dev/null
+exit 0

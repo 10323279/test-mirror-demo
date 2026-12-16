@@ -1,0 +1,157 @@
+#!/bin/bash -xv
+#
+# IFMAKE_REAL_DAY_H.REALSYUKEI.SYSTEM >>> リアル売上ヘッダ
+# Usage : IFMAKE_REAL_DAY_H.REALSYUKEI.SYSTEM
+#
+# Written by Shi.Peng /Date : 2015-06-25&nbsp;15:19:33
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI3/LV3              # lv3ディレクトリ
+tbld=/SYUKEI3/TBL              # tblディレクトリ
+sndd=/SND/SCP/SYUKEI3          # 送信ディレクトリ
+sndlock=/tmp/SND.LIST.lock
+datalock=/tmp/REAL.DAY.H.LIST.lock
+
+hhmm=$(date +%H)25
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+yday=$(sdate yday)
+
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+    # リストファイルロックを解除
+    unlock -f ${sndlock}
+    unlock -f ${datalock}
+    exit 1
+}
+
+# 正サーバーのみ送信
+[ $(svctl -host ${HOSTNAME} -job SYUKEI3 -print msflg) == "M" ] || exit 0
+
+# ロック
+timeout=1000
+lock -f ${sndlock} -t${timeout}
+[ $? -ne 0 ] && exit 0
+lock -f ${datalock} -t${timeout}
+[ $? -ne 0 ] && { unlock -f ${sndlock} ; exit 0 ; }
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}  \
+       ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}    \
+       ${semd}/$(basename $0)@${HOSTNAME}@ERROR@${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@START@${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+if [ -s ${tbld}/SND_LIST/REAL.DAY.H.LIST ]; then
+    # tar圧縮用一時ディレクトリとSNDディレクトリ作成
+    mkdir -p ${tmp}-DAYH ${sndd}/REAL_DAY_H
+    [ $? -eq 0 ] || ERROR_TOUCH
+
+    # RCV_LISTをユニーク処理
+    kuniq -k1,3 ${tbld}/SND_LIST/REAL.DAY.H.LIST                 	|
+    # 1売上日 2店舗CD 3.時間帯
+    awk '($1=="'${yday}'"&&$3==23) || $1=="'${sday}'"'			>${tmp}-REALDAYH
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    if [ -s ${tmp}-REALDAYH ] ; then
+        #処理開始
+        kuniq -k1,2 ${tmp}-REALDAYH					|
+        # 1売上日 2店舗CD
+        while read BusinessDate BranchCD; do
+            # lv3存在の場合処理
+            if [ -e ${lv3d}/REAL_DAY_H/${BusinessDate}/${BranchCD}.gz ]; then
+                zcat ${lv3d}/REAL_DAY_H/${BusinessDate}/${BranchCD}.gz  |
+                #1 売上日 2 拠点CD 3 レジ番号 4 取引番号 5 営業日 6 財務計上日 7 売上日時 8 レジ担当CD 9 取消区分
+                #10 返品区分 11 取引区分 12 入金種別 13 入金金額 14 出金種別 15 出金金額 16 支払金額01 17 支払金額02 
+                #18 支払金額03 19 支払金額04 20 支払金額05 21 支払金額06 22 支払金額07 23 支払金額08 24 支払金額09
+                #25 支払金額10 26 外税対象金額 27 外税金額 28 内税対象金額 29 内税金額 30 非課税金額 31 顧客CD 
+                #32 今回発生ポイント 33 今回発生エコポイント34 単品ポイント 35 部門倍率ポイント 36 レジ通過客数 37 更新日時
+                awk '{print $1,$2,substr($7,9,2),$0}'                   |
+                #1.売上日 2.拠点CD 3.時間帯 4売上日 5 拠点CD 6 レジ番号 7 取引番号 8 営業日 9 財務計上日 10 売上日時 11 レジ担当CD
+                #12 取消区分 13 返品区分 14 取引区分 15 入金種別 16 入金金額 17 出金種別 18 出金金額 19 支払金額01 20 支払金額02 
+                #21 支払金額03 22 支払金額04 23 支払金額05 24 支払金額06 25 支払金額07 26 支払金額08 27 支払金額09
+                #28 支払金額10 29 外税対象金額 30 外税金額 31 内税対象金額 32 内税金額 33 非課税金額 34 顧客CD 
+                #35 今回発生ポイント 36 今回発生エコポイント37 単品ポイント 38 部門倍率ポイント 39 レジ通過客数 40 更新日時
+                ssort -k1,3                                             |
+                ejoin -k1,3 ${tmp}-REALDAYH -                           |
+                awk '{print $1$3"00",$2,$0}'                            |
+                delcol -c3,5                                            |
+                #1.売上日時間帯00 2.拠点CD 3.売上日 4.拠点CD 5.レジ番号 6.取引番号 7.営業日 8.財務計上日 9.売上日時 10.レジ担当CD
+                #11.取消区分 12.返品区分 13.取引区分 14.入金種別 15.入金金額 16.出金種別 17.出金金額 18.支払金額01 19.支払金額02 
+                #20.支払金額03 21.支払金額04 22.支払金額05 23.支払金額06 24.支払金額07 25.支払金額08 26.支払金額09 27.支払金額10
+                #28.外税対象金額 29.外税金額 30.内税対象金額 31.内税金額 32.非課税金額 33.顧客CD 34.今回発生ポイント 
+                #35.今回発生エコポイント 36.単品ポイント 37.部門倍率ポイント 38.レジ通過客数 39.更新日時
+                # 売上日時間帯00.DAY.H.拠点CD
+                fsplit -d ${tmp}-DAYH/%1.DAY.H.%2
+                #1 売上日 2 拠点CD 3 レジ番号 4 取引番号 5 営業日 6 財務計上日 7 売上日時 8 レジ担当CD 9 取消区分
+                #10 返品区分 11 取引区分 12 入金種別 13 入金金額 14 出金種別 15 出金金額 16 支払金額01 17 支払金額02 
+                #18 支払金額03 19 支払金額04 20 支払金額05 21 支払金額06 22 支払金額07 23 支払金額08 24 支払金額09
+                #25 支払金額10 26 外税対象金額 27 外税金額 28 内税対象金額 29 内税金額 30 非課税金額 31 顧客CD 
+                #32 今回発生ポイント 33 今回発生エコポイント34 単品ポイント 35 部門倍率ポイント 36 レジ通過客数 37 更新日時
+                [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+            fi
+        :;done
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+        # tarで圧縮
+        cd ${tmp}-DAYH/
+        tar -zcf URERIARU_DAY_H.${sday}_${hhmm}.tgz *
+        [ $? -eq 0 ] || ERROR_TOUCH
+        # SNDに移動
+        mv ${tmp}-DAYH/URERIARU_DAY_H.${sday}_${hhmm}.tgz ${sndd}/REAL_DAY_H/
+        [ $? -eq 0 ] || ERROR_TOUCH
+        touch ${sndd}/REAL_DAY_H/URERIARU_DAY_H.${sday}_${hhmm}.tgz.END
+        [ $? -eq 0 ] || ERROR_TOUCH
+
+        # SND_LISTをSND_OVERに作成
+        cat ${tbld}/SND_LIST/REAL.DAY.H.LIST                            |
+        awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                      >>${tbld}/SND_OVER/${sday}.REAL.DAY.H.LIST
+        # 1売上日 2店舗CD 3時間帯 4.作成日時 5更新日(SND)
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    fi
+
+    # SND_LISTをクリアする
+    :> ${tbld}/SND_LIST/REAL.DAY.H.LIST
+    [ $? -eq 0 ] || ERROR_TOUCH
+fi
+
+# リストファイルロックを解除
+unlock -f ${sndlock}
+unlock -f ${datalock}
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)@${HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

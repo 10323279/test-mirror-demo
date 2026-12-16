@@ -1,0 +1,182 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.MONTHOTB.SUM_TCM_CATEGORY カテゴリーOTB作成総ジョブ設定
+#   入力パラメータ YYYYMMDD(会計年月日) YYYYMMDD(実行日)
+#
+# Usage : DATAMASTER.MONTHOTB.SUM_TCM_CATEGORY  YYYYMMDD YYYYMMDD
+#
+# Written by:WenChunYan /Date: 20191106
+# Modified by JiangLan /Date: 20210326 決算期変更対応
+# Modified by Liuyanling /Date : 20220421
+
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+//////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+# shelld=${HOME}/SYS                    # 共通シェルスクリプト
+# shelldwk=${HOME}/WKSHL
+tbl=/OTB/TBL
+lv3=/OTB/LV3
+lv2=/OTB/LV2
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+cloudshldwk=${HOME}/WKSHL                 #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shelld=${HOME}/SYS/otb1                   #IDC送信シールディレクトリ
+svname=otb1                               #cloudのサーバ名
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${svname}/SCPRCV
+gcs_rcv=$(selrow -e '$1=="rcv"' ${tbl}/GCS_PATH_ALL|kuniq -k2)
+mdlink=/home/creat/SYS/MDLINK
+rsemd=/RCV/SEMAPHORE
+
+if [ $# -eq 1 ];then
+    accountsmon=$(sdate thismonth/-1)01
+    sday=$(date +%Y%m%d)
+    smon=$(sdate thismonth/-1)
+    flgname=$1      #KANGEN:売価還元法 HANBAI:販売荒利版
+elif [ $# -eq 3 ]; then
+    accountsmon=$1                        # 財務計上日
+    smon=${1:0:6}                         # 会計年月日
+    sday=$2                               # 実行日
+    flgname=$3      #KANGEN:売価還元法 HANBAI:販売荒利版
+else
+    echo "Parameter DATE error:パラメーター数が間違いです、ゼロか三つのパラメーターだけ許します。" ;
+    exit 1
+fi
+
+#エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0).${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0).${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0).${HOSTNAME}.LOCK
+
+#///////////////////////////////////////////////////////////////////////////////
+# 処理部
+#///////////////////////////////////////////////////////////////////////////////
+
+wait_count=0
+while true;do
+#SEMPダウンロード
+    rclone copy -v gs:${gcs_rcv}/SEMAPHORE/DATAMASTER.MONTHOTB.OTBMST_DAY.syukei-otb1-pod-0.END.${sday} ${rsemd}/
+    #swait -f ${rsemd}/DATAMASTER.MONTHOTB.OTBMST_DAY.syukei-otb1-pod-0.END.${sday} -T 1030 || ERROR_EXIT
+    ls ${rsemd}/DATAMASTER.MONTHOTB.OTBMST_DAY.syukei-otb1-pod-0.END.${sday}|rowc  >${tmp}-semarow
+    allrow=$(cat ${tmp}-semarow|sumup -c1)
+
+   #すべてSEMP待ち後は退出
+    if [ ${allrow} -ge 1 ] ;then
+            break
+    fi
+
+    if [ ${wait_count} -ge 3 ] ;then
+            ERROR_EXIT
+    fi
+
+    wait_count=$((${wait_count}+1))
+
+    #等待5m
+    sleep 300
+done
+
+#--20220421start
+#1.1.2 関連マスタGCSから取得
+shld=DATKOSIN.MONTHOTB.INFO_CATEGORY_TANA
+${dockershld}/cloudifshell.sh ${svname} ${cloudshldwk}/${shld} ${accountsmon} ${sday} ${flgname}
+[ $? -eq 0 ] || ERROR_EXIT
+#--20220421end
+
+##1.2カテゴリOTB・単品カテゴリOTB作成
+if [ ${flgname} == "KANGEN" ]; then
+  ##flg 期首取得用 1：期首月4月と10月　2：他の月次
+  if [ ${smon:4:2} == "01" -o ${smon:4:2} == "07" ];then
+      flg=1
+  else
+      flg=2
+  fi
+
+  #決算期変更で202104月度特殊対応
+  if [ ${smon} == 202104 ];then
+      flg=1
+  fi
+
+  shld=CHUPDATE.MONTHOTB.SUM_CATEGORY_TCM
+  ${dockershld}/cloudifshell.sh ${svname} ${cloudshldwk}/${shld} ${accountsmon} ${sday} ${flg}
+  [ $? -eq 0 ] || ERROR_EXIT
+elif [ ${flgname} == "HANBAI" ]; then
+  shld=CHUPDATE.MONTHOTB.SUM_CATEGORY_TCM_HANBAIARARI
+  ${dockershld}/cloudifshell.sh ${svname} ${cloudshldwk}/${shld} ${accountsmon} ${sday}
+fi
+
+##1.3カテゴリーOTB作成後の検証・カテゴリー単品GCSへ転送
+shld=CHUPDATE.MONTHOTB.CATEGORY_KENSYOU_TCM
+${dockershld}/cloudifshell.sh ${svname} ${cloudshldwk}/${shld} ${accountsmon} ${sday} ${flgname}
+[ $? -eq 0 ] || ERROR_EXIT
+
+##1.4カテゴリー単品OTB転送shell実行
+shld=IFMAKE.MONTHOTB.SUM_CATEGORY_TANPIN_TCM
+${shelld}/${shld} ${accountsmon} ${flgname} ${tmp}
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ ${flgname} == "HANBAI" ]; then
+  ##1.6客数取得
+  rclone copy -v gs:${gcsd}/OTBCUSTOMER/${smon}.gz.END ${lv2}/OTBCUSTOMER/
+
+#10.2.7.55停止対応
+ if [ ! -e ${lv2}/OTBCUSTOMER/${smon}.gz.END ]; then
+    exit 1
+#    server=$(awk '$1=="01"{print $2}' ${tbl}/SERVER)
+#    shld=CHUPDATE_MONTHOTB.SUM_CATEGORY_POS
+#    ssh creat@${server} ${mdlink}/${shld} ${smon} ${sday}
+#    #ssh creat@${server} /home/creat/work/CONTAINER_EXEC.MONTHOTB.DATA_SCP.sh  -s "/home/trial/SYS/'"${shld}"' '"${smon}"' '"${sday}"'"
+#    [ $? -eq 0 ] || ERROR_EXIT
+
+#    rclone copy -v ${lv2}/OTBCUSTOMER/${smon}.gz gs:${gcsd}/OTBCUSTOMER/
+#    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+fi
+
+##1.7 客数更新・カテゴリーOTBをGCSへ転送
+shld=CHUPDATE_POS.MONTHOTB.SUM_CATEGORY_TCM
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shld} ${accountsmon} ${sday} ${flgname}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#//////////////////////////////////////////////////////////////////////////////
+# 終了処理
+#//////////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+#rclone copy -v ${semd}/$(basename $0).${HOSTNAME}.END.${sday} gs:${gcs_rcv}/SEMAPHORE/
+rclone copy -v ${semd}/$(basename $0).SDHAGGIFS01.END.${sday} gs:${gcs_rcv}/SEMAPHORE/
+# 終了
+rm -rf ${tmp}-*
+exit 0

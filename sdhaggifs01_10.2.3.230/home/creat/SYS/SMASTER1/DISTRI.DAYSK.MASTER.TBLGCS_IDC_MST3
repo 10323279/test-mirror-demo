@@ -1,0 +1,70 @@
+#!/bin/bash -xv
+#
+# PJ      : マスタ3PODのTBLデータをGCSへ転送する
+# SHELL   : DISTRI.DAYSK.MASTER.TBLGCS_IDC_MST3 >>> マスタ3podのTBLデータをGCSへ転送する
+# Usage   : DISTRI.DAYSK.MASTER.TBLGCS_IDC_MST3 <データタイプ(REAL、DAILY)>
+#
+# Written by lv.xuanxuan / Date :2022-02-21
+# Alter bY Yin.xuemei /Date:20240329
+# Comment : マスタ3PODのTBLデータをGCSへ転送する
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+### リアルと日付がわける（REAL・DAILY）
+if [ $# -eq 1 ] ; then
+   dataType=$1
+   smin=$(date +%Y%m%d%H%M%S)
+elif [ $# -eq 2 ] ; then
+   dataType=$1
+   smin=$2
+else
+    exit 1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+#  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+#rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+#       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+#       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+#touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+#CLOUND >>>> GCS 共通処理
+shl=DISTRI.DAYSK.MASTER.TBLGCS
+#商品ランク用グループマスタ >>>> GCS
+${dockershld}/cloudifshell.sh master3 ${cloudshld}/${shl} "${dataType}" "${smin}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+#touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

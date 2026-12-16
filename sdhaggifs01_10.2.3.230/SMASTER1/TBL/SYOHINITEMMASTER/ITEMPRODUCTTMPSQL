@@ -1,0 +1,5 @@
+insert into tmpTrnMstProductBizTalk 
+select ID,ProductCD,ProductItemCD,ManufacturerCD,CostPrice,SalesPrice,SaleStartDate,EndOfSalesDate,
+OrderUnit,OrderUnitQty,InnerPalletQty,FirstBuyerCD,DisplayUnit,PackProductCD,CaseProductCD,Explain,
+Sequence,UpdateFlag,DelType,author,maintainer,registered,modified 
+from TrnMstProductBizTalk where DelType=0

@@ -1,0 +1,82 @@
+#!/bin/bash -xv
+#
+# SALESPURCHASE_COMMON_SIRE.SHELL>>>売上仕入通常分仕入作成
+#
+# Usage: SALESPURCHASE_COMMON_SIRE.SHELL <YYYYMMDD>
+#
+# Written by songyingying /Date: 20151110
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#初期設定
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 4 ] && exit 1
+flg=$1
+startdate=$2
+enddate=$3
+sday=$4
+updatetime=$(date +%Y%m%d%H%M%S)
+
+#変数定義
+logd=${HOME}/LOG
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS/SYUKEI1                             #IDCのシールディレクトリ
+cloudshld=${HOME}/SYS                                #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#処理開始
+
+#Cloud Shell実行
+shl=SALESPURCHASE_COMMON_SIRE_1.SHELL
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${flg} ${startdate} ${enddate} ${sday} ${tmp} >${tmp}-slipnumber
+[ $? -ne 0 ] && ERROR_EXIT
+
+slipnumber=$(head -1 ${tmp}-slipnumber|selcol -c1)
+
+curl -d "slipNum=${slipnumber}&slipType=4&storeCd=902&IP=10.2.7.181&loguserCd=99999999&20programName=売上仕入" \
+http://10.2.3.95:8080/GetSlipNoWSMD/GSMD001/GetMaxSlipNo      >${tmp}-getslipcode
+
+# curl -d "slipNum=${slipnumber}&slipType=4&storeCd=902&IP=10.100.1.99&loguserCd=99999999&20programName=売上仕入" \
+# http://10.100.2.86/GetSlipNoWSMD/GSMD001/GetMaxSlipNo      >${tmp}-getslipcode
+
+cat ${tmp}-getslipcode |sed 's/{/ /g' |selcol -c3 |sed 's/:/ /g' |selcol -c2 |
+sed 's/}/ /g' |selcol -c1|sed 's/"//g'       >${tmp}-maxslipcode
+
+max_slipcode=$(cat ${tmp}-maxslipcode)
+#max_slipcode=10000000
+
+#Cloud Shell実行
+shl=SALESPURCHASE_COMMON_SIRE_2.SHELL
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${flg} ${startdate} ${enddate} ${sday} ${max_slipcode} ${slipnumber} ${tmp} ${updatetime}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#FTP
+sendfile_name=TMDLI0010_${updatetime}.txt
+shl=SALESPURCHASE.FTPSEND_SIRE
+#${shld}/${shl} ${sendfile_name} ${updatetime} ${sday}
+[ $? -ne 0 ] && exit 1
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-*
+exit 0
+

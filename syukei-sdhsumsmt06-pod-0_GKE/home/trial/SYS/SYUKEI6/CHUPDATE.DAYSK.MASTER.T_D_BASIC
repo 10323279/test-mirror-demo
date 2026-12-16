@@ -1,0 +1,168 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : CHUPDATE.DAYSK.MASTER.T_D_BASIC >>> 仕入ベンダー マスタ作成
+# Usage : CHUPDATE.DAYSK.MASTER.T_D_BASIC
+# コメント： 取引先及びベンダーの桁数を９桁に変更対応
+# Modify  :  You.yuanbao AI / 2026-06-02
+#
+# Author :ZhangYan  Date :20170801
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+# Alter by : You.Yuanbao / Date : 2017-12-12
+# Comment  : 全件データが空きの場合、差分に削除データ作成の件防止
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_TORIHIKI
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)        # 昨日日付
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+[ ! -e ${lv3d}/MST/T_D_BASIC/SABUN ] && mkdir -p ${lv3d}/MST/T_D_BASIC/SABUN
+[ ! -e ${lv3d}/MST/T_D_BASIC/VALID ] && mkdir -p ${lv3d}/MST/T_D_BASIC/VALID
+#[ ! -e ${lv3d}/MST/T_D_BASIC/RIREKI ] && mkdir -p ${lv3d}/MST/T_D_BASIC/RIREKI
+
+#全件
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz                         |
+# 1.有効開始日 2.有効終了日 3.取引先ID 4.取引先コード 5.取引先名称 6.取引先名称カナ
+# 7.取引先略称 8.取引先区分 9.取引状態区分 10.GLN 11.削除フラグ 12.住所区分
+# 13.連番 14.国コード 15.都道府県コード 16.郵便番号 17.住所1(市町村) 18.住所2(番地)
+# 19.住所3(建物等) 20.カナ住所1(市町村) 21.カナ住所2(番地) 22.カナ住所3(建物等) 23.電話番号 24.FAX番号
+# 25.メールアドレス 26.担当者氏名 27.担当者部署名 28.担当者役職 29.税区分 30.支払先コード
+# 31.本社コード 32.発注送信先コード 33.WEBシステム使用区分 34.預託在庫EDI区分 35.請求EDI区分 36.支払EDI区分
+# 37.受領EDI区分 38.返品EDI区分 39.振替EDI区分  40.リベートEDI区分 41.備考 42.EDI区分 43.ファイル名連番
+# 44.ファイル名 45.オンライン対象区分 46.EOSファイル区分 47.発注方法区分 48.納品形式区分 49.伝票種別区分
+# 50.納品予定受取区分 51.ASN取込稼働区分 52.ASNチェック送信区分 53.EDI開始日 54.チェック開始日 55.EDI一括確定フラグ
+# 56.FC店舗EDI一括確定OFFフラグ 57.複数便対応フラグ 58.支払区分 59.買掛締コード１ 60.買掛締コード２ 61.銀行支店ID
+# 62.預金科目区分 63.口座番号 64.口座名義 65.口座名義(カナ) 66.支払方法区分 67.休業日支払期日前後区分
+# 68.支払案内書区分 69.支払保留区分 70.手数料負担フラグ 71.物流費締タイミング区分
+# 72.取引会社コード 73.トライアル組織コード 74.登録日 75.登録時分秒 76.登録者コード 77.登録機能コード
+# 78.登録操作コード79.更新日 80.更新時分秒 81.更新者コード 82.更新機能コード 83.更新操作コード 84.荷主コード
+awk '$11=="0"{print $3=="_"?"0":$3,$8,sprintf("%09d",$4),$5,$6,\
+      sprintf("%05d",$31),sprintf("%05d","0"),sprintf("%05d","0"),\
+      "0",sprintf("%02d",$9),sprintf("%02d","0"),sprintf("%02d","0"),\
+      $41,$1,length($75)<5?$74$75"00":length($75)<6?$74"0"$75:$74$75,\
+      $76,length($80)<5?$79$80"00":length($80)<6?$79"0"$80:$79$80,$81\
+      ,$11}'                                                         |
+# 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+# 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+# 14.ReceiptDate 15.登録日 16.登録者コード 17.更新日 18.更新者コード 19.削除フラグ
+awk '{gsub(/　/,"_",$13) ; print}'                                   |
+substr -c3.1.50 -c4.1.25 -c5.1.50 -c13.1.25                          |
+sort -k1                                                             |
+uniq                                                                 |
+tee ${tmp}-tvalid                                                    |
+gzip                                                                 >${lv3d}/MST/T_D_BASIC/VALID/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### 全件データが空きの場合、差分に削除データ作成の件防止対応
+if [ $(zcat ${lv3d}/MST/T_D_BASIC/VALID/${sday}.gz | rowc) -eq 0 ]; then
+    # 差分
+    touchg ${lv3d}/MST/T_D_BASIC/SABUN/${sday}.gz
+    [ $? -eq 0 ] || ERROR_EXIT
+    # 履歴
+    #touchg ${lv3d}/MST/T_D_BASIC/RIREKI/${yday}.gz
+    #cp ${lv3d}/MST/T_D_BASIC/RIREKI/${yday}.gz ${lv3d}/MST/T_D_BASIC/RIREKI/${sday}.gz
+    #[ $? -eq 0 ] || ERROR_EXIT
+
+else
+    #差分
+    touchg ${lv3d}/MST/T_D_BASIC/VALID/${yday}.gz 
+    zcat ${lv3d}/MST/T_D_BASIC/VALID/${yday}.gz                          >$tmp-yvalid
+    # 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+    # 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+    # 14.ReceiptDate 15.登録日 16.登録者コード 17.更新日 18.更新者コード 19.削除フラグ
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    diff $tmp-yvalid ${tmp}-tvalid                                       |
+    selrow -e '$1==">"'                                                  |
+    delcol -c1                                                           >$tmp-tsabun_update
+    # 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+    # 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+    # 14.ReceiptDate 15.登録日 16.登録者コード 17.更新日 18.更新者コード 19.削除フラグ
+    
+    ejoin -v -k1 $tmp-tvalid $tmp-yvalid                                 |
+    # 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+    # 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+    # 14.ReceiptDate 15.登録日 16.登録者コード 17.更新日 18.更新者コード 19.削除フラグ
+    awk '{print $0,"1"}'                                                 |
+    delcol -c19                                                          |
+    # 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+    # 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+    # 14.ReceiptDate 15.登録日 16.登録者コード 17.更新日 18.更新者コード 19.削除フラグ
+    substr -c3.1.50 -c4.1.50 -c5.1.50 -c13.1.50                          |
+    cat $tmp-tsabun_update -                                             |
+    ssort -k1                                                            |
+    uniq                                                                 |
+    tee $tmp-tsabun                                                      |
+    gzip                                                                 >${lv3d}/MST/T_D_BASIC/SABUN/${sday}.gz
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    #履歴
+    #touchg ${lv3d}/MST/T_D_BASIC/RIREKI/${yday}.gz 
+    #zcat ${lv3d}/MST/T_D_BASIC/RIREKI/${yday}.gz                         |
+    # 1.取引先ID 2.取引先区分 3.取引先コード 4.取引先名称 5.取引先名称カナ 6.本社コード 7.グループコード
+    # 8.集計コード 9.DemandKbn 10.取引状態区分ID 11.リベート 12.物流フィーフラグ 13.備考
+    # 14.ReceiptDate 15.登録日 16.登録者コード 17.更新日 18.更新者コード 19.削除フラグ
+    #cat $tmp-tsabun -                                                    |
+    #ssort -k1                                                            |
+    #uniq                                                                 |
+    #gzip                                                                 >${lv3d}/MST/T_D_BASIC/RIREKI/${sday}.gz
+    #[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

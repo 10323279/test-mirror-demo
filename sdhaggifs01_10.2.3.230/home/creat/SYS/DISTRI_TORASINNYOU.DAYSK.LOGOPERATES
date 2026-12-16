@@ -1,0 +1,87 @@
+#!/bin/bash -xv
+#
+#DISTRI_TORASINNYOU.DAYSK.LOGOPERATES >>> トラシンヨウへPACER操作ログデータ転送
+# Usage : DISTRI_TORASINNYOU.DAYSK.LOGOPERATES
+#
+# Author: Jiang.Lan /Date : 2020-10-28
+#
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI2/TBL
+lv3d=/PACER/LV3
+rlv3d=/TRALOG/LV3
+rcvEnd=/LOGOPERATES
+rsemd=/RCV/SEMAPHORE
+myjob=SYUKEI2
+yday=$(sdate ${sday}/-1)
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    echo "$1"
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#if [ $(svctl   -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+  
+  # 転送データ存在するかどうかチェックする
+  [ -e ${lv3d}/DBCYBER/LOGOPERATES/${yday}.gz ]|| ERROR_EXIT "転送データ取得失敗"
+
+  #配信先サーバ
+  hostsv=$(svctl -ctrl C -job TRALOG -msflg M -print host)
+
+  #配信先サーバにディレクトリ作成
+  ssh -n creat@${hostsv} mkdir -p ${rlv3d}${rcvEnd}
+ 
+  #ファイル配信             
+  scp ${lv3d}/DBCYBER/LOGOPERATES/${yday}.gz creat@${hostsv}:${rlv3d}${rcvEnd}/${yday}.gz          
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 終了セマフォを配信先サーバへ
+  touch ${rsemd}/LOGOPERATES.END.${sday}
+  scp ${rsemd}/LOGOPERATES.END.${sday} creat@${hostsv}:${semd}/LOGOPERATES.END.${sday}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

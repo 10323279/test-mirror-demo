@@ -1,0 +1,240 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_JOIN_RESULT.DAYSK.ALLSIRE >>> 仕入データ 作成（ジョインした一時な生データ)
+#  
+# Usage : CHUPDATE_JOIN_RESULT.DAYSK.ALLSIRE YYYYMMDD
+#
+# Written by dai.chunqing /Date:2012.11.28
+# Altered by Qin.Qingwei  /Date: 28 Oct. 2015 新MD対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+yday=$(sdate ${sday}/-1)
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tmpd=/SYUKEI5/TMP                         # 一時データ保管ディレクトリ
+smin=$(date +%Y%m%d)"000000"
+yyday=$(sdate   $(date +%Y%m%d)/-1)
+snull=19000101
+#60日以外部分延期執行するため
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#目標ディレクトリ確認・作成
+[ -e ${tmpd}/SIRE/JOIN_RESULT.${sday} ] && rm -rf ${tmpd}/SIRE/JOIN_RESULT.${sday}/*
+[ -e ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday} ] && rm -rf ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday}/*
+[ -e ${tmpd}/FURIKAE/FURIKAE_MEISAI.${sday} ] && rm -rf ${tmpd}/FURIKAE/FURIKAE_MEISAI.${sday}/*
+[ -e ${tmpd}/SIRE/SIRE_MEISAI.${sday} ] && rm -rf ${tmpd}/SIRE/SIRE_MEISAI.${sday}/*
+[ -e ${tmpd}/HAIKI/HAIKI_MEISAI.${sday} ] && rm -rf ${tmpd}/HAIKI/HAIKI_MEISAI.${sday}/*
+[ -e ${tmpd}/SIRE/JOIN_RESULT_PART.${snull} ] && rm -rf ${tmpd}/SIRE/JOIN_RESULT.${snull}/*
+[ -e ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${snull} ] && rm -rf ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${snull}/*
+[ -e ${tmpd}/FURIKAE/FURIKAE_MEISAI.${snull} ] && rm -rf ${tmpd}/FURIKAE/FURIKAE_MEISAI.${snull}/*
+[ -e ${tmpd}/SIRE/SIRE_MEISAI.${snull} ] && rm -rf ${tmpd}/SIRE/SIRE_MEISAI.${snull}/*
+[ -e ${tmpd}/HAIKI/HAIKI_MEISAI.${snull} ] && rm -rf ${tmpd}/HAIKI/HAIKI_MEISAI.${snull}/*
+
+mkdir -p ${tmpd}/SIRE/JOIN_RESULT.${sday}
+mkdir -p ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday}
+mkdir -p ${tmpd}/FURIKAE/FURIKAE_MEISAI.${sday}
+mkdir -p ${tmpd}/SIRE/SIRE_MEISAI.${sday}
+mkdir -p ${tmpd}/HAIKI/HAIKI_MEISAI.${sday}
+mkdir -p ${tmpd}/SIRE/JOIN_RESULT.${snull}
+mkdir -p ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${snull}
+mkdir -p ${tmpd}/FURIKAE/FURIKAE_MEISAI.${snull}
+mkdir -p ${tmpd}/SIRE/SIRE_MEISAI.${snull}
+mkdir -p ${tmpd}/HAIKI/HAIKI_MEISAI.${snull}
+
+
+#リアルデータ　夜間更新する時、全部合併
+cat ${tmpd}/TMP/ALLSIRE/${sday}/*   |selcol -c1,51 -c53   >${tmp}-all
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+[ $? -eq 0 ] || ERROR_EXIT
+
+cat ${tmpd}/TMP/SIRE/${sday}/*                           >${tmp}-sire_data
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+[ $? -eq 0 ] || ERROR_EXIT
+
+cat ${tmpd}/TMP/FURIKAE/${sday}/*                        |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.理由CD 51.伝票ID 52.伝票履歴先頭ID 53.元伝票番号
+delcol -c50                                              >${tmp}-furikae_data
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+touchi '@ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @' ${tmp}-furikae_data
+
+cat ${tmpd}/TMP/HAIKI/${sday}/*                          |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG　50.新売単価 51.伝票ID 52.伝票履歴先頭ID 53.元伝票番号
+selrow -e '$12==0019'                                    |
+delcol -c50                                              >${tmp}-haiki_data
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG　50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+touchi '@ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @' ${tmp}-haiki_data
+
+cat ${tmp}-all                                           |
+#kuniq -k2                                                |
+#納品日
+#tail -n60                                                |
+#hejoin -a -k2 - ${tmp}-all              2>${tmp}-data_61 |
+#tee ${tmp}-all_60                                        |
+ssort -k2                                                |
+fsplit ${tmpd}/SIRE/JOIN_RESULT.${sday}/%2
+#awk '{print >> '"\"${tmpd}/SIRE/JOIN_RESULT.${sday}/\""'$2}' 
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 対象日（納品日）リスト取得
+ls ${tmpd}/SIRE/JOIN_RESULT.${sday}/                     |
+sed 's|.*/||g'                                           |
+kuniq -k1                                                |
+tee ${tmp}-day_60                                        > ${tmpd}/SIRE/JOIN_DAYLIST.${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 財務計上日分け
+#awk '{print >> '"\"${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday}/\""'$8}' ${tmp}-all_60
+ssort -k8 ${tmp}-all                                     |
+fsplit ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday}/%8
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 対象日（納品日）リスト取得
+ls ${tmpd}/SIRE/JOIN_RESULT_ZAIMU.${sday}/               |
+sed 's|.*/||g'                                           |
+kuniq -k1                                                > ${tmpd}/SIRE/JOIN_ZAIMU_DAYLIST.${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#振替明細のみ
+cat ${tmp}-furikae_data                                  |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+#grep -v "@"                                              |
+hejoin -k1 -v <(echo @)                                  |
+selcol -c1,8 -c12 -c41 -c43 -c46 -c47 -c50,51 -c52            |
+# 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+# 9:伝票区分 10:JAN 11:納品数 12:原価金額 13:売価金額 14.伝票ID 15.伝票履歴先頭ID 16.元伝票番号
+ssort -k1,8                                              |
+#hejoin -a -k2 ${tmp}-day_60 -     2>${tmp}-furikae_61    |
+ssort -k2                                                |
+#awk '{print >> '"\"${tmpd}/FURIKAE/FURIKAE_MEISAI.${sday}/\""'$2}' -
+fsplit ${tmpd}/FURIKAE/FURIKAE_MEISAI.${sday}/%2
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#仕入明細のみ
+cat ${tmp}-sire_data                                     |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+#grep -v "@"                                              |
+hejoin -k1 -v <(echo @)                                  |
+selcol -c1,8 -c12 -c41 -c43 -c46 -c47 -c50,51 -c52            |
+# 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+# 9:伝票区分 10:JAN 11:納品数 12:原価金額 13:売価金額 14.伝票ID 15.伝票履歴先頭ID 16.元伝票番号
+ssort -k1,8                                              |
+#hejoin -a -k2 ${tmp}-day_60 -      2>${tmp}-sire_61      |
+#awk '{print >> '"\"${tmpd}/SIRE/SIRE_MEISAI.${sday}/\""'$2}' -
+ssort -k2                                                |
+fsplit ${tmpd}/SIRE/SIRE_MEISAI.${sday}/%2
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#廃棄明細のみ
+cat ${tmp}-haiki_data                                    |
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG　50.伝票ID 51.伝票履歴先頭ID
+#grep -v "@"                                              |
+hejoin -k1 -v <(echo @)                                  |
+selcol -c1,8 -c12 -c41 -c43 -c46 -c47 -c50,51            |
+# 1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+# 9:伝票区分 10:JAN 11:納品数 12:原価金額 13:売価金額 14.伝票ID 15.伝票履歴先頭ID
+ssort -k1,8                                              |
+#hejoin -a -k2 ${tmp}-day_60 -          2>${tmp}-haiki_61 |
+ssort -k2                                                |
+#awk '{print >> '"\"${tmpd}/HAIKI/HAIKI_MEISAI.${sday}/\""'$2}' -
+fsplit ${tmpd}/HAIKI/HAIKI_MEISAI.${sday}/%2
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

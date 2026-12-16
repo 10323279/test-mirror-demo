@@ -1,0 +1,65 @@
+#!/bin/bash
+# polygon_kml 一覧
+
+export PATH=/home/SMART_TRAIL:/home/SMART:$PATH
+tmp=/tmp/$$-polygon_kml
+
+usage_exit() {
+        echo "Usage: $0 -c緯度,経度 -n名称 [FILE]" 
+        exit 1
+}
+
+while getopts "c:n:" OPT
+do
+    case $OPT in
+	n)  name=$OPTARG
+	    ;;
+        c)  cols=$OPTARG
+            ;;
+        h)  usage_exit
+            ;;
+        \?) usage_exit
+            ;;
+    esac
+done
+[ -z ${cols} ] && usage_exit
+[ -z ${name} ] && usage_exit
+
+shift $((OPTIND - 1))
+
+
+cat > ${tmp}-header <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Placemark>
+    <name>${name}</name>
+    <Polygon>
+      <extrude>1</extrude>
+      <altitudeMode>relativeToGround</altitudeMode>
+      <outerBoundaryIs>
+        <LinearRing>
+          <coordinates>
+EOF
+
+cat > ${tmp}-footer <<EOF
+</coordinates>
+        </LinearRing>
+      </outerBoundaryIs>
+    </Polygon>
+  </Placemark>
+</kml>
+EOF
+
+
+if [ -z $1 ]; then
+    cat -
+else
+    cat $1
+fi			|
+selcol -c${cols}	|
+awk '{print $1","$2}'   |
+cat ${tmp}-header - ${tmp}-footer
+
+
+rm -rf ${tmp}-*
+exit 0

@@ -1,0 +1,4 @@
+INSERT INTO pricealter_md.tb_send_posdata (storecd, productcd , datatype )
+SELECT storecd , productcd , datatype
+FROM rcv_coresaver.wrk_tb_send_posdata;
+delete from rcv_coresaver.wrk_tb_send_posdata;

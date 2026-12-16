@@ -1,0 +1,1 @@
+select product_cd from deletedb.special_jan_list;

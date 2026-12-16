@@ -1,0 +1,16 @@
+#//////////////////////////////////////////////////////////////////////
+#
+# LIST.TBLMAKE.DAYSM.ITEMMASTER
+# 1:テーブル名 2:作成元マスタディレクトリ 3:作成元マスタ 4:元マスタのキーフィールド 5:元マスタの属性フィールド
+# 6:処理時刻(-) 7:テーブルのキーフィールド数 8:～内容/コメント
+#
+# ※キー、属性が複数フィールドの場合 n1@n2 の形で指定
+#
+#//////////////////////////////////////////////////////////////////////
+ITEM_NAME /SMASTER1/LV3/SYOHINITEMMASTER ITEMS 1 2 1800 1 品目_名称
+ITEM_BUMON_MINIBUMON /SMASTER1/LV3/SYOHINITEMMASTER ITEMS 1 4@5 1800 1 品目_部門_ミニ部門
+JAN_ITEM /SMASTER1/LV3/SYOHINITEMMASTER ITEMPRODUCT 1 2 1800 1 JAN_品目CD
+JAN_SEQUENCE /SMASTER1/LV3/SYOHINITEMMASTER ITEMPRODUCT 1 16 1800 1 JAN_優先順
+ITEM_BUMON_MINIBUMON_HINSYU /SMASTER1/LV3/SYOHINITEMMASTER ITEMS 1 4@5@6 1800 1 品目_部門_ミニ部門_品種
+ITEM_MANAGECD /SMASTER1/LV3/SYOHINITEMMASTER ITEMS 1 8 1800 1 品目_管理区分
+ITEM_BUMON /SMASTER1/LV3/SYOHINITEMMASTER ITEMS 1 4 1800 1 品目_部門

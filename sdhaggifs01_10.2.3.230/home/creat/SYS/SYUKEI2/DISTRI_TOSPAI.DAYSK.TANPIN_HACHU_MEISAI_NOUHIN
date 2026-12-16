@@ -1,0 +1,89 @@
+#!/bin/bash -xv
+#
+#DISTRI_TOSPAI.DAYSK.TANPIN_HACHU_MEISAI_NOUHIN >>> SPAIへ発注データ転送
+# Usage : DISTRI_TOSPAI.DAYSK.TANPIN_HACHU_MEISAI_NOUHIN
+#
+# Author: Jiang.Lan /Date : 2020-07-06
+# Altered by: Jiang.Lan Date :20220117 集計Serverｸﾗｳﾄﾞ化
+
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI2/LV3
+tbld=/SYUKEI2/TBL
+rlv3d=/PACERTANP/LV3
+rcvEnd=/HACHU/TANPIN_HACHU_MEISAI_NOUHIN_SYUKEI
+rsemd=/RCV/SEMAPHORE
+myjob=SYUKEI2
+#iptsv=10.100.0.125
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    echo "$1"
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#if [ $(svctl   -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+
+  #24H変更あるのファイルリスト
+  find ${lv3d}/HACHU/TANPIN_HACHU_MEISAI_NOUHIN -type f -mtime 0              |
+  substr -c1.47.8                                                      >${tmp}-daylist
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #ファイル配信
+  cat ${tmp}-daylist                                                   |
+  while read day ; do
+    #scp ${lv3d}/HACHU/TANPIN_HACHU_MEISAI_NOUHIN/${day}.gz creat@${iptsv}:${rlv3d}${rcvEnd}/${day}.gz
+    scp ${lv3d}/HACHU/TANPIN_HACHU_MEISAI_NOUHIN/${day}.gz pacer-chohyo5-svc:${rlv3d}${rcvEnd}/${day}.gz
+  :;done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 終了セマフォを配信先サーバへ
+  touch ${rsemd}/TANPIN_HACHU_MEISAI_NOUHIN_SYUKEI.${sday}
+  #scp ${rsemd}/TANPIN_HACHU_MEISAI_NOUHIN_SYUKEI.${sday} creat@${iptsv}:${rsemd}/TANPIN_HACHU_MEISAI_NOUHIN_SYUKEI.${sday}
+  scp ${rsemd}/TANPIN_HACHU_MEISAI_NOUHIN_SYUKEI.${sday} pacer-chohyo5-svc:${rsemd}/TANPIN_HACHU_MEISAI_NOUHIN_SYUKEI.${sday}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,99 @@
+#!/bin/bash -xv
+#
+#//JANMATCH_NEO_PG_FILED.TENKAN >> フィールド転換
+#//Usage : JANMATCH_NEO_PG_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190510
+#/作成者　：10162857BuFangzhou
+#/作成内容：フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+if [ $1 == "_" ];then
+tencdlog=""
+else
+tencdlog="_"$1
+fi
+echo   "${HOME}/LOG/LOG.$(basename $0)${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+if [ ${tencd} == "_" ];then
+tencdstr=""
+else
+tencdstr="_"${tencd}
+fi
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+y7day=$(sdate ${sday}/-7)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}${tencdstr}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/TABLEAU/DBOUT/JANMATCH_NEO_PG/${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/TABLEAU/DBOUT/JANMATCH_NEO_PG/${sday}.gz  >${tmp}-sndfile-tmp
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+  :>${tmp}-sndfile
+else
+   cat ${tmp}-sndfile-tmp >${tmp}-sndfile
+fi
+
+#//非空データ転送
+cat ${tmp}-sndfile                        |
+#1.年 2.週 3.納品日 4.店舗cd 5.店舗名 6.カテゴリ 7.部門cd 8.部門名 9.ミニ部門cd 10.ミニ部門名 11.品種cd 12.品種名 13.品目cd 14.品目名 15.発注jan 16.商品名 17.推奨数 18.発注数 19.発注日
+fmtfloat -c4 -c7 -c9 -c11 -c13 -c15       >${tmp}-sndfile-end
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-sndfile-end
+#1.年 2.週 3.納品日 4.店舗cd 5.店舗名 6.カテゴリ 7.部門cd 8.部門名 9.ミニ部門cd 10.ミニ部門名 11.品種cd 12.品種名 13.品目cd 14.品目名 15.発注jan 16.商品名 17.推奨数 18.発注数 19.発注日
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}${tencdstr}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

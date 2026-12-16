@@ -1,0 +1,144 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.HOURMDI.MDREADERROR >> MD取込エラーファイル同期
+# Usage : DATAMASTER.HOURMDI.MDREADERROR [<YYYYMMDD> <HH>]
+#
+# Written by luhuabin /Date : 20180315
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sname=$(basename $0)
+lv3d=/SYUKEI1/LV3/MDREADERROR_ASN
+
+cloudshld=${HOME}/SYS/SYUKEI1                        #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+db_S=10.2.3.94
+db_U=manager
+db_P=manage
+#db_S=10.100.1.238
+#db_U=sa
+#db_P=test
+db_T=ASNNew.dbo.MDREADERROR_ASN
+db_D=MasterDB
+
+# ディフォルト日付：当日
+if [ $# -eq 0 ];then
+  sday=$(date +%Y%m%d)
+  hh=$(date +%H)
+elif [ $# -eq 2 ]; then
+  sday=$1
+  hh=$2
+else
+  echo "Usage: ${sname} [<YYYYMMDD> <HH>]"
+  exit 1
+fi;
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate "${sday}" ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# 時間チェック
+if ! iscode 2 "${hh}" ; then
+   echo "Parameter HOUR error:[${hh}]"
+   exit 1
+elif [ ${hh} -lt "00" -o ${hh} -gt "24" ]; then
+  echo "Parameter HOUR error:[${hh}]"
+  exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+   exit 1
+}
+NORMAL_EXIT(){
+  echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+  touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+  rm -rf ${tmp}*
+  exit 0
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${lv3d}/TBL
+#VENDOR MAILLIST
+sql_tralink_mail="select code,mailaddr1 from MasterDB.dbo.MstVenderProcess with(nolock) where asn_edi_typeid=2 and mailaddr1 is not null and len(mailaddr1)>3 "
+
+echo ${sql_tralink_mail}           >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript                  |
+#ベンダーCD　メールアドレス
+fmtfixed -w8 -c1                                                               |
+ssort -k1                                                    >${lv3d}/TBL/VDR_TRALINK
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rclone copy -v ${lv3d}/TBL/VDR_TRALINK gs:${gcsd}/DBRCV/MDREADERROR_ASN/
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#Cloud Shell実行
+shl=DATAMASTER.HOURMDI.MDREADERROR
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+rclone move -v gs:${gcsd}/DBSEND/MDREADERROR/FILELIST /SYUKEI1/LV3/MDREADERROR/FILELIST/
+
+rclone copy -v gs:${gcsd}/DBSEND/MDREADERROR/ERRFILE/$(date +%Y%m%d) /SYUKEI1/LV3/MDREADERROR/ERRFILE/$(date +%Y%m%d)/
+sudo -u trial cp -r /SYUKEI1/LV3/MDREADERROR/ERRFILE/$(date +%Y%m%d) /home/trial/AP/EDISYSTEM/DOWNLOAD/MDREADERROR/
+
+rclone move -v gs:${gcsd}/DBRCV/MDREADERROR_ASN/MDREADERROR_HR_DATA ${lv3d}/TBL/
+
+rclone copy -v gs:${gcsd}/DBRCV/MDREADERROR_ASN/ERRFILE/$(date +%Y%m%d) /SYUKEI1/LV3/MDREADERROR_ASN/ERRFILE/$(date +%Y%m%d)/
+rclone copy -v gs:${gcsd}/DBRCV/MDREADERROR_ASN/ERRFILE_VENDOR/$(date +%Y%m%d) /SYUKEI1/LV3/MDREADERROR_ASN/ERRFILE_VENDOR/$(date +%Y%m%d)/
+sudo -u trial cp -r /SYUKEI1/LV3/MDREADERROR_ASN/ERRFILE_VENDOR/$(date +%Y%m%d) /home/trial/AP/EDISYSTEM/DOWNLOAD/ASNERROR/
+
+rclone copy -v gs:${gcsd}/DBRCV/MDREADERROR_ASN/FILELIST /SYUKEI1/LV3/MDREADERROR_ASN/FILELIST/
+
+[ ! -s ${lv3d}/TBL/MDREADERROR_HR_DATA ] && NORMAL_EXIT
+
+#ファイル内容(HR row)をDBへ転送
+bcp ${db_T} in ${lv3d}/TBL/MDREADERROR_HR_DATA -S${db_S} -U${db_U} -P${db_P} -t, -c
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rm ${lv3d}/TBL/VDR_TRALINK
+rm ${lv3d}/TBL/MDREADERROR_HR_DATA
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+
+# 終了
+rm -rf ${tmp}*
+echo "$(basename $0) exit 0"
+exit 0

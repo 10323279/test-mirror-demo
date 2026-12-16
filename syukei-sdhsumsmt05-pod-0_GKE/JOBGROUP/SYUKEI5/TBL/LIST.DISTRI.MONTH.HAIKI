@@ -1,0 +1,13 @@
+#///////////////////////////////////////////////////////////////////
+#
+# LIST.DISTRI.DAYDM.ZAIKO  用配信リスト
+# 1:シリーズ名  2:送信フォルダ名 3:配信先JOBGROUP
+# 4:データ配信先 5:処理END配信先 6:配信優先FLG
+#///////////////////////////////////////////////////////////////////
+#LV3/ZAIKO HIBETU_TANPIN_ZAIKO    CHOHYO1        LV3/ZAIKO /home/creat/SEMAPHORE
+#LV3/ZAIKO HIBETU_TANPIN_ZAIKO    ZKC            LV3/ZAIKO /home/creat/SEMAPHORE 1
+#LV3/ZAIKO HIBETU_TANPIN_ZAIKO    UREZAIKOREPORT LV3/ZAIKO /home/creat/SEMAPHORE
+#LV3/ZAIKO HIBETU_TANPIN_HIDUKE   ZKC            LV3/ZAIKO /home/creat/SEMAPHORE 1
+#LV3/ZAIKO HIBETU_TANPIN_ZAIKO    ZKC01          LV3/ZAIKO /home/creat/SEMAPHORE 1
+#LV3/ZAIKO HIBETU_TANPIN_HIDUKE   ZKC01          LV3/ZAIKO /home/creat/SEMAPHORE 1
+/RCV/DATA HAIKI_MEISAI_ZAIMU   SYUKEI2     /RCV/DATA   /RCV/SEMAPHORE 1

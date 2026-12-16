@@ -1,0 +1,136 @@
+#!/bin/bash -xv
+#
+#CHUPDATE.DAY.URE_TOTAL_AZURE
+#AZUREから売上集計データを取得する
+#
+# Usage : CHUPDATE.DAY.URE_TOTAL_AZURE  YYYYMMDD
+#
+# Written by liuxianfei /Date: 2020/12/30
+
+HOME=/home/trial
+logd=${HOME}/public_html/URE_CHECK/LOG
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 3 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/public_html/URE_CHECK/SEMAPHORE
+URE_CHECK=${HOME}/APDATA/URE_CHECK
+sheld=${HOME}/public_html/URE_CHECK/SHELL
+TBL=/SYUKEI1/TBL
+daystart=$1     #開始日付指定
+dayend=$2     #終了日付指定
+# sday=$(date +%Y%m%d)
+sday=$3       #当日日付
+
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${daystart} ; then
+   echo "Parameter DATE error:[${daystart}]"
+   exit 1
+fi
+if ! isdate ${dayend} ; then
+   echo "Parameter DATE error:[${dayend}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: get file $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)"               >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${URE_CHECK}/URE_AZURE
+
+#AZUREアップデートより対応20250911
+#awk '$1!~/^#/' ${URE_CHECK}/TBL/MST_AZUREIP                                 |
+#1:SVIP 2:DB 3:USER 4:PASSWD
+#while read sv db usr psw; do
+#  selcol -c1 ${TBL}/TEN_NAME                                                |
+#  #1.店舗CD
+#  fmtfixed -w5 -c1                                                          |
+#  while read storecode;do                                             
+#       sed 's/#DATEFROM#/'${daystart}'/g' ${URE_CHECK}/TBL/SQL_AZURE_TOTAL  |
+#       # 日付条件
+#       sed 's/#DATETO#/'${sday}'/g'                                         |
+#       sed 's/#STORECODE#/'${storecode}'/g'                                 |
+#       jd2s.jar -s ${sv}:${db}:${usr}:${psw} -q -                           |
+#       #1.売上日 2.店舗CD　3.レジ番号 4.時間帯　5.売上金額
+#       substr -c1.1.8                                                       |
+#       #1.売上日 2.店舗CD　3.レジ番号 4.時間帯　5.売上金額
+#       fmtfloat -c2                                                         |
+#       fmtfixed -w4 -c2,3                                                   |
+#       fmtfixed -w2 -c4                                                     |
+#       fmtfloat -c5                                                    >>${tmp}-ure_azure_total
+#       #1.売上日 2.店舗CD　3.レジ番号 4.時間帯　5.売上金額
+#       [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#   :;done
+#   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#:;done
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+shell=CHUPDATE.DAY.GetAzureDBData
+selcol -c1 ${TBL}/TEN_NAME                                                |
+#1.店舗CD
+fmtfixed -w5 -c1                                                         |
+while read storecode;do
+    ${sheld}/${shell} "AccountingCashTotal" ${storecode} ${daystart} ${sday} _ >${tmp}-tentotal
+    #1.売上日 2.店舗CD　3.レジ番号 4.時間帯　5.売上金額
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    tail -n+2 ${tmp}-tentotal                                            |
+    #1.売上日 2.店舗CD　3.レジ番号 4.時間帯　5.売上金額
+    fmtfloat -c2                                                         |
+    fmtfixed -w4 -c2,3                                                   |
+    fmtfixed -w2 -c4                                                     |
+    fmtfloat -c5                                                    >>${tmp}-ure_azure_total
+    #1.売上日 2.店舗CD　3.レジ番号 4.時間帯　5.売上金額
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+ssort -k1,4 ${tmp}-ure_azure_total                                          |
+gzip -c                                                                 >${URE_CHECK}/URE_AZURE/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#rclone copy
+sudo -u creat rclone copy -v ${URE_CHECK}/URE_AZURE/${sday}.gz gs:${gcsd}/APDATA/URE_CHECK/URE_AZURE/
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rm ${URE_CHECK}/URE_AZURE/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)"               >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

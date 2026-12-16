@@ -1,0 +1,110 @@
+#!/bin/bash -xv
+#
+# LOGIC.CHUPDATE_MEISAI.DAYSK.FURI >>> 振替明細データ 作成
+#   入力パラメータYYYYMMDDの日単位で、L2の時間別振替データから
+#
+# Usage : LOGIC.CHUPDATE_MEISAI.DAYSK.FURI YYYYMMDD
+#
+# Written by Qin.Qingwei /Date : 11 Nov. 2015 新MD対応
+
+sday=$1
+day=$2
+newfuri=$3
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$_${day}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$_${day}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 3 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sday=$1
+yday=$(sdate ${sday}/-1)
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI5/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部：振替明細
+#/////////////////////////////////////////////////////////////////////////
+: > ${tmp}-old
+if [ -e ${lv3d}/FURIKAE/TANPIN_FURI_SIJI_MEISAI/${day}.gz ] ; then
+  zcat ${lv3d}/FURIKAE/TANPIN_FURI_SIJI_MEISAI/${day}.gz |
+  # 1.伝票NO 2.納品日 3.出庫店CD 4.入庫店CD 5.行NO 6.処理日 7.伝票区分 8.JAN 9.部門CD
+  # 10.データ区分 11.発注日 12.納品予定日 13.入力日 14.担当CD 15.検収区分 
+  # 16.納品数合計 17.原価合計 18.売価合計 19.処理日 20.処理区分 21.発注NO   
+  # 22.送信区分 23.検品区分 24.システム区分 25.仕入同期フラグ 26.買掛同期フラグ
+  # 27.振替区分 28.発注数 29.納品数 30.原単価 31.売単価 32.原価金額
+  # 33.売価金額 34.処理日 35.処理区分 36.理由CD
+  delcol -c6                                             |
+  # 1.伝票NO 2.納品日 3.出庫店CD 4.入庫店CD 5.行NO 6.伝票区分 7.JAN 8.部門CD
+  # 9.データ区分 10.発注日 11.納品予定日 12.入力日 13.担当CD 14.検収区分 
+  # 15.納品数合計 16.原価合計 17.売価合計 18.処理日 19.処理区分 20.発注NO   
+  # 21.送信区分 22.検品区分 23.システム区分 24.仕入同期フラグ 25.買掛同期フラグ
+  # 26.振替区分 27.発注数 28.納品数 29.原単価 30.売単価 31.原価金額
+  # 32.売価金額 33.処理日 34.処理区分 35.理由CD
+  ejoin -a -k1,5 ${newfuri} -               >/dev/null 2> ${tmp}-old
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+fi
+
+ # 新データ取得 ${tmp}-ret
+ # 1.伝票NO 2.納品日 3.出庫店CD 4.入庫店CD 5.行NO 6.伝票区分 7.JAN 8.部門CD
+ # 9.データ区分 10.発注日 11.納品予定日 12.入力日 13.担当CD 14.検収区分 
+ # 15.納品数合計 16.原価合計 17.売価合計 18.処理日 19.処理区分 20.発注NO 
+ # 21.送信区分 22.検品区分 23.システム区分 24.仕入同期フラグ 25.買掛同期フラグ
+ # 26.振替区分 27.発注数 28.納品数 29.原単価 30.売単価 31.原価金額
+ # 32.売価金額 33.処理日 34.処理区分 35.理由CD
+ cat ${newfuri}                                         |
+ awk '$2=="'${day}'"{print}'                            > ${tmp}-new
+ [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+ # 新旧データのマージ ${tmp}-old ${tmp}-new
+ cat ${tmp}-old ${tmp}-new                              |
+ # 1.伝票NO 2.納品日 3.出庫店CD 4.入庫店CD 5.行NO 6.伝票区分 7.JAN 8.部門CD
+ # 9.データ区分 10.発注日 11.納品予定日 12.入力日 13.担当CD 14.検収区分 
+ # 15.納品数合計 16.原価合計 17.売価合計 18.処理日 19.処理区分 20.発注NO 
+ # 21.送信区分 22.検品区分 23.システム区分 24.仕入同期フラグ 25.買掛同期フラグ
+ # 26.振替区分 27.発注数 28.納品数 29.原単価 30.売単価 31.原価金額
+ # 32.売価金額 33.処理日 34.処理区分 35.理由CD
+ ssort -k1,5                                            |
+ sed 's/ / '"$sday"' /5'                                |
+ # 1.伝票NO 2.納品日 3.出庫店CD 4.入庫店CD 5.行NO 6.処理日 7.伝票区分 8.JAN 9.部門CD
+ # 10.データ区分 11.発注日 12.納品予定日 13.入力日 14.担当CD 15.検収区分 
+ # 16.納品数合計 17.原価合計 18.売価合計 19.処理日 20.処理区分 21.発注NO 
+ # 22.送信区分 23.検品区分 24.システム区分 25.仕入同期フラグ 26.買掛同期フラグ
+ # 27.振替区分 28.発注数 29.納品数 30.原単価 31.売単価 32.原価金額
+ # 33.売価金額 34.処理日 35.処理区分 36.理由CD
+ gzip -cf - >                                            ${lv3d}/FURIKAE/TANPIN_FURI_SIJI_MEISAI/${day}.gz
+ [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

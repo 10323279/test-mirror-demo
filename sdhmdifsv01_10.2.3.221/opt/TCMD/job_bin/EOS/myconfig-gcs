@@ -1,0 +1,31 @@
+################################################################################
+#
+# myconfig
+#　外部IF FTP転送先の詳細を定義する
+# COMPRESS 0：圧縮なし　1：　Windows用ZIP圧縮ファイル　2:Linux用ｇｚ圧縮ファイル
+################################################################################
+
+#共通なFTPサーバーの情報
+COMMON:FTPIP=10.100.1.6
+COMMON:FTPUSER=MDSYSIF
+COMMON:FTPPWD=MDSYSIF
+COMMON:FTPDIR=/EOS/RCV
+
+#共通な送信用ディレクトリ
+#10.100.2.92  テスト機の設定
+COMMON:OPTD=/share/TCMDshare/RUN01/OSYSIF/SEND
+COMMON:OPTT=/share/TCMDshare/RUN01/OSYSIF/SENT
+
+#------------------------------------------------------------------------------#
+#ベンダー別基本料と情報料抽出 設定者：陳宝良  設定日：20161219
+#------------------------------------------------------------------------------#
+EOS02_JHL_002:CMDNAME=情報料
+EOS02_JHL_002:FILEDIR=TRAN
+EOS02_JHL_002:FILENAME=EOSVENDOR
+EOS02_JHL_002:COMPRESS=2
+EOS02_JHL_002:FTPIP=
+EOS02_JHL_002:FTPUSER=
+EOS02_JHL_002:FTPPWD=
+EOS02_JHL_002:FTPDIR=EOS
+EOS02_JHL_002:GCSDIR=gs:snd-trc-dwh-prd/SDHSUMSMT01/RCV/FTP/EOS
+EOS02_JHL_002:SVNAME=sdhsumsmt01

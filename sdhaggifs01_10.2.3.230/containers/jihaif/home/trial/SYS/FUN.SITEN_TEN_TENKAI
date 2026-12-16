@@ -1,0 +1,279 @@
+#!/bin/bash -xv
+#
+#//FUN.SITEN_TEN_TENKAI >>> 登録データの店舗CDまで展開
+#//DB設定から店別へ展開する
+#//Usage : FUN.SITEN_TEN_TENKAI <tmpfile> <n> <YYYYMMDD>
+#//<tmpfile>:展開前データ,-:pipeから、データ;pass:ファイルのパス
+#//<n>:店舗軸開始列:
+#//     必ず、(n:グループ,n+1:グループ明細,n+2:支社,n+3:支店,n+4:エリア,n+5:店舗)の順で、
+#//     展開前データ中存在します
+#//<YYYYMMDD>:データ処理日付
+#
+#/作成課題：390010_自動発注新基盤構築_集計SV分
+#/作成時間：20180904
+#/作成者　：10004415邵建成
+#/作成内容：支社CD、店舗CDの訂正と展開
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 3 ] && exit 1
+tmpfile_tmp=$1                                  # 展開前データ
+if [ ${tmpfile_tmp} == "-" ];then 
+   tmpfile=/dev/stdin
+else 
+   tmpfile=${tmpfile_tmp}
+fi
+tenjiku=$2                                      # 店舗軸開始列
+sday=$3                                         # データ処理日付
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+#   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   rm -rf ${tmp}-* &>/dev/null
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+cat ${tmpfile} >${tmp}-allinfo-tmp
+
+#テスト用データ
+AAAAAAAAAAAAAAAA(){
+#ディレクトリの整備
+:>${tmp}-allinfo-tmp
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+echo "01 0000 0000 0001 0000 0000 0000 001" >>${tmp}-allinfo-tmp
+echo "02 0000 0000 0001 0052 0000 0000 002" >>${tmp}-allinfo-tmp
+echo "03 0000 0000 0001 0052 0001 0000 003" >>${tmp}-allinfo-tmp
+echo "04 0000 0000 0001 0052 0001 0000 004" >>${tmp}-allinfo-tmp
+echo "05 0000 0000 0001 0052 0001 0006 005" >>${tmp}-allinfo-tmp
+echo "06 0002 0001 0001 0052 0001 0006 006" >>${tmp}-allinfo-tmp
+echo "07 0002 0001 0000 0000 0000 0000 007" >>${tmp}-allinfo-tmp
+echo "08 0000 0000 0000 0000 0000 9999 008" >>${tmp}-allinfo-tmp
+echo "09 0000 0000 0001 0052 9999 0000 009" >>${tmp}-allinfo-tmp
+echo "10 0000 0000 0001 0000 9999 0000 010" >>${tmp}-allinfo-tmp
+echo "11 0000 0000 0001 9999 0000 0000 011" >>${tmp}-allinfo-tmp
+echo "12 0000 0000 9999 0000 0000 0000 012" >>${tmp}-allinfo-tmp
+echo "13 0000 0000 0000 0000 0000 0000 013" >>${tmp}-allinfo-tmp
+} #AAAAAAAAAAAAAAAA
+#AAAAAAAAAAAAAAAA
+#cat ${tmp}-allinfo-tmp
+#echo "-------------------------------------------"
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz    店舗軸情報
+${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH/${sday}.gz グループ_グループ明細_店
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//データ加工(店舗階層の訂正)
+#//店舗の階層データの取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k9@1@3@5                                                 >${tmp}-ten-sisya
+#1.店舗CD 2.支社CD 3.支店CD 4.エリアCD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//店舗のグループ_グループ明細 データの取得
+zcat ${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH/${sday}.gz     |
+#1.グループ 2.グループ明細 3.店
+kuniq -k3@1@2                                                   >${tmp}-ten-group
+#1.店 2.グループ 3.グループ明細
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//グループの店舗リスト取得
+zcat ${lv3d}/SETMASTER/BRANCHGROUP_DETAIL_BRANCH/${sday}.gz     |
+#1.グループ 2.グループ明細 3.店
+kuniq -k1,3                                                     >${tmp}-group-ten
+#1.グループ 2.グループ明細 3.店
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//エリアの階層データの取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k5@1@3                                                   >${tmp}-area-sisya
+#1.エリアCD 2.支社CD 3.支店CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//支店の階層データの取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k3@1                                                     >${tmp}-siten-sisya
+#1.支店CD 2.支社CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//支社のデータの取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k1                                                       |
+cat <(echo "0000") -                                            >${tmp}-sisya
+#1.支社CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//階層の訂正(店舗階層の訂正)
+cat ${tmp}-allinfo-tmp 						                       |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//::グループより、グループの店舗CDを展開
+#//::グループと店舗軸、同時設定できないので、グループ設定がある時、店舗CDを更新する
+ssort -k$((${tenjiku}+0)),$((${tenjiku}+1))                                            |
+alljoin_default -k$((${tenjiku}+0)),$((${tenjiku}+1)) -i_ -M3 ${tmp}-group-ten         |
+#n:グループ n+1:グループ明細 n+2:店舗_new n+3:支社 n+4:支店 n+5:エリア n+6:店舗 ...
+awk '{if($'$((${tenjiku}+2))'!="_")
+                                   {$'$((${tenjiku}+6))'=$'$((${tenjiku}+2))'}
+                               else
+                                   {$'$((${tenjiku}+6))'=$'$((${tenjiku}+6))'};print}' |
+delcol -c$((${tenjiku}+2)),$((${tenjiku}+2))                                           |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:店舗の階層を直す
+hrjoin_default -k$((${tenjiku}+5)) -i_ -M4 ${tmp}-ten-sisya                            |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 n+6:支社_new n+7:支店_new n+8:エリア_new ....
+awk '{if($'$((${tenjiku}+6))'!="_"||($'$((${tenjiku}+6))'=="_"&&$'$((${tenjiku}+5))'!="0000"))
+                                   {$'$((${tenjiku}+2))'=$'$((${tenjiku}+6))';
+                                    $'$((${tenjiku}+3))'=$'$((${tenjiku}+7))';
+                                    $'$((${tenjiku}+4))'=$'$((${tenjiku}+8))'}
+                               else
+                                   {$'$((${tenjiku}+2))'=$'$((${tenjiku}+2))';
+                                    $'$((${tenjiku}+3))'=$'$((${tenjiku}+3))';
+                                    $'$((${tenjiku}+4))'=$'$((${tenjiku}+4))'};print}' |
+delcol -c$((${tenjiku}+6)),$((${tenjiku}+8))		                               |
+awk '!($'$((${tenjiku}+5))'!="0000"&&$'$((${tenjiku}+4))'=="_")'                       |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:エリアの階層を直す
+hrjoin_default -k$((${tenjiku}+4)) -i_ -M3 ${tmp}-area-sisya                           |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:支社_new n+6:支店_new n+7:店舗 ....
+awk '{if($'$((${tenjiku}+5))'!="_"||($'$((${tenjiku}+5))'=="_"&&$'$((${tenjiku}+4))'!="0000"))
+                                   {$'$((${tenjiku}+2))'=$'$((${tenjiku}+5))';
+                                    $'$((${tenjiku}+3))'=$'$((${tenjiku}+6))'}
+                               else
+                                   {$'$((${tenjiku}+2))'=$'$((${tenjiku}+2))';
+                                    $'$((${tenjiku}+3))'=$'$((${tenjiku}+3))'};print}' |
+delcol -c$((${tenjiku}+5)),$((${tenjiku}+6))                                           |
+awk '!($'$((${tenjiku}+4))'!="0000"&&$'$((${tenjiku}+3))'=="_")'                       |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:支店の階層を直す
+hrjoin_default -k$((${tenjiku}+3)) -i_ -M2 ${tmp}-siten-sisya                          |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:支社_new n+5:エリア n+6:店舗 ....
+awk '{if($'$((${tenjiku}+4))'!="_"||($'$((${tenjiku}+4))'=="_"&&$'$((${tenjiku}+3))'!="0000"))
+                                   {$'$((${tenjiku}+2))'=$'$((${tenjiku}+4))'}
+                               else
+                                   {$'$((${tenjiku}+2))'=$'$((${tenjiku}+2))'};print}' |
+delcol -c$((${tenjiku}+4)),$((${tenjiku}+4))                                           |
+awk '!($'$((${tenjiku}+3))'!="0000"&&$'$((${tenjiku}+2))'=="_")'                       |
+hejoin -k$((${tenjiku}+2)) ${tmp}-sisya                         >${tmp}-allinfo
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//店舗階層の展開
+#//:全支社CDリスト取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz	|
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k1                               			|
+#1.支社CD
+awk '{print "0000",$1}'                 			>${tmp}-sisyalist
+#1.全支社CD 2.支社CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:全支店CDリスト取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k1@3                                                     |
+#1.支社CD 2.支店CD
+awk '{print $1,"0000",$2}'                                      >${tmp}-sitenlist
+#1.支社CD 2.全支店CD 3.支店CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:全エリアCDリスト取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k1@3@5                                                   |
+#1.支社CD 2.支店CD 3.エリアCD
+awk '{print $1,$2,"0000",$3}'                                   >${tmp}-arealist
+#1.支社CD 2.支店CD 3.全エリアCD 4.エリアCD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//:エリアの全店舗リスト取得
+zcat ${lv3d}/SETMASTER/STD_BLOCKAREABRANCHSET/${sday}.gz        |
+#1.支社CD 2.支社名 3.支店CD 4.支店名 5.エリアCD 6.エリア名 7.フォーマットCD 8.フォーマット名 9.店舗CD 10.店舗名
+kuniq -k1@3@5@9                                                 |
+#1.支社CD 2.支店CD 3.エリアCD 4.店舗CD
+awk '{print $1,$2,$3,"0000",$4}'                                >${tmp}-area-tenlist
+#1.支社CD 2.支店CD 3.エリアCD 4.全店舗CD 5.店舗CD
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//店舗階層の展開
+cat ${tmp}-allinfo						|
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:支社_展開
+ssort -k$((${tenjiku}+2))                                       |
+alljoin_default -k$((${tenjiku}+2)) -i_ -M2                    ${tmp}-sisyalist   |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支社_展開 n+4:支店 n+5:エリア n+6:店舗 ....
+awk '{$'$((${tenjiku}+3))'=="_"?$'$((${tenjiku}+3))'=$'$((${tenjiku}+2))':$'$((${tenjiku}+3))'=$'$((${tenjiku}+3))';print}' |
+delcol -c$((${tenjiku}+2))                                      |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:支店_展開
+ssort -k$((${tenjiku}+2)),$((${tenjiku}+3))                     |
+alljoin_default -k$((${tenjiku}+2)),$((${tenjiku}+3)) -i_ -M3  ${tmp}-sitenlist   |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:支店_展開 n+5:エリア n+6:店舗 ....
+awk '{$'$((${tenjiku}+4))'=="_"?$'$((${tenjiku}+4))'=$'$((${tenjiku}+3))':$'$((${tenjiku}+4))'=$'$((${tenjiku}+4))';print}' |
+delcol -c$((${tenjiku}+3))					|
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:エリア_展開
+ssort -k$((${tenjiku}+2)),$((${tenjiku}+4))                     |
+alljoin_default -k$((${tenjiku}+2)),$((${tenjiku}+4)) -i_ -M4  ${tmp}-arealist    |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:エリア_展開 n+6:店舗 ....
+awk '{$'$((${tenjiku}+5))'=="_"?$'$((${tenjiku}+5))'=$'$((${tenjiku}+4))':$'$((${tenjiku}+5))'=$'$((${tenjiku}+5))';print}' |
+delcol -c$((${tenjiku}+4))                                      |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+#//:店舗_展開
+ssort -k$((${tenjiku}+2)),$((${tenjiku}+5))                     |
+alljoin_default -k$((${tenjiku}+2)),$((${tenjiku}+5)) -i_ -M5  ${tmp}-area-tenlist |
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 n+6:店舗_展開 ....
+awk '{$'$((${tenjiku}+6))'=="_"?$'$((${tenjiku}+6))'=$'$((${tenjiku}+5))':$'$((${tenjiku}+6))'=$'$((${tenjiku}+6))';print}' |
+delcol -c$((${tenjiku}+5))                                      |
+cat 
+#n:グループ n+1:グループ明細 n+2:支社 n+3:支店 n+4:エリア n+5:店舗 ....
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,120 @@
+#!/bin/sh -xv
+#
+# DISTRI.DAYSK.TO_POSTGRES_HACHU_DELIPLAN:集計から発注納品予定データPostgres（売変サーバー）へ転送
+#
+# Usage :DISTRI.DAYSK.TO_POSTGRES_HACHU_DELIPLAN <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :lv.xuanxuan  Date :2022-07-21
+# Alter by Jiang.Lan Date ：2026-07-13 EAI廃止 → SMART化対応
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+                                                        
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+                                                        
+# 変数定義
+#server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="BAIHENPGSV"'|selcol -c2)
+#user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="BAIHENPGSV"'|selcol -c3)
+#pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="BAIHENPGSV"'|selcol -c4)
+#db=pricealterdb
+#tbl_in=pricealter_pre.wk_orderdeliveryplan_eai
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sndd=/RCV/FTP/HACHU_BAIHEN
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT02/DBSEND
+lv3d=/BAIHEN/LV3
+yday=$(sdate ${sday}/-1)
+    
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+                                                        
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+                                                        
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+                                                        
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#過去分の削除
+rm -rf ${sndd}/HACHU_DELIPLAN*
+
+#smart-cloud rclone
+rclone copy -v gs:${gcsd}/HACHU_BAIHEN_DELIPLAN/ ${sndd} --include "HACHU_DELIPLAN*"
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+#成果物の対象リスト
+sdate -e $(sdate $(sdate today)d/-15) $(sdate today) | tov     >${tmp}-todaylist
+#today=20260713の場合、リストは20260628～20260713
+[ $? -eq 0 ] || ERROR_EXIT
+
+cat ${sndd}/HACHU_DELIPLAN*.CSV                                |
+#例:2022/06/01,2022/06/01,180,4562152089006,25311029,1,112440673,2022/06/01,11
+# 1.発注日 2.納品予定日 3.店CD 4.JAN 5.伝票NO 6.行NO 7.ID 8.処理日 9.部門CD
+nkf -wxLu                                                      |
+sed 's/\([0-9]\{4\}\)\/\([0-9]\{2\}\)\/\([0-9]\{2\}\)/\1\2\3/g'|
+sed 's/ /　/g'                                                  |
+sed 's/\,/ /g'                                                 |
+fmtfixed -w4 -c3 -c6 -c9                                       |
+fmtfixed -w20 -c4                                              |
+fmtfixed -w10 -c5 -c7                                          |
+ssort -k1,9                                                    >${tmp}-new
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+kuniq -k1 ${tmp}-new                                           >${tmp}-newdaylist
+[ $? -eq 0 ] || ERROR_EXIT
+
+zcat ${lv3d}/BAIHENMST_ORDERDELIVERYPLAN/${yday}.gz            |
+# 1.発注日 2.納品予定日 3.店CD 4.JAN 5.伝票NO 6.行NO 7.ID 8.処理日 9.部門CD
+hejoin -k1 ${tmp}-todaylist                                    |
+hejoin -v -k1 ${tmp}-newdaylist                                >${tmp}-old
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-old ${tmp}-new                                      |
+ssort -k1,9                                                    |
+gzip                                >${lv3d}/BAIHENMST_ORDERDELIVERYPLAN/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#echo " truncate table ${tbl_in} ; "                                       > ${tmp}-sql-truncate
+#echo " select * from pricealter_pre.proc_wk_orderdeliveryplan_insert(); " > ${tmp}-sql-update
+##テーブルクリア
+#jrun_pg.jar -P -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-truncate
+#[ $? -eq 0 ]|| ERROR_EXIT "テーブルクリアが失敗しました。"
+#
+##データ挿入(public.tb_mdtmmso0470)
+#if [ -s ${tmp}-data ] ;then
+#  #データ挿入
+#  psql -d ${db} -h ${server} -U ${user} -t -A -c '\copy '${tbl_in}' from '\'${tmp}-data\'' with CSV DELIMITER '\''|'\'''
+#  [ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+#
+#  #データ
+#  jrun_pg.jar -P -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-update
+#  [ $? -eq 0 ]|| ERROR_EXIT "ストアド更新が失敗しました。"
+#fi
+
+rclone delete -v gs:${gcsd}/HACHU_BAIHEN_DELIPLAN/
+#gcsからファイル削除
+[ $? -eq 0 ] || ERROR_EXIT "gcsからファイル削除が失敗した"
+#///////////////////////////////////////////////////////////////////////////////////////////////
+                                                        
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

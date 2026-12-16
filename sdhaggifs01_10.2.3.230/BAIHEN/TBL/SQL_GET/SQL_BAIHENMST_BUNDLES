@@ -1,0 +1,12 @@
+select
+	bundleid,
+	productcd,
+	bundleqty,
+	islinked,
+	janmarking,
+	author,
+	maintainer,
+	registered,
+	modified
+from
+	masterdb.bundles

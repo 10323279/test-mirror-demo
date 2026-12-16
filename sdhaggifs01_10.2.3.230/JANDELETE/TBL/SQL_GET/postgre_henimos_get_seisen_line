@@ -1,0 +1,1 @@
+select linecd from deletedb.delete_freshline order by linecd;

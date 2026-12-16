@@ -1,0 +1,29 @@
+DELETE FROM SCHEMA.subsegments AS bpi
+WHERE EXISTS(
+             SELECT *
+             FROM rcv_coresaver.wrk_subsegments  wdi
+             WHERE bpi.departmentcd = wdi.departmentcd
+             AND bpi.subdeptcd = wdi.subdeptcd
+             AND bpi.varietycd = wdi.varietycd
+             AND bpi.itemcd = wdi.itemcd
+             AND bpi.subsegmentcd = wdi.subsegmentcd
+);
+
+INSERT INTO SCHEMA.subsegments
+SELECT
+        departmentcd
+	,subdeptcd
+	,varietycd
+	,itemcd
+	,subsegmentcd
+	,subsegmentname
+	,subsegmentname_read
+	,subsegmentname_abbr
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_subsegments
+WHERE
+    delflag = 0 ;

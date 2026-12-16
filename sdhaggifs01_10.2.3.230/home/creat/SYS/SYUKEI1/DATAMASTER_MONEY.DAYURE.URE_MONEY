@@ -1,0 +1,89 @@
+#!/bin/bash -xv
+#
+# DATAMASTER_MONEY.DAYURE.URE_MONEY >>> 現金管理データ作成
+# Usage : DATAMASTER_MONEY.DAYURE.URE_MONEY
+#
+# Written by Qin.Qingwei /Date : 20161208
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+shelld=${HOME}/SYS/SYUKEI1                     #IDCのシールディレクトリ
+cloudshld=${HOME}/SYS                          #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk      #dockerのシールディレクトリ
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ; then
+    sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+yday=$(sdate ${sday}d/-1)
+threeday=$(sdate ${sday}d/-3)
+
+#20260622旧現金SV廃止対応
+##GETDATA => GCS
+#shl=GETDATA_MONEY.DAYURE.URE_MONEY.TOCLOUD
+#${shelld}/${shl} ${sday}
+#[ $? -eq 0 ] || ERROR_EXIT
+#20260622旧現金SV廃止対応
+
+#WEB現金管理データ => GCS
+shl=DATKOSIN.DAYMMS.MONEY_WEB.CONTRACT.GET.TOCLOUD
+${shelld}/${shl} ${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+#Cloud Shell実行
+shl=DATAMASTER_MONEY.DAYURE.URE_MONEY
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl} ${sday} #>${tmp}-close
+[ $? -ne 0 ] && ERROR_EXIT
+
+#20260622旧現金SV廃止対応
+#cat ${tmp}-close                             |
+#while read day ; do
+#        #GETDATA => GCS
+#        shl=GETDATA_MONEY_FUKYU.DAYURE.URE_MONEY.TOCLOUD
+#        ${shelld}/${shl} ${day}
+#        [ $? -eq 0 ] || ERROR_EXIT
+#: ; done
+
+##GCS => LV3
+#shl=DATAMASTER_MONEY_FUKYU.DAYURE.URE_MONEY
+#${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl}
+#[ $? -eq 0 ] || ERROR_EXIT
+#20260622旧現金SV廃止対応
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

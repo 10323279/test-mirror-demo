@@ -1,0 +1,194 @@
+#!/bin/bash -xv
+#
+# DISTRI_JIHA.DAYSK.FURIKAE_TRAN >>> 自動発注へFURIKAE LV2データ直送
+#   初回: 当日目錄のみ、最新時点まで / 2回目以降: 前日(前回取点後)+当日(最新まで)
+#   checkpoint: 前回送信済み最大时点(目录日+basename)
+#
+# Usage : DISTRI_JIHA.DAYSK.FURIKAE_TRAN [YYYYMMDD]
+#   YYYYMMDD … 締め日。省略時は当日
+#
+# Written by 10225132DiaoYanhui / Date : 20260519
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+yday=$(sdate ${sday}/-1)
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rsemd=/RCV/SEMAPHORE
+tbl=/SYUKEI5/TBL
+lv2d=/SYUKEI5/LV2
+lv2tran=${lv2d}/FURIKAE/FURIKAE_TRAN
+sndatd=/SND/DATA
+sndfile=FURIKAE_TRAN_JIHA.${sday}
+checkpoint=${sndatd}/JIHA_STATE/FURIKAE_TRAN_JIHA.checkpoint
+gcsd_common=$(selcol -c1 ${tbl}/GCS_PATH_COMMON)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+if [ -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK ] ; then
+    scriptpid=$(cat ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK)
+    if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+        exit 0
+    fi
+fi
+rm -f ${semd}/*$(basename $0).${HOSTNAME}.ERROR.${sday}
+echo $$ > ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# checkpoint: 前回送信済み最大时点(目录日+basename)
+mkdir -p ${sndatd}/JIHA_STATE
+last_ck=
+first_run=0
+if [ -f ${checkpoint} ] ; then
+    last_ck=$(awk 'NF{print $1;exit}' ${checkpoint})
+    [ -n "${last_ck}" ] && first_run=1
+fi
+
+# 初回=当日のみ / 2回目以降=前日(前回取点后)+当日(至最新)
+:> ${tmp}-candidates
+if [ ${first_run} -eq 0 ] ; then
+    if [ -d ${lv2tran}/${sday} ] ; then
+        find ${lv2tran}/${sday} -type f >> ${tmp}-candidates
+    fi
+else
+    if [ -d ${lv2tran}/${yday} ] ; then
+        find ${lv2tran}/${yday} -type f >> ${tmp}-candidates
+    fi
+    if [ -d ${lv2tran}/${sday} ] ; then
+        find ${lv2tran}/${sday} -type f >> ${tmp}-candidates
+    fi
+fi
+
+:> ${tmp}-keysort
+:> ${tmp}-seenkeys
+if [ -s ${tmp}-candidates ] ; then
+    while read furikaef; do
+        dirday=$(basename $(dirname ${furikaef}))
+        hhmm=$(basename ${furikaef})
+        hhmm=${hhmm%.gz}
+        key=${dirday}${hhmm}
+        [ -n "${last_ck}" ] && [ "${key}" -le "${last_ck}" ] && continue
+        echo ${key} >> ${tmp}-seenkeys
+        # 当該時点の空ファイルは正常（データなし）のためSKIP（時点は処理済みとして記録）
+        [ ! -s ${furikaef} ] && {
+            echo "${HOSTNAME} $(basename $0) SKIP ${key} empty_ok $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+            continue
+        }
+        gzip -t ${furikaef} 2>/dev/null
+        [ $? -ne 0 ] && {
+            echo "${HOSTNAME} $(basename $0) SKIP ${key} gzip $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+            continue
+        }
+        echo "${key} ${furikaef}" >> ${tmp}-keysort
+    done < ${tmp}-candidates
+fi
+
+mkdir -p ${sndatd}
+
+if [ -s ${tmp}-keysort ] ; then
+    cat ${tmp}-keysort                                              |
+    ssort -k1                                                       |
+    awk '{print $2}'                                                > ${tmp}-sendlist
+
+    cat ${tmp}-sendlist                                             |
+    while read furikaef; do
+        zcat ${furikaef}
+    :;done                                                          |
+# 1:振替日 2:伝票ID 3:伝票履歴先頭ID 4:伝票区分 5:伝票番号 6:振替元店舗コード
+# 7:振替元部門コード 8:振替先店舗コード 9:振替先部門コード 10:振替伝票ID管理区分
+# 11:振替伝票(出荷)番号 12:仕入伝票(親伝)番号 13:取引先コード 14:伝票日付 15:入庫日
+# 16:計上日 17:便 18:納品経路区分 19:通過在庫区分 20:納品形式区分 21:物流タイプ
+# 22:温度帯区分 23:合計原価金額 24:合計売価金額 25:削除フラグ 26:登録日 27:登録時刻
+# 28:登録者コード 29:登録機能ID 30:登録操作ID 31:行番号 32:数量（1000倍小数） 33:原単価（1000倍小数）
+# 34:原価金額 35:売価金額 36:売単価 37:商品コード 38:勘定科目ID 39:振替先商品ID(ダミー)
+# 40:理由CD 41:振替伝票-仕入伝票紐伝票番号 42:振替伝票-仕入伝票紐番号行 43:同一伝票枝番
+# 44:発注ＮＯ 45:発注日 46:納品予定日 47:発注数（1000倍小数） 48:振替区分 49:納品数合計
+# 50:ラインコード 51:振替方法区分ID（TLS便/社員便） 52:新伝票番号
+    gzip -f                                                         >${sndatd}/${sndfile}.gz
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+else
+    # 新規対象なし、または全て空ファイルのみ：日次1回の空ファイル送信
+    echo -n                                                         |
+    gzip -f                                                         >${sndatd}/${sndfile}.gz
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    echo "${HOSTNAME} $(basename $0) SEND empty_batch ck=[${last_ck}] $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+fi
+gzip -t ${sndatd}/${sndfile}.gz 2>/dev/null
+[ $? -ne 0 ] && ERROR_EXIT
+merge_rows=$(zcat ${sndatd}/${sndfile}.gz | rowc)
+[ ${merge_rows} -eq 0 ] && echo "${HOSTNAME} $(basename $0) merge_empty_ok rows=0 $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+
+mkdir -p ${sndatd}/FURIKAE_TRAN_JIHA
+cp ${sndatd}/${sndfile}.gz ${sndatd}/FURIKAE_TRAN_JIHA/${sday}.gz
+# 10142916 自動発注送信
+rclone copy -v ${sndatd}/FURIKAE_TRAN_JIHA/${sday}.gz gs:${gcsd_common}/HACHU/FURIKAE_TRAN_JIHA/
+[ $? -ne 0 ] && ERROR_EXIT
+
+#10142916 空白semapphore作成
+:>${rsemd}/${sndfile}
+rclone copy -v ${rsemd}/${sndfile} gs:${gcsd_common}/SEMAPHORE/
+[ $? -ne 0 ] && ERROR_EXIT
+rm -f ${rsemd}/${sndfile}
+
+if [ -s ${tmp}-keysort ] ; then
+    max_key=$(cat ${tmp}-keysort | ssort -k1 | tail -1 | awk '{print $1}')
+elif [ -s ${tmp}-seenkeys ] ; then
+    max_key=$(cat ${tmp}-seenkeys | ssort -k1 | tail -1)
+else
+    max_key=${last_ck}
+fi
+[ -n "${max_key}" ] && echo ${max_key} > ${checkpoint}
+echo "${HOSTNAME} $(basename $0) checkpoint=${max_key} rows=${merge_rows} first_run=${first_run} $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+
+# データ保留期間15日
+find ${sndatd} -maxdepth 1 -name 'FURIKAE_TRAN_JIHA.*.gz' -mtime +15 -type f -exec rm -f {} \;
+find ${sndatd}/FURIKAE_TRAN_JIHA/ -mtime +15 -type f -exec rm -f {} \;
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

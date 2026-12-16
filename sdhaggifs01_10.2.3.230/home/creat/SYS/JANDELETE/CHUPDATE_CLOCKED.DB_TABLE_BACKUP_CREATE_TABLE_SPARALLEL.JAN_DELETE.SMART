@@ -1,0 +1,255 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_TABLE_BACKUP_CREATE_TABLE_SPARALLEL.JAN_DELETE.SMART >>> バックアップ表の新規の並列執行
+#
+# Usage : CHUPDATE_CLOCKED.DB_TABLE_BACKUP_CREATE_TABLE_SPARALLEL.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 5 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE
+sday=$(date +%Y%m%d)  # 対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+ERROR_TABLE_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           echo $1
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+bk_schema=$1
+bk_table=$2
+bk_column=$3
+bk_server_id=$4
+bk_server_ip=$5
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+
+#SQLSERVER　テーブルメンテナンス　⇒　SAMRTへ転送
+cat ${confd}/SQLSERVER.DB.CONNECT.CONFIG                                     |
+awk '($1!~/^#/){print $0}'                                                   >${tmp}-sqlserver
+## 1.サーバーIP 2.ポート番号 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+DBserver=$(cat ${tmp}-sqlserver|selcol -c1)
+DBport=$(cat ${tmp}-sqlserver|selcol -c2)
+# delete_product_database=$(cat ${tmp}-sqlserver|selcol -c3)
+DBusr=$(cat ${tmp}-sqlserver|selcol -c4)
+DBpsw=$(cat ${tmp}-sqlserver|selcol -c5)
+if [ ${DBport} == "_" ] || [ ${DBport} == "-" ]; then
+    DBport=1433
+fi
+
+#POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                       |
+awk '($1!~/^#/){print $0}'                                                   >${tmp}-postgre
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+PGserver=$(cat ${tmp}-postgre|selcol -c1)
+PGport=$(cat ${tmp}-postgre|selcol -c2)
+# delete_product_database=$(cat ${tmp}-postgre|selcol -c3)
+PGusr=$(cat ${tmp}-postgre|selcol -c4)
+PGpsw=$(cat ${tmp}-postgre|selcol -c5)
+if [ ${PGport} == "_" ] || [ ${PGport} == "-" ]; then
+    PGport=5432
+fi
+
+##postgre 元DB
+common_database=commondb
+##postgreとsqlserverのバックアップDB
+delete_product_database=delete_product
+
+
+##1.データベースcommondb下、新しいスキーマの新規
+##例：2025年2月～7月　delete_product_backup_20251st;2025年8月～来年1月　delete_product_backup_20252nd
+yearVar=$(date +%Y)
+monthVar=$(date +%m)
+nowMonth=$(echo ${monthVar}|fmtdecimal -c1)
+backup_schema=delete_product_backup_${yearVar}1st
+if [ ${nowMonth} -ge 8 ] || [ ${nowMonth} -lt 2 ] ; then
+  if [ ${nowMonth} -eq 1 ] ; then
+    newYearVar=$((${yearVar}-1))
+    backup_schema=delete_product_backup_${newYearVar}2nd
+  else
+    backup_schema=delete_product_backup_${yearVar}2nd
+  fi
+else
+  backup_schema=delete_product_backup_${yearVar}1st
+fi
+
+# 1. 匹配并提取数字
+# 正则解释：.*_ 匹配到最后一个下划线，([0-9]+) 捕获后面的数字
+if [[ ${bk_table} =~ _([0-9]+)$ ]]; then
+    num_str="${BASH_REMATCH[1]}"
+
+    # 将提取的字符串转换为十进制整数 (去除前导零以便计算)
+    # 10# 强制按十进制解析，防止 0008 被误认为八进制
+    num_val=$((10#${num_str}))
+
+    # 2. 计算范围
+    # 逻辑：(数值 - 1) / 100 得到组索引 (0, 1, 2...)
+    # 组 0: 1-100, 组 1: 101-200
+    group_index=$(( (${num_val} - 1) / 100 ))
+
+    start_num=$(( ${group_index} * 100 + 1 ))
+    end_num=$(( (${group_index} + 1) * 100 ))
+
+    # 3. 格式化输出 (保持 4 位数字，不足补零)
+    # %04d 表示格式化为 4 位整数，自动补零
+    bkname=$(printf "%04d_%04d" ${start_num} ${end_num})
+    prefix="${bk_table%_*}"
+
+    bk_tablename="${prefix}_${bkname}"
+else
+    bk_tablename=${bk_table}
+fi
+
+##表存在のチェックと新規
+if [ ${bk_server_ip} == ${PGserver} ]; then
+  ##POSGRE 元スキーマ表存在のチェック
+  cat ${tbld}/SQL_PROC/PROC_PG_SQL_TABLE_CHECK                                   |
+  sed 's/{DB_SV}/'${bk_schema}'/g'                                               |
+  sed 's/{DB_TABLE}/'${bk_table}'/g'                                             |
+  sed 's/{DB_COLUMN}/'${bk_column}'/g'                                           >${tmp}-proc_pg_org_table_check
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  ##表存在の判断
+  retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${common_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_org_table_check &> /dev/null
+  [ $? -eq 0 ] || ERROR_TABLE_EXIT "'${bk_schema}'.'${bk_table}'表存在できません."
+
+
+  ## bkスキーマ存在のチェック、外部サーバーの外部表のマッピング　必要
+  cat ${tbld}/SQL_GET/PROC_PG_SQL_BACKUP_SCHEMA_CHECK                        |
+  sed 's/{DB_SCHEMA}/'${bk_schema}'/g'                                       |
+  PGPASSWORD=${PGpsw} psql ${delete_product_database} -U ${PGusr} -p ${PGport}  -h ${PGserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' ' >${tmp}-proc_pg_foreign_schema_check
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+  foreign_schemarowc=$(cat ${tmp}-proc_pg_foreign_schema_check|rowc)
+  ##POSGRE バックアップDBに元DBの外部リンクを追加
+  if [ ${foreign_schemarowc} -eq 0 ] ; then
+    cat ${tbld}/SQL_CREATE/PROC_PG_SQL_BACKUP_CREATE_FOREIGN_SCHEMA           |
+    sed 's/{DB_SCHEMA}/'${bk_schema}'/g'                                      >${tmp}-proc_pg_create_foreign_schema
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_create_foreign_schema &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+
+  
+  ##bkスキーマ表存在のチェック
+  cat ${tbld}/SQL_GET/PROC_PG_SQL_BACKUP_SCHEMA_TABLE_CHECK                      |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                    |
+  sed 's/{DB_SCHEMA}/'${bk_schema}'/g'                                           |
+  sed 's/{DB_TABLE}/'${bk_tablename}'/g'                                         |
+  PGPASSWORD=${PGpsw} psql ${delete_product_database} -U ${PGusr} -p ${PGport}  -h ${PGserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' ' >${tmp}-pg_schema_table
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+
+  pg_tablerowc=$(cat ${tmp}-pg_schema_table|rowc)
+  if [ ${pg_tablerowc} -eq 0 ] ; then
+    ##表の新規
+    cat ${tbld}/SQL_CREATE/PROC_PG_SQL_BACKUP_CREATE_TABLE                       |
+    sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                  |
+    sed 's/{DB_SCHEMA}/'${bk_schema}'/g'                                         |
+    sed 's/{DB_TABLENAME}/'${bk_tablename}'/g'                                   |
+    sed 's/{DB_TABLE}/'${bk_table}'/g'                                           >${tmp}-proc_pg_create_table
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_create_table &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    ##商品階層の処理
+    if [ ${bk_schema} == "masterdb" ] && [ ${bk_table} == "products" ]; then
+      cat ${tbld}/SQL_CREATE/PROC_PG_SQL_BACKUP_CREATE_MASTERDB_PRODUCTS_CLASS   |
+      sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                >${tmp}-proc_pg_create_products_class
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+      #cat ${tmp}-proc_pg_create_products_class >/home/creat/SYS/JANDELETE/products_class
+      retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${PGserver}:${delete_product_database}:${PGusr}:${PGpsw} -q${tmp}-proc_pg_create_products_class &> /dev/null
+      [ $? -eq 0 ] || ERROR_EXIT
+    fi
+  fi
+elif [ ${bk_server_ip} == ${DBserver} ]; then
+  ##SQLSERVER  元スキーマ表存在のチェック
+  bk_DB=${bk_schema}
+  cat ${tbld}/SQL_PROC/PROC_DB_SQL_TABLE_CHECK                       |
+  sed 's/{DB_COLUMN}/'${bk_column}'/g'                               |
+  sed 's/{DB_SV}/'${bk_DB}'/g'                                       |
+  sed 's/{DB_TABLE}/'${bk_table}'/g'                                 >${tmp}-proc_db_org_table_check
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  jd2s -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_org_table_check -  &> /dev/null          
+  ##表存在の判断
+  [ $? -eq 0 ] || ERROR_TABLE_EXIT "'${bk_DB}'.dbo.'${bk_table}'表存在できません."
+  
+  ##bkスキーマ表存在のチェック
+  cat ${tbld}/SQL_GET/PROC_DB_SQL_BACKUP_SCHEMA_TABLE_CHECK                      |
+  sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                    |
+  sed 's/{DB_SV}/'${bk_DB}'/g'                                                   |
+  sed 's/{DB_TABLE}/'${bk_tablename}'/g'                                         |
+  jd2s -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q -               >${tmp}-db_schema_table
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  db_tablerowc=$(cat ${tmp}-db_schema_table|rowc)
+  if [ ${db_tablerowc} -eq 0 ] ; then
+    ##表の新規
+    cat ${tbld}/SQL_CREATE/PROC_DB_SQL_BACKUP_CREATE_TABLE                       |
+    sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                  |
+    sed 's/{DB_SV}/'${bk_DB}'/g'                                                 |
+    sed 's/{DB_TABLENAME}/'${bk_tablename}'/g'                                   |
+    sed 's/{DB_TABLE}/'${bk_table}'/g'                                           >${tmp}-proc_db_create_table
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_create_table &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    ##商品階層の処理
+    if [ ${bk_DB} == "MasterDB" ] && [ ${bk_table} == "Products" ]; then
+      cat ${tbld}/SQL_CREATE/PROC_DB_SQL_BACKUP_CREATE_MASTERDB_PRODUCTS_CLASS   |
+      sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                                >${tmp}-proc_db_create_products_class
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+      #cat ${tmp}-proc_create_products_class >/home/creat/SYS/JANDELETE/products_class
+      java -jar /home/SMART_TRIAL/jrun.jar -s${DBserver}:${delete_product_database}:${DBusr}:${DBpsw} -q${tmp}-proc_db_create_products_class &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+    fi
+  fi
+
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0
+

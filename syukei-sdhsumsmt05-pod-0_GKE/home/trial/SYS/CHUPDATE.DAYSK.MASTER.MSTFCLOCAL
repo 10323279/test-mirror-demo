@@ -1,0 +1,166 @@
+#!/bin/bash -xv
+#
+#CHUPDATE.DAYSK.MASTER.MSTFCLOCAL >>> FC仕入商品マスタMST_FCLOCAL作成
+# Usage : CHUPDATE.DAYSK.MASTER.MSTFCLOCAL
+#
+# Author: Jiang.Lan /Date : 2022-05-06
+# Alter by Wang.Jing   /Date: 20260702 ベンダーCD9桁対応
+
+HOME=/home/creat
+# 走行ログの記録
+echo  "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG         # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL
+rtbld1=/SYUKEI1/TBL
+rtbld4=/SYUKEI4/TBL
+rsemd=/RCV/SEMAPHORE
+hostsv1=$(svctl -ctrl C -job SYUKEI1 -msflg M -print host)
+hostsv4=$(svctl -ctrl C -job SYUKEI4 -msflg M -print host)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#取引会社コード
+cat << FIN > ${tmp}-kaisha
+004001
+FIN
+
+#店舗リスト
+cat << FIN > ${tmp}-ten
+0007
+0024
+0142
+FIN
+
+if [ -e ${tbld}/MST_TORIHIKI.gz ];then
+  zcat ${tbld}/MST_TORIHIKI.gz                             |
+  # 1:有効開始日 2:有効終了日 3:取引先ID 4:取引先コード 5:取引先名称 6:取引先名称カナ
+  # 7:取引先略称 8:取引先区分 9:取引状態区分 10:GLN 11:住所区分 12:連番 13:国コード 14:都道府県コード
+  # 15:郵便番号 16:住所1(市町村) 17:住所2(番地) 18:住所3(建物等) 19:カナ住所1(市町村) 20:カナ住所2(番地)
+  # 21:カナ住所3(建物等) 22:電話番号 23:FAX番号 24:メールアドレス 25:担当者氏名 26:担当者部署名 27:担当者役職
+  # 28:税区分 29:支払先コード 30:本社コード 31:発注送信先コード 32:WEBシステム使用区分 33:預託在庫EDI区分
+  # 34:請求EDI区分 35:支払EDI区分 36:受領EDI区分 37:返品EDI区分 38:振替EDI区分  39:リベートEDI区分 40:備考
+  # 41:EDI区分 42:ファイル名連番 43:ファイル名 44:オンライン対象区分 45:EOSファイル区分 46:発注方法区分
+  # 47:納品形式区分 48:伝票種別区分 49:納品予定受取区分 50:ASN取込稼働区分 51:ASNチェック送信区分
+  # 52:EDI開始日 53:チェック開始日 54:EDI一括確定フラグ 55:FC店舗EDI一括確定OFFフラグ 56:複数便対応フラグ
+  # 57:支払区分 58:買掛締コード１ 59:買掛締コード２ 60:銀行支店ID 61:預金科目区分 62:口座番号 63:口座名義
+  # 64:口座名義(カナ) 65:支払方法区分 66:休業日支払期日前後区分 67:支払案内書区分 68:支払保留区分 69:手数料負担フラグ
+  # 70:物流費締タイミング区分 71:取引会社コード 72:トライアル組織コード 73:登録日 74:登録時分秒 75:登録者コード 76:登録機能コード
+  # 77:登録操作コード 78:更新日 79:更新時分秒 80:更新者コード 81:更新機能コード 82:更新操作コード 83:荷主コード 84:削除フラグ
+  hejoin -k71 ${tmp}-kaisha -                              |
+  selcol -c4                                               |
+  #1:取引先コード
+  fmtfixed -w9 -c1                                         |
+  ssort -k1                                                >${tmp}-torihiki
+  #1:取引先コード
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "MST_TORIHIKI.gzデータ処理失敗"
+else
+  ERROR_EXIT "MST_TORIHIKI.gzデータなし"
+fi
+
+if [ -e ${tbld}/JAN_TEN_VENDORCD.mat ];then
+  cat ${tmp}-ten                                           |
+  #1:店舗
+  while read tencode ; do
+    echo ${tbld}/JAN_TEN_VENDORCD.mat                      |
+    #1:JAN 2:店CD 3:flg 4:ベンダーCD
+    matdec -s"${tencode}"                                  |
+    #1:JAN 2:店CD 3:flg 4:ベンダーCD
+    fmtfixed -w9 -c4                                       |
+    hejoin -k4 ${tmp}-torihiki -                           |
+    selcol -c2 -c1                                         |
+    #1:店CD 2:JAN
+    fmtfixed -w4 -c1                                       |
+    fmtfixed -w20 -c2                                      >>${tmp}-fclocal
+    #1:店CD 2:JAN
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "JAN_TEN_VENDORCD.matデータ加工失敗"
+  : ; done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "JAN_TEN_VENDORCD.matデータ処理失敗"
+else
+  ERROR_EXIT "JAN_TEN_VENDORCD.matデータなし"
+fi
+
+cat ${tmp}-fclocal                                         |
+#1:店CD 2:JAN
+kuniq -k1,2                                                >${tbld}/FCLOCALTEN_JAN
+#1:店CD 2:JAN
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_JANデータ作成失敗"
+
+crossjoin ${tmp}-ten ${tmp}-torihiki                       |
+#1:店CD 2:取引先コード
+kuniq -k1,2                                                >${tbld}/FCLOCALTEN_VENDOR
+#1:店CD 2:取引先コード
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_VENDORデータ作成失敗"
+
+# ファイルの配信
+touch ${tmp}-semaphore
+[ $? -eq 0 ] || ERROR_EXIT "SEMAPHORE作成失敗"
+
+# 集計1へ転送
+#scp ${tbld}/FCLOCALTEN_VENDOR creat@${hostsv1}:${rtbld1}/FCLOCALTEN_VENDOR
+scp ${tbld}/FCLOCALTEN_VENDOR ${hostsv1}:${rtbld1}/FCLOCALTEN_VENDOR
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_VENDOR集計1へデータ転送失敗"
+
+#scp ${tmp}-semaphore creat@${hostsv1}:${rsemd}/FCLOCALTEN_VENDOR.${sday}
+scp ${tmp}-semaphore ${hostsv1}:${rsemd}/FCLOCALTEN_VENDOR.${sday}
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_VENDOR集計1へSEMAPHORE転送失敗"
+
+#scp ${tbld}/FCLOCALTEN_JAN creat@${hostsv1}:${rtbld1}/FCLOCALTEN_JAN
+scp ${tbld}/FCLOCALTEN_JAN ${hostsv1}:${rtbld1}/FCLOCALTEN_JAN
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_JAN集計1へデータ転送失敗"
+
+#scp ${tmp}-semaphore creat@${hostsv1}:${rsemd}/FCLOCALTEN_JAN.${sday}
+scp ${tmp}-semaphore ${hostsv1}:${rsemd}/FCLOCALTEN_JAN.${sday}
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_JAN集計1へSEMAPHORE転送失敗"
+
+# 集計4へ転送
+#scp ${tbld}/FCLOCALTEN_JAN creat@${hostsv4}:${rtbld4}/FCLOCALTEN_JAN
+scp ${tbld}/FCLOCALTEN_JAN ${hostsv4}:${rtbld4}/FCLOCALTEN_JAN
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_JAN集計4へデータ転送失敗"
+
+#scp ${tmp}-semaphore creat@${hostsv4}:${rsemd}/FCLOCALTEN_JAN.${sday}
+scp ${tmp}-semaphore ${hostsv4}:${rsemd}/FCLOCALTEN_JAN.${sday}
+[ $? -eq 0 ] || ERROR_EXIT "FCLOCALTEN_JAN集計4へSEMAPHORE転送失敗"
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

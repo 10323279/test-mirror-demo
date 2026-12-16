@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# ﾏｽﾀsv統廃合(ETL廃止)
+# 処理名: LOGIC_DATAKOSIN.HOURZK.TODB_TENGRPSPARALLEL >>> 在庫リアルデータ転送並行子処理
+# Usage : LOGIC_DATAKOSIN.HOURZK.TODB_TENGRPSPARALLEL 01-10 YYYYMMDDHHMM_YYYYMMDD_HH
+#
+# Author :Zhang.Yunfeng Date:20220112 集計Serverｸﾗｳﾄﾞ化
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+sqld=/home/DB
+server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="ZAIKORIARU" {print $2}')
+user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="ZAIKORIARU" {print $3}')
+pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="ZAIKORIARU" {print $4}')
+db=StockDB
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT04/DBSEND/ZAIKORIARU
+rcvd=/RCV/GCS/SYUKEI4
+shlkey=DISTRI_DATAKOSIN.HOURZK.TODB
+
+
+[ $# -eq 2 ] || exit 1
+tableid=$1
+smin=$2
+sday=$(date +%Y%m%d)          # 対象日
+hour=${smin:8:2}
+preday=$(sdate ${sday}d/-1)   # 昨日
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+Table=usp_BranchStocks_${tableid}
+
+#データ転送用
+echo "truncate table dbo."${Table} >${tmp}-sql-truncate
+echo "EXEC StockDB.dbo.PROC_Merge_BranchStocks "${Table} >${tmp}-sql-merge
+
+awk '$1=="'${tableid}'"||$1=="00"{print $0}' ${rcvd}/ZAIKO.RIARU.${smin}	|
+#1.ID 2.店CD 3.日時 4.path
+ssort -k2,4									|
+while read fid tencd filetime filepath ; do
+   if [ ${fid} == "00" ] ; then
+      fid=$(awk '$4=="'${filepath}'"{print $1}' ${rcvd}/ZAIKO.RIARU.${smin})
+      if [ ${fid} == "00" ] ; then
+         sed -i "s/00 ${tencd}/${tableid} ${tencd}/g" ${rcvd}/ZAIKO.RIARU.${smin}
+      elif [ ${fid} != ${tableid} ] ; then
+         continue
+      fi
+   fi
+
+   #ID再チェック
+   fid=$(awk '$4=="'${filepath}'"{print $1}' ${rcvd}/ZAIKO.RIARU.${smin})
+   if [ ${fid} != ${tableid} ] ; then
+      continue
+   fi
+
+   # wkテーブルクリア
+   jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-truncate
+   [ $? -eq 0 ] || ERROR_EXIT
+
+   filename=$(echo ${filepath}|sed 's\/\ \g'|selcol -cNF)
+
+   #ID再チェック
+   fid=$(awk '$4=="'${filepath}'"{print $1}' ${rcvd}/ZAIKO.RIARU.${smin})
+   if [ ${fid} != ${tableid} ] ; then
+      continue
+   fi
+
+   # wkテーブルにデータ挿入
+   dbset -C ZAIKORIARU -d ${db} -t ${Table} ${rcvd}/DATA/${filename}
+   [ $? -eq 0 ] || ERROR_EXIT
+
+   # ストアドでデータマジ
+   jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-merge
+   [ $? -eq 0 ] || ERROR_EXIT
+
+   #送信ファイル削除
+   [ -e ${rcvd}/DATA/${filename} ] && rm ${rcvd}/DATA/${filename}
+:; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

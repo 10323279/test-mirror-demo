@@ -1,0 +1,194 @@
+#!/bin/bash -xv
+#
+#//FUN.P30DAYSALE >> 過去30日売上作成
+#//Usage : FUN.P30DAYSALE <XXXX> <YYYYMMDD>
+#
+#/作成課題：390010_自動発注新基盤構築_集計SV分
+#/作成時間：20181210
+#/作成者　：10121841xiexiaodan
+#/作成内容：過去30日売上作成
+#-----------------------------------------------------------------------
+#/作成課題：598011001:改装店OPEN対策
+#/作成時間：20200929
+#/作成者　：10159995huangxin
+#/作成内容：閉め店対応
+#-----------------------------------------------------------------------
+#修正時間 :20210409
+#修正者   :JiangHuifen
+#修正内容 :新商品開始日のところ修正：
+#          昨日の売上は代替売上をとる時に新商品開始日は昨日です、売れ数０の場合は問題がある、だから売れ数０のほうを除外する
+#------------------------------------------------------
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+#rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+#sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+#tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   rm -rf ${tmp}-* &>/dev/null
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/CAOMASTER/CAOCONFIG/${sday}/${tencd}.gz
+${lv3d}/SETMASTER/STD_SIREJAN_SALEJAN/${sday}.gz
+${lv3d}/SETMASTER/EVENTLIST/${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+##########################################start by huangxin 20200929################################################
+#//閉め店対応
+zcat ${lv3d}/SETMASTER/EVENTLIST/${sday}.gz                                             |
+#1.グループ 2.グループ明細 3.支社 4.支店 5.エリア 6.店舗CD 7.イベント日 8.イベントCD 9.イベント名
+awk '$6=="'${tencd}'"&&$7=="'${yday}'"&&substr($8,1,1)==9&&substr($8,length($8)-2,3)=="040"{print $7}'  >${tmp}-simeieventday
+#1.イベント日
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//予測売れ数(昨日)
+jzcat -p ${lv3d}/SALE/TTMPROCESSEDSALES/${yday}/${tencd}.gz                             |
+#1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+#7.ブレ補正前売上数量 8.予算売上数量 9.纏め買いフラグ 10.極値判断 11.値下フラ 12.ゼロ処理flg
+selcol -c1,6 -c9,12                                                                     >${tmp}-forcastsales
+#1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+#7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ ! -s ${tmp}-forcastsales ]; then
+    if [ ! -s ${tmp}-simeieventday ]; then
+        jzcat -p ${lv3d}/SALE/HIBETUFORCASTSALE_7DAY/${yday}/${tencd}.gz                |
+        #1.店舗CD 2.JAN 3..対象日 4予測売数 5.チャンスロスFLG 6.曜日予測N週数(デーフォルト値3) 7.予測ロジック区分(1:曜日予>測 2:平準予測 3:曜日構成型 4:定数納品型　5：セルワン 6.AI)
+        #8.曜日予測 9.定数納品予測値 10.セルワン予測 11.AI予測
+        round -tB -c4.0                                                                 |
+        #-----------------20210409 jiang start---------------------------
+        #awk '$3=="'${yday}'"{print $1,$2,$3,$4,$4,$4,"0","0","0","0"}'          >${tmp}-castsale
+        awk '$3=="'${yday}'"&&$4>0{print $1,$2,$3,$4,$4,$4,"0","0","0","0"}'            >${tmp}-castsale
+        #-----------------20210409 jiang end-----------------------------
+        #1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+        #7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg
+    else
+        :>${tmp}-castsale
+    fi
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    :>${tmp}-castsale
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+##########################################end by huangxin 20200929################################################
+
+#//昨日から前の30日間のブレ修正結果を取得
+:>${tmp}-sale
+sdate -e ${yday}/-29                                                                    |
+#日付
+tov                                                                                     |
+sed '/'${yday}'/d'                                                                      |
+#日付
+while read selday ; do
+    jzcat -p ${lv3d}/SALE/TTMPROCESSEDSALES/${selday}/${tencd}.gz                       |
+    #1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+    #7.ブレ補正前売上数量 8.予算売上数量 9.纏め買いフラグ 10.極値判断 11.値下フラ 12.ゼロ処理flg
+    selcol -c1,6 -c9,12                                                                 >>${tmp}-sale
+    #1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+    #7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//店舗、JANの情報を取得する
+zcat ${lv3d}/CAOMASTER/CAOCONFIG/${sday}/${tencd}.gz                                    |
+#1.拠点コード 2.商品コード 3.ゾーンCD 4.自動発注対象FLG(自動あり：04 自動なし：01) 5.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 そのた:99)
+#6.発注単位数 7.最大在庫 8.LT更新FLG(0：EOS 1：作業効率化 2：LT1.5) 9.最小発注数 10.売上処理開始日 11.発注開始日
+#12.日曜日 13.月曜日 14.火曜日 15.水曜日 16.木曜日 17.金曜日 18.土曜日 19.休止開始日 20.休止終了日 21.休止フラグ
+kuniq -k1,2                                                                             >${tmp}-configlist
+#1.店舗CD 2.JAN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/SETMASTER/STD_SIREJAN_SALEJAN_TENKAN/${sday}.gz                            |
+#1.店舗CD 2.仕入販売JAN 3.計算用JAN 4.仕入JAN販売JANの入数
+ssort -k1,3                                                                             >${tmp}-siresale
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//30日データ作成
+cat ${tmp}-forcastsales ${tmp}-sale ${tmp}-castsale                                     |
+#1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+#7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg
+ssort -k1,2                                                                             |
+ejoin -k1,2 ${tmp}-configlist -                                                         |
+#//:仕入ＪＡＮ転換
+rjoin_default -i_ -k1,2 -M4 -pR ${tmp}-siresale -                                       |
+#1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+#7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg 11.計算用JAN 12.仕入JAN販売JANの入数
+awk '{
+    if($11!="_"){
+        saleqty=$4*$12;
+        cheapqty=$5*$12;
+        cotsaleqty=$6*$12;
+        syouhincode=$11;
+    }else{
+        saleqty=$4;
+        cheapqty=$5;
+        cotsaleqty=$6;
+        syouhincode=$2;
+    };
+    print $1,syouhincode,$3,$7,$8,$9,$10,saleqty,cheapqty,cotsaleqty}'                  |
+#1.拠点CD 2.発注JAN 3.売上日 4.フラグ 5.極値フラグ 6.値下げフラグ 7.処理フラグ
+#8.売上数量 9.値割抜き売上数量 10.ブレ補正後売上数量
+ssort -k1,7                                                                             |
+sumup -k1,7 -c8,10                                                                      |
+#1.拠点CD 2.発注JAN 3.売上日 4.フラグ 5.極値フラグ 6.値下げフラグ 7.処理フラグ
+#8.売上数量 9.値割抜き売上数量 10.ブレ補正後売上数量
+selcol -c1,3 -c8,10 -c4,7                                                               |
+#1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+#7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg
+ssort -k1,3                                                                             >${tmp}-result
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-result  
+#1.店CD 2.発注JAN 3.売上日 4.売数 5.正価売数 6.ブレ修正後売上数量
+#7.纏め買いフラグ 8.極値判断 9.値下フラ 10.ゼロ処理flg
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

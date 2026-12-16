@@ -1,0 +1,10 @@
+SELECT 
+    8888 AS priceinstid
+    ,BranchCD
+    ,ProductCD
+    ,0 AS salesprice
+    ,13 AS datatype
+    ,0 AS delistatus
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','') as Registered 
+    ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,GETDATE(),120),' ',''),'-',''),':','') as modified 
+FROM BuyingDB.dbo.MD_CompletePos WITH(NOLOCK) 

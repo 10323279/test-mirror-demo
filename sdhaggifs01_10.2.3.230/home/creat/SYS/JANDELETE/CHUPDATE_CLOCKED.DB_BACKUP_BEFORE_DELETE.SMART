@@ -1,0 +1,370 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART >>>業務サーバー削除前に業務テーブルのバックアップ
+#
+# Usage : CHUPDATE_CLOCKED.DB_BACKUP_BEFORE_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2026-01-22
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 1 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=/home/creat/SYS/JANDELETE
+jobgrp=JANDELETE      # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+HHmm=$1
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+mkdir -p ${tbld}/DISTRI_LIST
+
+rowNum=$(zcat ${outd}/todo.gz|rowc)
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ ${rowNum} -gt 0 ] ; then
+    ##SQLserver
+    cat ${confd}/SQLSERVER.DB.CONNECT.CONFIG                                   |
+    awk '($1!~/^#/){print $0}'                                                 >${tmp}-sqlserver
+    ## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    SVserver=$(cat ${tmp}-sqlserver|selcol -c1)
+    SVport=$(cat ${tmp}-sqlserver|selcol -c2)
+    SVdatabase=$(cat ${tmp}-sqlserver|selcol -c3)
+    SVusr=$(cat ${tmp}-sqlserver|selcol -c4)
+    SVpsw=$(cat ${tmp}-sqlserver|selcol -c5)
+
+    ##POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+    cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                     |
+    awk '($1!~/^#/){print $0}'                                                 >${tmp}-postgre
+    ## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    DBserver=$(cat ${tmp}-postgre|selcol -c1)
+    DBport=$(cat ${tmp}-postgre|selcol -c2)
+    database=$(cat ${tmp}-postgre|selcol -c3)
+    DBusr=$(cat ${tmp}-postgre|selcol -c4)
+    DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+
+    ### 該当時間帯の送信対象分データ
+    cat ${tbld}/SQL_GET/postgre_henimos_get_tb_list                            |
+    PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -p ${DBport}  -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' ' |
+    awk '$1~/^'${HHmm}'/{print $0}'                                            |
+    #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+    #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+    awk '{if($12=="1"){print $0}}'                                             >${tmp}-sqlselect
+    #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+    #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ -s ${tmp}-sqlselect ] ; then
+        ##表名に「%」はありません
+        cat ${tmp}-sqlselect                                                   |
+        #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+        #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+        awk '$10!~/%$/{print $0}'                                                  >${tmp}-sqltable
+        #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+        #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#echo "${tmp}-sqltable"        
+#cat ${tmp}-sqltable
+        ##表名に「%」は含まれていますか？ 一つ⇒多々
+        cat ${tmp}-sqlselect                                                   |
+        #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+        #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+        awk '$10~/%$/{print $0}'                                                   >${tmp}-sqltable_store
+        #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+        #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#echo "${tmp}-sqltable_store"        
+#cat ${tmp}-sqltable_store
+        if [ -s ${tmp}-sqltable_store ] ; then
+            ##表名称の取得
+            cat ${tmp}-sqltable_store                                          |
+            #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+            #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+            while read hour sakiType sakiName sakiSV sakidb sakiSchema usr psw port sakiTable sakiCol bkFlag linkServer; do
+                :>${tmp}-table_name
+                if [ ${sakiType} == "PG" ]; then
+                    if [ ${port} == "_" ] || [ ${port} == "-" ]; then
+                        port=5432
+                    fi
+                    if [ ${port} == "5432" ]; then
+                        cat ${tbld}/SQL_GET/PROC_PG_SQL_GET_TABLE_NAME         |
+                        sed 's/{DB_SV}/'${sakiSchema}'/g'                      |
+                        sed 's/{DB_TABLE}/'${sakiTable}'/g'                    |
+                        sed 's/%//g'                                           |
+                        PGPASSWORD=${psw} psql ${sakidb} -U ${usr} -h ${sakiSV} -v ON_ERROR_STOP=1 -f - -t -A -F ' '>${tmp}-table_name
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT   
+                    else
+                        ##postgreのimportの削除と添加
+                        cat ${tbld}/SQL_CREATE/PROC_PG_SQL_BACKUP_CREATE_IMPORT|
+                        sed 's/{NEW_SCHEMA}/'${sakiName}_${sakiSchema}'/g'     |
+                        sed 's/{BACKUP_SCHEMA}/'${sakiSchema}'/g'              |
+                        sed 's/{REMOTE_SERVER}/'${linkServer}'/g'              >${tmp}-proc_create_import
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                        retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${database}:${DBusr}:${DBpsw} -q${tmp}-proc_create_import &> /dev/null
+                        [ $? -eq 0 ] || ERROR_EXIT
+
+                        cat ${tbld}/SQL_GET/PROC_PG_SQL_GET_FOREIGN_TABLE_NAME |
+                        sed 's/{DB_SV}/'${sakiName}_${sakiSchema}'/g'          |
+                        sed 's/{DB_TABLE}/'${sakiTable}'/g'                    |
+                        sed 's/%//g'                                           |
+                        PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' '>${tmp}-table_name
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                        ##postgreのimportの削除
+                        echo 'DROP SCHEMA IF EXISTS {NEW_SCHEMA} CASCADE;'     |
+                        sed 's/{NEW_SCHEMA}/'${sakiName}_${sakiSchema}'/g'     >${tmp}-proc_del_import
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                        retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${database}:${DBusr}:${DBpsw} -q${tmp}-proc_del_import &> /dev/null
+                        [ $? -eq 0 ] || ERROR_EXIT
+                    fi     
+                elif [ ${sakiType} == "DB" ]; then
+                    cat ${tbld}/SQL_GET/PROC_DB_SQL_GET_TABLE_NAME             |
+                    sed 's/{DB_TABLE}/'${sakiTable}'/g'                        |
+                    jd2s -s${sakiSV}:${sakidb}:${usr}:${psw} -q -              >${tmp}-table_name
+                    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                else
+                    continue;
+                fi
+
+                if [ -s ${tmp}-table_name ] ; then
+                    cat ${tmp}-table_name                                      |
+                    awk '{print "'${hour}'","'${sakiType}'","'${sakiName}'",   \
+                    "'${sakiSV}'","'${sakidb}'","'${sakiSchema}'","'${usr}'",  \
+                    "'${psw}'","'${port}'",$1,"'${sakiCol}'","%",              \
+                    "'${linkServer}'"}'                                        >>${tmp}-sqltable
+                    #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+                    #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+                    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                fi
+            : ; done
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        fi
+#echo "${tmp}-sqltable"
+#cat ${tmp}-sqltable        
+        ##例：2月～7月　delete_product_backup_20251st;8月～来年1月　delete_product_backup_20252nd
+        yearVar=$(date +%Y)
+        monthVar=$(date +%m)
+        nowMonth=$(echo ${monthVar}|fmtdecimal -c1)
+        backup_schema=delete_product_backup_${yearVar}1st
+        if [ ${nowMonth} -ge 8 ] || [ ${nowMonth} -lt 2 ] ; then
+          if [ ${nowMonth} -eq 1 ] ; then
+            newYearVar=$((${yearVar}-1))
+            backup_schema=delete_product_backup_${newYearVar}2nd
+          else
+            backup_schema=delete_product_backup_${yearVar}2nd
+          fi
+        else
+          backup_schema=delete_product_backup_${yearVar}1st
+        fi
+        #echo $backup_schema
+
+        ##postgre schema存在の判断
+        cat ${tbld}/SQL_GET/PROC_PG_SQL_BACKUP_SCHEMA_CHECK                    |
+        sed 's/{DB_SCHEMA}/'${backup_schema}'/g'                               |
+        PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' ' >${tmp}-pg_schema
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+
+        schemarowc=$(cat ${tmp}-pg_schema|rowc)
+        if [ ${schemarowc} -eq 0 ] ; then
+          cat ${tbld}/SQL_CREATE/PROC_PG_SQL_BACKUP_CREATE_SCHEMA              |
+          sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                          >${tmp}-proc_pg_create_schema
+          [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+          retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${database}:${DBusr}:${DBpsw} -q${tmp}-proc_pg_create_schema &> /dev/null
+          [ $? -eq 0 ] || ERROR_EXIT
+        fi
+
+        ##sqlserver schema存在の判断
+        cat ${tbld}/SQL_GET/PROC_DB_SQL_BACKUP_SCHEMA_CHECK                    |
+        sed 's/{DB_SCHEMA}/'${backup_schema}'/g'                               |
+        jd2s -s${SVserver}:${SVdatabase}:${SVusr}:${SVpsw} -q -                >$tmp-db_schema
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+
+        schemarowc=$(cat ${tmp}-db_schema|rowc)
+        if [ ${schemarowc} -eq 0 ] ; then
+          cat ${tbld}/SQL_CREATE/PROC_DB_SQL_BACKUP_CREATE_SCHEMA              |
+          sed 's/{DB_BK_SCHEMA}/'${backup_schema}'/g'                          >${tmp}-proc_db_create_schema
+          [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+          java -jar /home/SMART_TRIAL/jrun.jar -s${SVserver}:${SVdatabase}:${SVusr}:${SVpsw} -q${tmp}-proc_db_create_schema &> /dev/null
+          [ $? -eq 0 ] || ERROR_EXIT
+        fi
+
+        ##業務サーバーのマスタデータ削除する前に業務テーブルのバックアップ(addlinkedserver)
+        if [ -s ${tmp}-sqltable ] ; then
+            cat ${tmp}-sqltable                                                |
+            awk '{print $0,"'${backup_schema}'"}'                              >${tmp}-sqltable_bk
+            [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+            #1.時間帯 2.サーバー区分 3.サーバー名 4.��ーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+            #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 
+            #13.リンクサーバーの名称 14.バックアップスキーマ
+
+            if [ -s ${tmp}-sqltable_bk ] ; then
+                ##SQLserver (addlinked)部分の処理
+                cat ${tmp}-sqltable_bk                                         |
+                #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+                #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 
+                #13.リンクサーバーの名称 14.バックアップスキーマ
+                awk '{if($2=="DB"){print $0}}'                                 |
+                insseq                                                         >$tmp-backup_info_sql
+                #1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+                #10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+                #14.リンクサーバーの名称 15.バックアップスキーマ
+                [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                cat $tmp-backup_info_sql|gzip                                  >${outd}/backup_info_sql_${HHmm}.gz
+                [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                if [ -s ${tmp}-backup_info_sql ] ; then
+                    #[%]  新規表
+                    cat ${tmp}-backup_info_sql                                 |
+                    #1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+                    #10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+                    #14.リンクサーバーの名称 15.バックアップスキーマ
+                    awk '{if($13=="%"){print $0}}'                             >${tmp}-newtable
+                    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#echo "${tmp}-newtable"
+#cat ${tmp}-newtable|selcol -c1 -c11 
+                    #バックアップ
+                    shl=CHUPDATE_CLOCKED.DB_BACKUP_BY_LINKED.SMART
+                    :>${tmp}-creatFrist
+                    if [ -s ${tmp}-newtable ] ; then
+                        :>${tmp}-creattable
+                        cat ${tmp}-newtable                                    |
+                        selcol -c1 -c11                                        |
+                        while read rownum sakiTable; do
+                            num_str="${sakiTable##*_}"
+                            # 10# 10進数として解析する
+                            num_val=$((10#${num_str}))
+
+                            # 計算範囲
+                            group_index=$(( (${num_val} - 1) / 100 ))
+                            start_num=$(( ${group_index} * 100 + 1 ))
+                            end_num=$(( (${group_index} + 1) * 100 ))
+
+                            # %04d 自動ゼロ化
+                            bkname=$(printf "%04d_%04d" ${start_num} ${end_num})
+                            prefix="${sakiTable%_*}"
+                            new_tablename="${prefix}_${bkname}"
+
+                            echo ${rownum} ${new_tablename}                    >>${tmp}-creattable
+                            #1.行番号 2.新規表
+                        : ; done
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                        cat ${tmp}-creattable                                  |
+                        #1.行番号 2.新規表
+                        ssort -k2                                              |
+                        fstrow -k2                                             |
+                        #1.行番号 2.新規表
+                        ssort -k1                                              >${tmp}-creatFrist
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                        cat ${tmp}-newtable                                    |
+                        #1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+                        #10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+                        #14.リンクサーバーの名称 15.バックアップスキーマ
+                        hejoin -k1 <(cat ${tmp}-creatFrist)                    |
+                        sparallel -n10 ${shld}/${shl}:%1%2                         >${tmp}-hose-bk-sql
+                        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                        [ $(awk '$3=="ERROR"' ${tmp}-hose-bk-sql | rowc) -eq 0 ] || ERROR_EXIT    
+                    fi
+                    touchi "F FF" ${tmp}-creatFrist
+
+                    cat ${tmp}-backup_info_sql                                 |
+                    hejoin -v -k1 <(cat ${tmp}-creatFrist)                     |
+                    #1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+                    #10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+                    #14.リンクサーバーの名称 15.バックアップスキーマ
+                    sparallel -n10 ${shld}/${shl}:%1%2                         >${tmp}-hose-bk-sql
+                    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                    [ $(awk '$3=="ERROR"' ${tmp}-hose-bk-sql | rowc) -eq 0 ] || ERROR_EXIT
+                fi
+                rm -rf ${outd}/backup_info_sql_${HHmm}.gz
+
+                ##postgre (addlinked)部分の処理
+                cat ${tmp}-sqltable_bk                                         |
+                #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+                #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 
+                #13.リンクサーバーの名称 14.バックアップスキーマ
+                awk '{if($2=="PG"){print $0}}'                                 |
+                insseq                                                         >$tmp-backup_info_postgre
+                #1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+                #10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+                #14.リンクサーバーの名称 15.バックアップスキーマ
+                [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                cat $tmp-backup_info_postgre|gzip                              >${outd}/backup_info_postgre_${HHmm}.gz
+                [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                cat ${tmp}-backup_info_postgre                                 |
+                #1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.���スワード
+                #10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+                #14.リンクサーバーの名称 15.バックアップスキーマ
+                selcol -c2 -c4 -c6,7 -c14                                      |
+                #1.時間帯 2.サーバー名 3.DB名 4.スキーマ 5.リンクサーバーの名称
+                kuniq -k1,5                                                    >$tmp-postgre_sv
+                #1.時間帯 2.サーバー名 3.DB名 4.スキーマ 5.リンクサーバーの名称
+                [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                if [ -s ${tmp}-postgre_sv ] ; then
+                    #postgreサーバ並行実行
+                    shl=CHUPDATE_CLOCKED.PG_BACKUP_BY_LINKED.SMART
+                    cat ${tmp}-postgre_sv                                      |
+                    #1.時間帯 2.サーバー名 3.DB名 4.スキーマ 5.リンクサーバーの名称
+                    sparallel -n3 ${shld}/${shl}:%1%2%3%4%5                    >${tmp}-hose-postgre-sv
+                    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+                    [ $(awk '$6=="ERROR"' ${tmp}-hose-postgre-sv | rowc) -eq 0 ] || ERROR_EXIT
+                fi
+                rm -rf ${outd}/backup_info_postgre_${HHmm}.gz
+            fi
+            
+        fi
+
+    fi
+ 
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

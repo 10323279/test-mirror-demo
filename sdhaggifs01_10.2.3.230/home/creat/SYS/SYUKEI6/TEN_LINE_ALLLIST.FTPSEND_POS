@@ -1,0 +1,122 @@
+#!/bin/bash -xv
+#
+# TEN_LINE_ALLLIST.FTPSEND_POS >>> 全店全ラインデータファイルを店舗21のFTPへ送信
+#
+# Usage : TEN_LINE_ALLLIST.FTPSEND_POS
+#
+# Written by Wang Hao(TRE-CHINA) 20250421
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+if [ $# -eq 1 ]; then
+    sday=$1                                 # 処理日付
+else
+    sday=$(date +%Y%m%d)                                 # 処理日付
+fi
+yday=$(date -d "${sday} -1 days" +%Y%m%d)
+
+# 変数の定義
+tmp=/tmp/$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+logd=${HOME}/LOG                                     # ログデ��レクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+tbld=/SYUKEI6/TBL                            # 共通テーブルディレクトリ
+stock=/SND/STOCK/TMMSO0340_POS
+lv3d=/SYUKEI6/LV3/MST/MST_INCLUSIVE_TAX_TARGET/VALID
+sendfile_name=POS
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信リスト作成
+#/////////////////////////////////////////////////////////////////////////
+
+###-------------------------------------------------------------###
+###------------------- 送信リストの作成 ------------------------###
+###-------------------------------------------------------------###
+
+# 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ
+cat ${tbld}/LIST.FTPSEND.TMMSO0340_POS                                   |
+awk '$1!~/^#/'                                                           |
+awk '$1=="'${sendfile_name}'"{print $2,$3,$4,$5,$6,$7}'                  > $tmp-list
+# エラー判断
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+###-------------------------------------------------------------###
+###------------------------ FTP送信処理 ------------------------###
+###-------------------------------------------------------------###
+
+# メインマシン以外は処理しない
+# 送信
+    cat $tmp-list                                                                |
+    # 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先ディレクトリ
+    while read sndd file rhost ftpuser ftppw ftpdir ; do
+
+        mkdir -p ${sndd}
+        mkdir -p ${stock}/${sday}
+        
+        zcat ${lv3d}/${yday}.gz                                           |
+        selcol -c1,5                                                      |
+        awk '{print $1,$2,$3,$4,substr($5,1,4)"-"substr($5,5,2)"-"substr($5,7,2)"_"substr($5,9,2)":"substr($5,11,2)":"substr($5,13,2)}'  |
+        sed 's/ /\t/g'                                                    |
+        sed 's/_/ /g'                                                     >${sndd}/${file}
+        [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+        # 送信ファイルの有無チェック
+        [ ! -e ${sndd}/${file} ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+    # 受信用コマンドファイル作成
+cat << FIN > $tmp-command
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${sndd}
+bin
+put ${file}
+quit
+FIN
+
+        # ファイルの送信起動
+        /usr/bin/ftp -i -n -v ${rhost} < $tmp-command > ${tmp}-ftpret 2>&1
+        [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        # FTP実施結果から "226 Transfer complete." の行数を取得する
+        ftp_kekka=$(cat ${tmp}-ftpret | grep '^226 Transfer complete' | rowc )
+        [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+        # 成功チェック
+        [ ${ftp_kekka} -ne 1 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        mv ${sndd}/${file} ${stock}/${sday}/${file}
+        [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+
+    done
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

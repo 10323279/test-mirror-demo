@@ -1,0 +1,40 @@
+#!/bin/bash -xv
+
+
+
+#JOBの環境変数設定
+/usr/bin/env                                    |
+grep -E '^SMART_.+=.+$'                         |
+grep -v '^SMART_DSAKEY='                        |
+grep -v '^SMART_RSAKEY='                        |
+grep -v '^SMART_NOHTTPD='                       |
+grep -v '^SMART_JOB[0-9][0-9]*='                |
+grep -v '^SMART_DB[0-9][0-9]*='                 > /var/tmp/init.cron.1
+
+
+crontab -l                                      > /var/tmp/init.cron.2
+
+cat > /var/tmp/init.cron.3 <<EOF
+###########################################################
+#環境変数
+########################################################### 
+SHELL=/bin/bash
+PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+EOF
+
+cat > /var/tmp/init.cron.4 <<EOF
+###########################################################
+#ユーザジョブ
+########################################################### 
+EOF
+
+cat /var/tmp/init.cron.3    \
+    /var/tmp/init.cron.1    \
+    /var/tmp/init.cron.4    \
+    /var/tmp/init.cron.2    \
+                                |
+crontab -
+
+#JOB起動
+sudo /etc/rc.d/init.d/crond start

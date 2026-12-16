@@ -1,0 +1,11 @@
+DELETE mst
+FROM 
+	[SalesDB].[dbo].[mst_DataControlFlg] mst
+INNER JOIN 
+	[SalesDB].[dbo].[wk_mst_DataControlFlg] wk
+ON
+	mst.BranchCD = wk.BranchCD
+AND 	mst.BusinessDate = wk.BusinessDate 	
+
+INSERT INTO [SalesDB].[dbo].[mst_DataControlFlg]
+SELECT * FROM [SalesDB].[dbo].[wk_mst_DataControlFlg]

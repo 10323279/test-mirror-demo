@@ -1,0 +1,6 @@
+SELECT  CompanyCode,
+BranchCode,convert(char(10),BusinessDate,112) AS BusinessDate,preVaultCash,preVaultMoney,preChangeBoxMoney,preDrawerCost,
+MoneyOutSum,MoneyInSum,LogicMoneySum,VaultCash,VaultMoney,ChangeBoxMoney,DrawerCost,
+VaultDiffSaleSum,PosDiffSaleSum,ChgResvDiffSaleSum,PosChgResvCash
+FROM MoneyManage.dbo.T_D_StoreAdjustSettled WITH (NOLOCK)
+WHERE BusinessDate =  dateadd(d,-1,convert(char(10),getdate(),120))

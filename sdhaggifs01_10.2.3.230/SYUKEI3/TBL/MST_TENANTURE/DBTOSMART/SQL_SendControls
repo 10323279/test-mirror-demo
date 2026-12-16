@@ -1,0 +1,7 @@
+select 
+ltrim(rtrim(s.BranchCD))
+,ltrim(rtrim(StoreControllerIP))
+,ltrim(rtrim(SCDBLogonName))
+,replace(ltrim(rtrim(SCDBPass)),'$','''$''')
+from dbo.SendControls s (nolock)
+where BranchCD not in (select BranchCD from [MasterDB].[dbo].[Branches] where [IsClosed]=1)

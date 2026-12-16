@@ -1,0 +1,63 @@
+#!/bin/bash -xv
+#
+# 7,10営業日経過未確定ファクタリング対象ベンダーの自動送信
+# Usage :VENDOR.MIKAKUTEI_LIST
+#
+# Written by fujiki /Date : 2018/05/26
+# Update by tou.kenichirou : 2018/05/28
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+	
+#/////////////////////////////////////////////////////////////////////////	
+# 初期設定	
+#/////////////////////////////////////////////////////////////////////////	
+# パスの定義	
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8	
+export HOME=/home/creat	
+	
+# 変数の定義	
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+cloudshld=${HOME}/SYS/SYUKEI1                        #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk            #dockerのシールディレクトリ
+logd=${HOME}/LOG                                     # ログディレクトリ	
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ	
+sday=$(date +%Y%m%d)                                 # 処理日	
+	
+# エラー時の終了処理定義	
+ERROR_EXIT(){	
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 前回セマフォの消去	
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+	
+# 起動時刻の記録	
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}
+	
+#/////////////////////////////////////////////////////////////////////////	
+# 処理部分	
+#/////////////////////////////////////////////////////////////////////////	
+
+#Cloud Shell実行
+shl=CHUPDATE.DAYMDI.MIKAKUTEI_LIST
+${dockershld}/cloudifshell.sh sdhsumsmt01 ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////	
+# 終了処理	
+#////////////////////////////////////////////////////////////////////	
+# 終了時刻の記録	
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+	
+# 終了	
+rm -rf ${tmp}-* &>/dev/null
+exit 0

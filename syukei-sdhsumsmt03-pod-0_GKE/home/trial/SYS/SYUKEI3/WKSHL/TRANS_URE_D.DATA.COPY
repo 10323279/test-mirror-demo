@@ -1,0 +1,33 @@
+#!/bin/bash -xv
+#
+# TRANS_URE_D.DATA.COPY
+# 
+# Written by Sha.Sha /Date : 20220223
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/BOHANGO
+tbld=/SYUKEI3/TBL
+yday=$(sdate yday)
+
+[ -s ${tbld}/CTL_DISTRILIST_TAKAWA ] || exit 1
+
+awk '$1!~/^#/' ${tbld}/CTL_DISTRILIST_TAKAWA  |
+# 対象店舗CD(４桁)
+while read branch; do
+    if [ -e /SYUKEI3/LV3/DAILY_DAY_D/${yday}/${branch}.gz ];then
+        rclone copy -v /SYUKEI3/LV3/DAILY_DAY_D/${yday}/${branch}.gz gs:${gcsd}/
+    fi
+:;done

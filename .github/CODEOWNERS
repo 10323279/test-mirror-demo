@@ -1,0 +1,9 @@
+# .github/CODEOWNERS — trial-technology (D133 / D141)
+# INTERIM: the Japan core team owns every file until this repository's product owners
+# are named (D157 / Q177). Then replace every team entry below with the product owners
+# (at least two, e.g. @<po-1> @<po-2>) through a pull request.
+# Order matters — the LAST matching pattern wins. Keep the catch-all first.
+*                     @trial-technology/trial-japan-core
+
+/.github/CODEOWNERS   @trial-technology/trial-japan-core
+/.github/workflows/   @trial-technology/trial-japan-core

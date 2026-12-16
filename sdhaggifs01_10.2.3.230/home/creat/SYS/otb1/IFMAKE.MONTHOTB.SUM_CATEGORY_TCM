@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#IFMAKE.MONTHOTB.SUM_CATEGORY_TCM >>>SmartかDBへ カテゴリOTBデータ転送
+# Usage : IFMAKE.MONTHOTB.SUM_CATEGORY_TCM <YYYYMMDD> <flgname>
+
+# Written by:zhangyunfeng   /Date: 20141217
+# Alter by:gaoshue   /Date: 20180919 商品荒利高と物流収入追加
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+
+# 引き数の確認
+[ $# -eq 3 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/OTB/LV3            # Level3ディレクトリ
+thisday=$(date +%Y%m%d)
+smon=${1:0:6} #★★★★★★★会計年月指定
+flgname=$2     #KANGEN:売価還元法 HANBAI:販売荒利版
+tmpd=$3
+myjob=otb1
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${myjob}/SCPSEND
+rcvd=/RCV/GCS/${myjob}
+
+if [ ${flgname} == "KANGEN" ]; then
+  path="SUM_TCM_CATEGORY"
+  db="TCMOTB"
+  subject="カテゴリOTB(売価還元法版)転送結果"         #タイトル
+elif [ ${flgname} == "HANBAI" ]; then
+  path="SUM_TCM_CATEGORY_HANBAIARARI"
+  db="ManageTCMOTB"
+  subject="カテゴリOTB(販売荒利版)転送結果"         #タイトル
+else
+  { echo "Parameter error:[ ${flgname} ]" ; exit 1 ; }
+fi
+
+#dbservername="ITEMTRAN"
+dbservername="SDHWINTMP" #本番
+
+dbserver=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c4)
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部分
+#/////////////////////////////////////////////////////////////////////////
+
+#★★★★★★★★★★TCM_棚_管理会計年月報告書_棚
+##GCSからデータを中継サーバーに取得
+rclone copy -v gs:${gcsd}/${path}/${smon}.gz ${rcvd}/${path}/ < /dev/null 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+#既存ファイル削除
+mkdir -p ${tmp}/cotegory_otb${smon}
+
+zcat ${rcvd}/${path}/${smon}.gz                                       |
+selcol -c1,71 -c73 -c72 -c74,96                                       |
+#1:会計年月 2:会社CD 3:店舗CD 4:店舗名 5:ゾーンCD 6:棚名称CD 7:棚FLG　8:税抜売上高
+#9:昨年実績 10:昨年比 11:予算 12:予算比 13:原価仕入合計 14:原価仕入高 15:原価リベート
+#16:原価返品高 17:原価振替入庫 18:原価振替出庫 19:売価仕入合計 20:売価仕入高
+#21:売価返品高 22:売価振替入庫 23:売価振替出庫 24:値入高 25:値入率 26:内税額
+#27:ＰＯＳ売変高 28:値下高 29:値上高 30:売変高 31:売価変更高 32:売変率 33:売変ロス
+#34:廃棄高 35:廃棄率 36:減損原価 37:減損売価 38:設定ロス高 39:ロス率 40:売上原価
+#41:リベート高 42:荒利高 43:荒利率 44:期首センター原価 45:期首店舗原価 46:期首店舗売価
+#47:期首原価率 48:期末センター原価 49:期末店舗原価 50:期末店舗売価 51:期末原価率
+#52:消化日 53:消化週 54:回転率 55:space1 56:累進リベート 57:ロイヤリティリベート
+#58:達成リベート 59:販売奨励金 60:感謝ディーリベート 61:残処分リベート 62:単価誤りリベート
+#63:その他リベート 64:space2 65:売上数 66:仕入数合計 67:仕入数 68:返品数 69:振替入庫数
+#70:振替出庫数 71:廃棄数 72:POS売変数 73:申請売変数 74:期首在庫数 75:期末在庫数
+#76:POS客数 77:space3 78:仕入合計伝票数 79:仕入伝票数 80:返品伝票数 81:振替入庫伝票数
+#82:振替出庫伝票数 83:廃棄伝票数 84:space4  85:直送 86:スルー 87:店間振替
+#88:店センター振替 89:店内振替 90:返品金額 91:その他 92:space5 93:SKU数 94:更新時刻
+#95:商品荒利高　96:物流収入
+awk '{for(i=8;i<94;i++){$i=($i=="_")?"_":sprintf("%.4f",$i)};\
+$95=sprintf("%.4f",$95);$96=sprintf("%.4f",$96);print $0}'|
+ssort -k3                                                             |
+fmtfloat -c2,3 -c5,7                                                  |
+#店舗名を空白にする
+awk '{$4="";print $0}'                                                |
+sed 's/\*//g'                                                         |
+fsplit ${tmp}/cotegory_otb${smon}/%3
+
+#既存データ削除
+#sqlcmd -S10.2.4.235 -U10047502liu_xianfei -P__REDACTED__ -dManageTCMOTB -Q "truncate table TCM_棚_管理会計年月報告書_"${smon}
+#sqlcmd -S172.17.5.215 -Usa -P__REDACTED__ -dManageTCMOTB -Q "truncate table TCM_棚_管理会計年月報告書_"${smon}
+#sqlcmd -S${dbserver} -U${user} -P${pawd} -d${db} -Q "truncate table TCM_棚_管理会計年月報告書_"${smon}
+echo "truncate table TCM_棚_管理会計年月報告書_"${smon}                    >${tmp}-trsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jrun.jar -s${dbserver}:${db}:${user}:${pawd} -q${tmp}-trsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#データ転送
+cd ${tmp}/cotegory_otb${smon}
+#ls -1 |while read ten;do dbset -C 10.2.4.235 -dManageTCMOTB -t TCM_棚_管理会計年月報告書_${smon} ${ten} :;done
+#ls -1 |while read ten;do dbset -C 172.17.5.215 -dManageTCMOTB -t TCM_棚_管理会計年月報告書_${smon} ${ten} :;done
+ls -1 |while read ten;do dbset -C${dbservername} -d${db} -t TCM_棚_管理会計年月報告書_${smon} ${ten} :;done
+
+#転送件数取得
+echo "select count(1) from TCM_棚_管理会計年月報告書_"${smon}            >${tmp}-cosql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jd2s.jar -s${dbserver}:${db}:${user}:${pawd} -q${tmp}-cosql             >${tmpd}-dbcountcate
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rm ${rcvd}/${path}/${smon}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+rclone delete -v gs:${gcsd}/${path}/${smon}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0
