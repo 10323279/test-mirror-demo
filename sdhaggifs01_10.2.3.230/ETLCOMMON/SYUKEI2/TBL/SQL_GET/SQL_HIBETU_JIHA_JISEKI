@@ -1,0 +1,31 @@
+SELECT
+	RIGHT( '0000'+convert(varchar,BranchCD),4 ) as 店舗CD					
+	,convert(varchar,SAMPLING_DATE,112)as 発注日					
+	,RIGHT( '00000000'+convert(varchar,TANA_NO),8 ) as 棚番号CD					
+	,RIGHT( '0000'+convert(varchar,STEP_NO),4 ) as 段NO					
+	,RIGHT( '00000000'+convert(varchar,ROW_NO),8 ) as 行NO					
+	,case when REPLACE(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(REPLACE(LTRIM(RTRIM(PROD_CD)),'?',''))),CHAR(9),''),CHAR(10),''),CHAR(13),'') )),' ','_')=''  then '00000000000000000000' else RIGHT('00000000000000000000'+   convert(varchar,REPLACE(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(REPLACE(LTRIM(RTRIM(PROD_CD)),'?',' '))),CHAR(9),''),CHAR(10),''),CHAR(13),''))),' ','_' )   ),20) end as JAN					
+	,ISNULL(convert(varchar,ORDER_NUM),0) as 発注数					
+	,ISNULL(convert(varchar,RCMD_ORDER_NUM),0) as 推奨数					
+	,ISNULL(convert(varchar,SALES_SUM),0) as 売数					
+	,RIGHT( '0000000000'+convert(varchar,USER_CD),10 ) as 担当者CD					
+	,RIGHT( '00'+convert(varchar,SCAN_FLG),2 ) as スキャンフラグ					
+	,RIGHT( '00'+convert(varchar,IMP_FLG),2 ) as 取込フラグ					
+	,RIGHT( '00'+convert(varchar,CONF_FLG),2 ) as 確定フラグ					
+	,RIGHT( '00'+convert(varchar,ORDER_TYPE),2 ) as 発注区分					
+	,isnull(replace(replace(replace(replace(convert(varchar,SCAN_DATE,120),'-',''),'_',''),':',''),' ',''),'19000101000000') as スキャン日付
+	,ISNULL(convert(varchar,ORDER_NUM_P0),0) as 日配発注数0					
+	,ISNULL(convert (varchar,ORDER_NUM_P1),0) as 日配発注数1					
+	,ISNULL(convert(varchar,ORDER_NUM_P2),0) as 日配発注数2					
+	,ISNULL(convert(varchar,ORDER_NUM_P3),0) as 日配発注数3					
+	,ISNULL(convert(varchar,ORDER_NUM_P4),0) as 日配発注数4					
+	,ISNULL(convert(varchar,ORDER_NUM_P5),0) as 日配発注数5					
+	,ISNULL(convert(varchar,ORDER_NUM_P6),0) as 日配発注数6					
+	,ISNULL(convert(varchar,DELIV_DAY_P0,112),'19000101') as 日配納品日0					
+	,ISNULL(convert(varchar,DELIV_DAY_P1,112),'19000101') as 日配納品日1					
+	,ISNULL(convert(varchar,DELIV_DAY_P2,112),'19000101') as 日配納品日2					
+	,ISNULL(convert(varchar,DELIV_DAY_P3,112),'19000101') as 日配納品日3					
+	,ISNULL(convert(varchar,DELIV_DAY_P4,112),'19000101') as 日配納品日4					
+	,ISNULL(convert(varchar,DELIV_DAY_P5,112),'19000101') as 日配納品日5					
+	,ISNULL(convert(varchar,DELIV_DAY_P6,112),'19000101') as 日配納品日6					
+FROM EOBTempOrderDataHistory_ALLSTORE

@@ -1,0 +1,80 @@
+#!/usr/bin/python3
+from google.cloud import pubsub_v1
+import signal, sys, getopt, re
+import datetime
+from socket import gethostname
+
+#ユーザーより終了の場合
+def allterm(num, frame) :
+    try:
+      os.remove(__tempfile)
+      os.remove(__errfile)
+      os.remove(__metafile)
+    except:
+      pass
+    sys.exit(1)
+signal.signal(signal.SIGINT, allterm)
+signal.signal(signal.SIGTERM, allterm)
+
+#プロジェクトID取得
+import os
+if "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ:
+    print("GOOGLE_APPLICATION_CREDENTIALS環境変数が設定されていませんでした", file=sys.stder)
+    sys.exit(1)
+
+__gcp_credentials = os.environ["GOOGLE_APPLICATION_CREDENTIALS"]
+
+#プロジェクトIDを取得する
+import json
+_data = json.load(open(__gcp_credentials))
+__project_id = _data["project_id"]
+
+def show_help_and_exit():
+    print("pubsema -s<処理名> -d<データ>", file=sys.stderr)
+    sys.exit(1)
+
+#引数処理
+__syori= ''
+__topic = 'smart-sema'
+__data = None
+opts, args = getopt.getopt(sys.argv[1:], 's:d:t:')
+if len(opts) == 0 :
+    print("pubsema -s<処理名> -d<データ> [-t topic, Default: smart-sema]", file=sys.stderr)
+    sys.exit(1)
+#オプションチェック
+for x, y in opts:
+    if x == '-h':
+        show_help_and_exit()
+    elif x == '-d':
+        __data = y
+    elif x == '-s':
+        __syori = y
+    elif x == '-t':
+        __topic = y
+
+if __syori == "":
+    print("-s 処理名を指定してください", file=sys.stderr)
+    sys.exit(1)
+
+publisher = pubsub_v1.PublisherClient()
+# The `topic_path` method creates a fully qualified identifier
+# in the form `projects/{project_id}/topics/{topic_name}`
+topic_path = publisher.topic_path(__project_id, __topic)
+
+#公開する内容を設定する
+data = { "jsonPayload": {
+    "data": __data,
+    "sema": __syori,
+    "system_code": "smart-batch", 
+    "record_type": "SEMA" 
+    },
+    "meta": {
+         "type": "pubsema" ,
+         "hostname": gethostname(),
+         "timestamp": datetime.datetime.now().isoformat() 
+    }
+}
+data_str = json.dumps(data).encode('utf-8')
+future = publisher.publish(topic_path, data=data_str)
+print('Project: {} Published {} of message ID {}.'.format(__project_id, data, future.result()), file=sys.stderr)
+sys.exit(0)

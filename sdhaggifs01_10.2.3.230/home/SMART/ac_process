@@ -1,0 +1,174 @@
+#!/usr/bin/python
+# -*- coding: utf-8 -*-
+#
+# ac_process: プロセスコントロール
+#
+# Usage :    ac_process <--file=/dir/file>
+# FileLayout: 1.ID 2.ParallelID 3.バッチ
+#
+# Author: Frank Jiao Date: 16 Jan. 2012
+import sys, re, os
+import subprocess
+import select, signal
+
+#ファイル内容読む
+def readfile(fd):
+	x = []
+	y = []
+	p = re.compile('[ ]+')
+	line = fd.readline()
+	while line:
+		x = re.split(p,line[:-1])
+		t = []
+		for element in x:
+			if element != '':
+				t.append(element)
+		y.append(t)	
+		line = fd.readline()
+	return y
+
+#プロセス実行
+def do_process(pl):
+	pg = []
+	for ps in pl:
+		for p in ps:
+			try:
+				pg.append(subprocess.Popen(args=p,stderr = open(os.devnull,'wb'), stdout = open(os.devnull,'wb'), shell = False))
+			except OSError, e:
+				print >>sys.stderr,"\'"+ " ".join(p) + "\' command/bash not found", e
+				sys.exit(2)
+		r = 0
+		a = 0
+		for i in range(len(pg)):
+			r = pg[i].wait()
+			a = a + r
+			print >>sys.stdout, r, "\'" + " ".join(ps[i]) + "\'"
+		if a != 0:
+			print >>sys.stderr, "subprocess error"
+			sys.exit(999)
+		pg = []
+
+def wait_subprocess():
+	while True:
+		try:
+			os.wait()
+		except:
+			break
+
+#ファイルチェック
+def get_process_lst(info):
+	pl = []
+	pg = []
+	cid = ''
+	#info: 1.ID 2.Parallel ID 3.file path 4～.引数
+	try:
+		for i in range(len(info)):
+			if i == 0:
+				pg.append(info[i][2:])
+				cid = info[i][1]
+			else:
+				if cid == info[i][1]:
+					pg.append(info[i][2:])
+				else:
+					pl.append(pg)
+					pg = []
+					pg.append(info[i][2:])
+					cid = info[i][1]
+		pl.append(pg)
+	except IndexError ,(strerr):
+		sys.stderr.write("setting file error\n")
+		sys.exit(2)
+	return pl
+
+#関数定義
+def usage():
+        sys.stderr.write('Usage : ac_process <--file=/dir/file>\n')
+        sys.exit(1)
+
+#引数取る
+def get_argvs(key,argvs):
+        p=re.compile('^'+key);
+        tbl=[];
+        for arg in argvs:
+                if (p.match(arg) != None):
+                        tbl.append(arg)
+
+        return tbl
+#引数チェック
+def chk_argvs(argtbl,argvs):
+        for item in argtbl:
+                if item[1] == 'X':
+                        continue
+                if item[1] == 'S':
+                        if len(get_argvs(item[0],argvs)) != 1:
+                                return False
+                if item[1] == 'M':
+                        if len(get_argvs(item[0],argvs)) < 1:
+                                return False
+        return True
+
+#-k引数処理
+def get_common_arg_k(arg):
+        ret = [0,0]
+        p1 = re.compile('^-k[0-9]+$')
+        p2 = re.compile('^-k[0-9]+,[0-9]+$')
+        if p1.match(arg) != None:
+                ret[0] = int(arg[2:])
+        if p2.match(arg) != None:
+                ret[0] = int(arg[2:].split(',')[0])
+                ret[1] = int(arg[2:].split(',')[1])
+        return ret
+
+
+argvs = sys.argv        #引数リスト
+argc  = len(argvs)      #引数個数
+
+#引数個数確認
+if (argc != 2 ) :
+        usage()
+        sys.exit(1)
+
+#引数テーブル
+# X:なくてもいい
+# S: シングル
+# M: 多数
+argtbl=[('--file=','S')]
+if chk_argvs(argtbl,argvs) == False:
+        usage()
+        sys.exit(1)
+
+#インプット設定
+in_file=get_argvs('--file=',argvs)[0][7:]
+p = re.compile('^[ 　]*$')
+if p.match(in_file) != None:
+        usage()
+        sys.exit(1)
+
+#ファイルFD
+fd=None
+if in_file == "-":
+	usage()
+	sys.exit(1)
+else:
+        try:
+                fd = open(in_file,'r')
+        except IOError, (errno, strerror):
+                sys.stderr.write("I/O error(%s): %s\n" % (errno, strerror))
+                sys.exit(errno)
+
+#ファイル情報取得
+info = readfile(fd)
+
+if len(info) == 0:
+	sys.stderr.write("command/bash not found\n")	
+	sys.exit(999)
+
+#プロセスコール
+pl = get_process_lst(info)
+
+#プロセス起動
+do_process(pl)
+
+#終了
+fd.close()
+sys.exit(0)

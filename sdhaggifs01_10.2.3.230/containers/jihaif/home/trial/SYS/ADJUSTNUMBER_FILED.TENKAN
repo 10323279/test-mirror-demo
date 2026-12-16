@@ -1,0 +1,144 @@
+#!/bin/bash -xv
+#
+#//ADJUSTNUMBER_FILED.TENKAN >> フィールド転換
+#//Usage : ADJUSTNUMBER_FILED.TENKAN <XXXX> <YYYYMMDD>
+#
+#/作成課題：390011_自動発注基盤再構築_ﾛｼﾞｯｸSV
+#/作成時間：20190308
+#/作成者　：10004415Shaojiancheng
+#/作成内容：フィールド転換
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 2 ] && exit 1
+tencd=$1
+sday=$2
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+y7day=$(sdate ${sday}/-7)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/REMAIN/ADJUSTNUMBER/${sday}/${tencd}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#発注JAN単品数量→バンドルJANバンドル数量
+#発注JAN単品数量→単品JAN単品数量
+cat ${tbld}/TEN_SYOUJAN_HAJAN_CNT                    |
+# 1.店CD 2.最小単品JAN 3.発注JAN 4.入数
+selcol -c1 -c3 -c2                                   |
+# 1.店CD 2.発注JAN 3.最小単品JAN
+ssort -k1,2                                          >${tmp}-hajan-syoujan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tbld}/BANDOJAN_SYOUJAN_CNT                     |
+# 1.バンドルJAN 2.最小単品JAN 3.入数
+selcol -c2 -c1 -c3                                   |
+# 1.最小単品JAN 2.バンドルJAN  3.入数
+ssort -k1,2                                          >${tmp}-bandojan-syoujan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+# 非バンドル
+zcat ${lv3d}/REMAIN/ADJUSTNUMBER/${sday}/${tencd}.gz         |
+# 1.拠点コード 2.発注JAN 3.当日調整数 4.区分 5.売数 6.前日調整数
+ssort -k1,2                                          |
+ejoin -v -k1,2 ${tmp}-hajan-syoujan              |
+# 1.拠点コード 2.発注JAN 3.当日調整数 4.区分 5.売数 6.前日調整数
+selcol -c1,3                                         >${tmp}-BanErrData
+# 1.店CD 2.発注JAN 3.当日調整数
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+# バンドル
+zcat ${lv3d}/REMAIN/ADJUSTNUMBER/${sday}/${tencd}.gz         |
+# 1.拠点コード 2.発注JAN 3.当日調整数 4.区分 5.売数 6.前日調整数
+ssort -k1,2                                          |
+ijoin -k1,2 ${tmp}-hajan-syoujan                 |
+# 1.店CD 2.発注JAN 3.最小単品JAN 4.当日調整数 5.区分 6.売数 7.前日調整数
+selcol -c1 -c3 -c4                                   |
+# 1.店CD 2..最小単品JAN 3.当日調整数(単品)
+sort -k1,2 -k3n                                      |
+lstrow -k1,2                                         |
+tee ${tmp}-tanpinjan                                 |
+crossjoin -k2 ${tmp}-bandojan-syoujan ->${tmp}-BanOkData
+# 1.店CD 2.最小単品JAN 3.バンドルJAN  4.入数 5.当日調整数(単品)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-BanOkData                                                 |
+# 1.店CD 2.最小単品JAN 3.バンドルJAN  4.入数 5.当日調整数(単品)
+awk '{print $1,$3,($4==0||$4=="_")?0:int($5/$4)};'                   |
+# 1.店CD 2.バンドルJAN 3.当日調整数(バンドル)
+cat - ${tmp}-BanErrData ${tmp}-tanpinjan                             |
+ssort -k1,3                                                          |
+lstrow -k1,2                                                         >${tmp}-sndfile-tmp
+# 1.店CD 2.バンドルJAN+単品JAN 3.当日調整数
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ ! -s ${tmp}-sndfile-tmp ];then
+   echo "tencd 00000000000000000000 0"    |
+   # 1.tencd 2.20個0 3.0
+   sed 's/tencd/'${tencd}'/g'                   >${tmp}-sndfile
+   # 1.tencd 2.20個0 3.0
+   [ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+else
+   cat ${tmp}-sndfile-tmp >${tmp}-sndfile
+fi
+
+#//非空データ転送
+cat ${tmp}-sndfile     |
+#1.店CD 2.バンドルJAN+単品JAN 3.当日調整数
+fmtfloat -c1,2         |
+awk '{print $1,$2,$3,"'${sday}'","0"}' >${tmp}-sndfile-end
+# 1.拠点コード 2.商品コード 3.当日調整数 4.更新時間 5.更新者
+[ $(errchk  ${PIPESTATUS[@]}) -ne 0 ] && ERROR_TOUCH
+
+cat ${tmp}-sndfile-end
+# 1.拠点コード 2.商品コード 3.当日調整数 4.更新時間 5.更新者
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${tencd}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${tencd}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

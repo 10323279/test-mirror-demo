@@ -1,0 +1,11 @@
+#///////////////////////////////////////////////////////////////////
+# 1:送信リスト 2:送信データ 
+#///////////////////////////////////////////////////////////////////
+${sday}.DAILY.DAY.CM.LIST   DAILY_DAY_CM
+${sday}.DAILY.DAY.D.LIST    DAILY_DAY_D
+${sday}.DAILY.DAY.DP.LIST   DAILY_DAY_DP
+${sday}.DAILY.DAY.H.LIST    DAILY_DAY_H
+${sday}.DAILY.DAY.PT.LIST   DAILY_DAY_PT
+${sday}.DAILY.TM.CM.LIST    DAILY_TM_CM
+${sday}.DAILY.TM.DP.LIST    DAILY_TM_DP
+${sday}.DAILY.TM.PT.LIST    DAILY_TM_PT

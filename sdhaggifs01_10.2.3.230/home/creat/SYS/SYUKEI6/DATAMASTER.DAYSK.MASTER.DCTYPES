@@ -1,0 +1,212 @@
+#!/bin/bash -xv
+#
+# PJ    : 店別商品ﾏｽﾀsv統廃合
+# SHELL : DATAMASTER.DAYSK.MASTER.DCTYPES >>> 区分マスタ_リアル_作成処理
+# Usage : DATAMASTER.DAYSK.MASTER.DCTYPES
+#
+# Written by Yin.Xuemei / Date :20170823
+# Alter by : You.Yuanbao / Date : 2017-10-26
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+# Alter by : You.Yuanbao / Date : 2018-06-06
+# Comment  : 生鮮用区分マスタ追加
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+shld=/home/creat/SYS/SYUKEI6
+sday=${smin:0:8}
+
+cloudshld=${HOME}/SYS/SYUKEI6             #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+
+#1.クラウドの日次区分マスタ作成処理起動
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/DATAMASTER.DAYSK.MASTER.DCTYPES "${smin}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#2.CLOUND >>>> GCS 共通処理
+shl=DISTRI.DAYSK.MASTER.TOGCS 
+#物流センタータイプマスタ 作成       >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "DCTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#データ種類マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "DATATYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#取扱区分マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "HANDLETYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#本支店区分マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "OFFICETYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#原材料区分 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "MATERIALTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#レジタイプマスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "POSTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#季節区分マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "SEASONTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#温度帯マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "TEMPERATUREZONES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#条件区分マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "CONDITIONTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#店舗規模マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "BRANCHSCALE" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#拠点区分マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "BRANCHTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#納品方法マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "SHIPPINGTYPES" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#商談処分マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "SYODANSYOBUN" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#返品理由マスタ 作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "RETURNREASON" "MST"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#LV3_物流タイプマスタ作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "DISTRIBUTIONTYPE" "SEISEN"
+[ $? -ne 0 ] && ERROR_EXIT
+
+#LV3_商品種別作成      >>>> GCS
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${smin}" "LV3" "PRODUCTTYPES" "SEISEN"
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+#3.GCS >>>> IDC 共通処理
+shl=GETDATA_FROMGCS.DAYCRM.MASTER
+#GCSから物流センタータイプマスタ取得
+${shld}/${shl} "${smin}" "LV3" "DCTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得データ種類マスタ取得
+${shld}/${shl} "${smin}" "LV3" "DATATYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得取扱区分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "HANDLETYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得本支店区分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "OFFICETYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得原材料区分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "MATERIALTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得レジタイプマスタ取得
+${shld}/${shl} "${smin}" "LV3" "POSTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得季節区分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "SEASONTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得温度帯マスタ取得
+${shld}/${shl} "${smin}" "LV3" "TEMPERATUREZONES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得条件区分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "CONDITIONTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得店舗規模マスタ取得
+${shld}/${shl} "${smin}" "LV3" "BRANCHSCALE" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得拠点区分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "BRANCHTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得納品方法マスタ取得
+${shld}/${shl} "${smin}" "LV3" "SHIPPINGTYPES" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得商談処分マスタ取得
+${shld}/${shl} "${smin}" "LV3" "SYODANSYOBUN" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得返品理由マスタ取得
+${shld}/${shl} "${smin}" "LV3" "RETURNREASON" "MST" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得LV3_物流タイプマスタ取得
+${shld}/${shl} "${smin}" "LV3" "DISTRIBUTIONTYPE" "SEISEN" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSから取得LV3_商品種別取得
+${shld}/${shl} "${smin}" "LV3" "PRODUCTTYPES" "SEISEN" 
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

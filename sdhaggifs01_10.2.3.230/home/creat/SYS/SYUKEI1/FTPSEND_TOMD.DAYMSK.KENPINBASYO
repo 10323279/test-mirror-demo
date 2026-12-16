@@ -1,0 +1,132 @@
+#!/bin/bash -xv
+#
+# FTPSEND_TOMD.DAYMSK.MISYUKIN >>> FTP送信
+# Usage : FTPSEND_TOMD.DAYMSK.MISYUKIN <FILE> <YYYYMMDD>
+#
+# Written by Xingfengzhang Date 07 Mar. 2016
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -lt 1 -o $# -gt 2 ] && exit 1
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+jobgrp=SYUKEI1                                       # JOBグループ
+tbld=/${jobgrp}/LV3/MISYUKIN/TBL                     # 共通テーブルディレクトリ
+smdd=/SND/SEMAPHORE                                  # LV5セマフォンディレクトリ
+file=$1                                              # ファイル名
+
+if [ $# -eq 1 ];then
+    sday=$(date +%Y%m%d)                             # 当日
+else
+    sday=$2
+fi
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 配信リスト作成
+#/////////////////////////////////////////////////////////////////////////
+cat ${tbld}/LIST.FTPSEND.DAYMSK.MISYUKIN         |
+awk '$1=="'${file}'"{print $2,$3,$4,$5,$6,$7}'   > $tmp-list.tmp
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+# 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先デ>ィレクトリ
+
+# 未転送のファイルリスト生成
+ls ${smdd}/${file}_*.txt   |
+tov                        |
+cln -d/                    |
+selcol -cNF                |
+crossjoin - $tmp-list.tmp  |
+selcol -c2 -c1 -c4,NF      >$tmp-list
+# 1:送信元ディレクトリ 2:送信ファイル名 3:送信先IP 4:FTPユーザ 5:FTPパスワード 6:送信先デ>ィレクトリ
+[ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# FTP送信処理
+#/////////////////////////////////////////////////////////////////////////
+if [ -s $tmp-list ]; then
+  # メインマシン以外は処理しない
+#  if [ $(svctl -ctrl C -host ${HOSTNAME} -job ${jobgrp} -print msflg) == "M" ] ; then
+     # 送信
+     cat $tmp-list    |
+     while read sndd file rhost ftpuser ftppw ftpdir ; do
+
+        # 送信ファイルの有無チェック
+        [ ! -e ${sndd}/${file} ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+        touch ${sndd}/${file}.END
+
+        # 受信用コマンドファイル作成
+cat << FIN > $tmp-command
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${sndd}
+bin
+put ${file}
+quit
+FIN
+
+cat << FIN > $tmp-commandend
+user ${ftpuser} ${ftppw}
+cd ${ftpdir}
+lcd ${sndd}
+bin
+put ${file}.END
+quit
+FIN
+
+        # ファイルの送信起動
+        ftp -i -n -v ${rhost} < $tmp-command > ${tmp}-ftpret 2>&1
+        [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        # FTP実施結果から "226 Transfer complete." の行数を取得する
+        ftp_kekka=$(cat ${tmp}-ftpret | grep '^226 Transfer complete' | rowc)
+        [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+        # 成功チェック
+        [ ${ftp_kekka} -ne 1 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        # 送信終了ファイルの送信起動
+        ftp -i -n -v ${rhost} < $tmp-commandend > ${tmp}-ftpretend 2>&1
+        [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        # FTP実施結果から "226 Transfer complete." の行数を取得する
+        ftp_kekkaend=$(cat ${tmp}-ftpretend | grep '^226 Transfer complete' | rowc)
+        [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+
+        # 成功チェック
+        [ ${ftp_kekkaend} -ne 1 ] && { touch ${semd}/$(basename $0)_${file}.${HOSTNAME}.ERROR.${sday} ; continue ; }
+        [ ${ftp_kekkaend} -eq 1 ] && { mv ${smdd}/${file} ${smdd}/${file}.END ; continue ; }
+     :;done
+  #fi
+fi
+#////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+#rm $tmp-*
+echo "$(basename $0) exit 0"
+exit 0

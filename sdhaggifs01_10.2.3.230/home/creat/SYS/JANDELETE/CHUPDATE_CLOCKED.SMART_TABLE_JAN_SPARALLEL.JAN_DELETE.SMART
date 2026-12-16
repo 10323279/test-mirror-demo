@@ -1,0 +1,82 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.SMART_TABLE_JAN_SPARALLEL.JAN_DELETE.SMART >>> (SMART)業務サーバー対象削除並列執行
+#
+# Usage : CHUPDATE_CLOCKED.SMART_TABLE_JAN_SPARALLEL.JAN_DELETE.SMART
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 6 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE                          # ジョブグループ
+cloudshld=${HOME}/SYS/JANDELETE           #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+sday=$(date +%Y%m%d)                      #対象日
+ts=$(date +%Y%m%d%H%M%S)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+ERROR_SQLCONN_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           echo $1
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#1.時間帯 2.集計区分 3.address 4.削除表JAN列 5.del_flag
+hour=$1
+syukei=$2
+pod=$3
+address=$4
+filename=$5
+col=$6
+
+#GCSから(todo.gz)を取得する
+#clould_shl=CHUPDATE_CLOCKED.SMART_GET_TO_DO_DATA.FROMGCS.SMART
+#${dockershld}/cloudifshell.sh ${pod} ${cloudshld}/${clould_shl} "TODO" ${syukei}
+#[ $? -ne 0 ] && ERROR_EXIT
+
+##10.2.3.230 >>>pot集計削除対象
+##CLOULDのシール実行
+clould_shl=DATAMASTER.SMART.JAN_DELETE.SMART
+${dockershld}/cloudifshell.sh ${pod} ${cloudshld}/${clould_shl} ${syukei} ${address} ${filename} ${col}
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

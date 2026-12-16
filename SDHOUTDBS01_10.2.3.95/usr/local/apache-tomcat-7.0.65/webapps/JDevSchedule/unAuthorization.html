@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>権限未設定</title>
+<link rel="stylesheet" href="statics/css/bootstrap.min.css">
+<link rel="stylesheet" href="statics/css/font-awesome.min.css">
+<link rel="stylesheet" href="statics/css/AdminLTE.min.css">
+<link rel="stylesheet" href="statics/css/all-skins.min.css">
+<link rel="stylesheet" href="statics/css/main.css">
+<link rel="shortcut icon" href="#" />
+<script src="statics/libs/jquery.min.js"></script>
+<script>
+	function logout() {
+		location.href = "index.html"
+	} 
+</script>
+</head>
+    <body>
+        <div class="container">
+            <div style="margin-top: 20px;" class="alert alert-danger" role="alert">
+                <span style="font-size: 24px;">権限がないので開けません。</span>
+                <button class="btn btn-default wt100" tabindex="-1" onclick="logout()">ログアウト</button>
+                <input type="hidden" id="userID" class="userID" />
+            </div>
+        </div>
+    </body>
+</html>

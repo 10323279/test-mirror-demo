@@ -1,0 +1,77 @@
+#!/bin/bash -xv
+#
+# FUN.DATE_DATE >>> S_SYS_094_二つ日付の間の日付計算
+# Usage :  FUN.DATE_DATE <path>
+#
+# Written by GongYanShuai /Date : 2013-02-20
+
+# 入力データ ssort -k1,2 済み
+# 計算開始日、計算終了日,店舗、JAN,そのた　　
+
+# 出力データ ssort -k1,3 済み
+# 計算開始日、計算終了日、展開後日付,店舗、JAN、そのた
+
+# 使い方
+# /home/creat/SYS/FUN.DATE_DATE　ファイルパス　>file path
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+
+#入力データファイルが空ファイルなら
+#直接　exit
+[ $( rowc $1) -eq "0" ] && exit 0
+
+#/////////////////////////////////////////////////////////////////////////
+# 開始処理
+#/////////////////////////////////////////////////////////////////////////
+
+:>${tmp}-date-cal-result
+#1　計算開始日、計算終了日を取得する
+#２　展開後の日付を計算する
+cat $1                                                                  |
+kuniq -k1,2                                                             |
+#selcol -c1 -c2          						|
+#計算開始日、計算終了日
+#ssort -k1,2             						|
+#uniq                    						|
+#唯一のデータを取得する
+insseq                          					|
+#ID 計算開始日、計算終了日
+while read id cal_startdate cal_enddate ;do
+        sdate   -e ${cal_startdate} ${cal_enddate}                      |
+        tov                                                             |
+        insstr -i "${cal_startdate} ${cal_enddate}" -c1                 |
+        selcol -c2,3 -c1                                                  >>${tmp}-date-cal-result
+        #awk '{print "'${cal_startdate}'","'${cal_enddate}'",$0;}'       |
+        #計算開始日、計算終了日、展開後日付
+ #       tov -k1,2                                                         >>${tmp}-date-cal-result
+:;done
+#３　OUTPUTファイルを作る
+touchi "@ @ @" ${tmp}-date-cal-result
+
+cat $1                                          			|
+ssort -k1,2                                     			|
+alljoin_default -k1,2 -i@ -M3 ${tmp}-date-cal-result -               |
+#alljoin -k1,2  ${tmp}-date-cal-result -        				|
+ssort -k1,3                                                                               
+#計算開始日、計算終了日、展開後日付,店舗、JAN、そのた
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了
+rm -fr ${tmp}-date-cal-result
+
+exit 0

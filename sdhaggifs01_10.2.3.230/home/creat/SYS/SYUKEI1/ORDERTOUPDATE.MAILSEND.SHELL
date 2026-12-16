@@ -1,0 +1,87 @@
+#!/bin/bash -xv
+#
+# ORDERTOUPDATE.MAILSEND >> メールの送信
+# Usage : ORDERTOUPDATE.MAILSEND 
+#
+# Written by shasha /Date : 20180315
+
+#環境変数設定
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+echo 'export PATH="$PATH:/opt/mssql-tools/bin"'
+
+logd=/home/creat/LOG                    # ログディレクトリ
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#変数定義
+folderYMDAdd=/SYUKEI1/LV3/MDREADERROR/ERRFILE
+# folderYMDAdd=/SYUKEI1/LV2/MDORDERERROR
+folderAdd=/SYUKEI1/LV3/MDREADERROR/ERRFILE/$(date +%Y%m%d)/TMODI
+# folderAdd=/SYUKEI1/LV2/MDORDERERROR/$(date +%Y%m%d)
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+server=192.168.1.47
+db=dbOrder
+user=ordersystem
+password=__REDACTED__
+tb_in=dbOrder.dbo.T_D発注データエラー
+
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error"
+  fi
+  exit 1
+}
+
+rclone copy -v gs:${gcsd}/DBSEND/MDREADERROR/ERRFILE/$(date +%Y%m%d) ${folderYMDAdd}/$(date +%Y%m%d)/
+[ $? -eq 0 ] || ERROR_EXIT 
+mkdir -p ${folderAdd}
+
+#DBデータバックアップと削除
+        echo "EXEC PROC_GetOrderDataBKError">${tmp}-sqlscript
+        jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscript
+        [ $? -eq 0 ] || ERROR_EXIT
+#当日のフォルダの存在を判断する
+find ${folderYMDAdd} -name $(date +%Y%m%d) -type d >${tmp}-d1
+#当日のエラーファイルの存在を判断する
+find ${folderAdd} -name "*TMODI0020.ERR.*" -type f >${tmp}-f1
+
+if [ -s ${tmp}-d1 ];then
+    if [ -s ${tmp}-f1 ];then
+
+        #エラーファイルデータDBに取込
+        cd ${folderAdd}
+        cat *TMODI0020.ERR.*|nkf -wxLu|awk '/^#/{msg=$0;next}{print msg"\t"$0}' >${tmp}-data
+        bcp ${tb_in} in ${tmp}-data -S${server} -U${user} -P${password} -c
+        [ $? -eq 0 ] || ERROR_EXIT
+    
+        #メールを送る
+        echo "EXEC PROC_OrderDataCheck">${tmp}-sqlscriptmail
+        jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscriptmail
+        [ $? -eq 0 ] || ERROR_EXIT
+    else
+    echo "エラーファイルが存在しません。"
+    #メールを送る
+    echo "EXEC PROC_OrderDataCheck">${tmp}-sqlscriptmail
+    jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscriptmail
+    [ $? -eq 0 ] || ERROR_EXIT
+    fi
+else
+echo "フォルダが存在しません。"
+#メールを送る
+echo "EXEC PROC_OrderDataCheck">${tmp}-sqlscriptmail
+jrun.jar -s${server}:${db}:${user}:${password} -q${tmp}-sqlscriptmail
+[ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////
+#処理終了
+#////////////////////////////////////////////////////////////
+#一時ファイルを削除
+rm -rf ${tmp}-* &>/dev/null
+exit 0

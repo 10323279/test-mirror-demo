@@ -1,0 +1,107 @@
+#!/bin/bash -xv
+#
+# DISTRI_DAYRBT.REBATE.POSTGRES_REBATEDETAIL.DBSEND >>リベート見込み金額はPostgreSQLに転送
+# Usage : DISTRI_DAYRBT.REBATE.POSTGRES_REBATEDETAIL.DBSEND
+#
+# Written by liuxianfei /Date : 2018/10/28
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+rcv=/RCV/GCS/SYUKEI1/DBSEND/REBATEMANAGE
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c3)
+pwd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c4)
+db=rebatemanage
+tbl_in=wk_rebatesys_detail
+
+# 引き数の確認
+if [ $# -eq 1 ];then 
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#////////////////////////////////////////////////////////////////////////
+mkdir -p ${rcv}
+
+echo "select * from public.proc_truncatewkrebatedetail()"       >$tmp-sqltruncate
+[ $? -eq 0 ] || ERROR_EXIT
+
+echo "select * from public.proc_insertrebatedetail()"       >$tmp-sqlupdate
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/rebate.gz ${rcv}/
+#GCSからデータをもらう
+[ $? -eq 0 ] || ERROR_EXIT
+
+[ -e ${rcv}/rebate.gz ] || exit 0
+
+zcat ${rcv}/rebate.gz >${tmp}-rebate
+#1:締日 2:契約管理番号 3:明細番号 4:店CD 5:ベンダーCD 6:部門CD
+#7:カテゴリーCD 8:JAN 9:実績数量 10:実績金額 11:実績数量累計 12:実績金額累計
+#13:達成率 14:リベート値 15:リベート値
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-rebate ] ; then
+
+    jd2s_pg.jar -P -s${server}:${db}:${user}:${pwd} -q$tmp-sqltruncate
+    #一時テーブルデータ消す
+    [ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+    jdfs_pg.jar -P -s${server}:${db}:${tbl_in}:${user}:${pwd} -f${tmp}-rebate
+    #一時データ挿入
+    [ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+
+    jd2s_pg.jar -P -s${server}:${db}:${user}:${pwd} -q$tmp-sqlupdate
+    #データ更新
+    [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+fi
+
+rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/rebate.gz
+#GCSのデータ削除
+[ $? -eq 0 ] || ERROR_EXIT
+
+rm ${rcv}/rebate.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

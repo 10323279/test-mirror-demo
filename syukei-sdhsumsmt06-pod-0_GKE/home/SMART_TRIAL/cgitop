@@ -1,0 +1,52 @@
+#!/bin/bash
+# cgi 一覧
+
+export PATH=/home/SMART_TRAIL:/home/SMART:$PATH
+dird=/var/tmp/cgi-task
+tmp=/tmp/$$-cgitop
+
+usage_exit() {
+        echo "Usage: $0 [-n 回数]" 
+        exit 1
+}
+while getopts n: OPT
+do
+    case $OPT in
+        n)  COUNT=$OPTARG
+            ;;
+        h)  usage_exit
+            ;;
+        \?) usage_exit
+            ;;
+    esac
+done
+
+counter=0
+clear;
+while true; do
+	find ${dird} -type f -cmin -15 -print		|
+	while read file; do
+	    cat ${file} 				| 
+	    toh  					| 
+	    awk '{print "'$(basename $file)'",$1,$2,$3,$NF}'	
+	done						|
+	ssort -k1					|
+	tac						|
+        hrjoin -i- -k2 <(ps -A -o pgid,%cpu,%mem,rss 	| 
+		tail -n +2 				| 
+		awk '{print $1,$2,$3,sprintf("%.3f", $4/1024/1024)}' | 
+		ssort -k1 					     | 
+		sumup -k1 -c2,4)			|	
+	awk 'BEGIN{print "TASK", "PGID", "%CPU","%MEM","RSS(GB)", "USER", "SHELL", "STATUS"}{print $0}'	|
+	awk 'NR>1{if($NF==0){print}}NR==1{print}'					|
+	column -t					|
+	head -n31
+	counter=$(($counter+1))
+	if [ ! -z $COUNT ]; then
+	    if [ $counter -ge $COUNT ]; then
+	        break
+	    fi
+	fi
+	sleep 5
+	clear
+done

@@ -1,0 +1,36 @@
+DO $$
+DECLARE
+    rec RECORD;
+    size_ratio_threshold FLOAT := 30; 
+    sql_cmd TEXT;
+BEGIN
+    FOR rec IN
+        SELECT
+            ns.nspname as schema_name,
+            t.relname AS table_name,
+            i.relname AS index_name,
+            pg_relation_size(i.oid) AS idx_size_bytes,
+            pg_relation_size(t.oid) AS tbl_size_bytes,
+            round(100.0 * pg_relation_size(i.oid) / NULLIF(pg_relation_size(t.oid), 0), 2) AS size_ratio_pct
+        FROM pg_class t
+        JOIN pg_namespace ns ON ns.oid = t.relnamespace
+        JOIN pg_index ix ON ix.indrelid = t.oid
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        WHERE round(100.0 * pg_relation_size(i.oid) / NULLIF(pg_relation_size(t.oid), 0), 2) IS NOT NULL
+         {SQL_DB_TABLES} 
+        ORDER BY pg_relation_size(i.oid) DESC
+    LOOP
+        IF rec.size_ratio_pct > size_ratio_threshold THEN
+            sql_cmd := format('REINDEX INDEX %I.%I', rec.schema_name, rec.index_name);
+            BEGIN
+                EXECUTE format('%s', sql_cmd);
+            EXCEPTION WHEN OTHERS THEN
+                RAISE WARNING 'Error reindexing %.%: %', rec.schema_name, rec.index_name, SQLERRM;
+            END;
+        ELSE
+            RAISE NOTICE 'Skip %.% (Ratio %%% < Threshold %)', 
+                rec.schema_name, rec.index_name, rec.size_ratio_pct, size_ratio_threshold;
+        END IF;
+    END LOOP;
+END
+$$;

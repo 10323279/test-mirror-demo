@@ -1,0 +1,9 @@
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_departments ( like masterdb.departments INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_subdepartments ( like masterdb.subdepartments INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_varieties ( like masterdb.varieties INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_items ( like masterdb.items INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_subsegments ( like masterdb.subsegments INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_lines ( like masterdb.lines INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_divisions ( like masterdb.divisions INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_organizations ( like masterdb.organizations INCLUDING indexes );
+CREATE TABLE {DB_BK_SCHEMA}.masterdb_eightregion ( like masterdb.eightregion INCLUDING indexes );

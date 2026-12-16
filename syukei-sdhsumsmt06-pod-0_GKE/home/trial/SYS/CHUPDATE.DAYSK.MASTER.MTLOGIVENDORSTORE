@@ -1,0 +1,144 @@
+#!/bin/bash -xv
+#
+# PJ    : マスタ5次ベンダ店舗個別設定マスタ作成
+# SHELL : CHUPDATE.DAYSK.MASTER.MTLOGIVENDORSTORE >>> ベンダ店舗個別設定マスタ作成_日次
+# Usage : CHUPDATE.DAYSK.MASTER.MTLOGIVENDORSTORE
+# コメント： 取引先及びベンダーの桁数を９桁に変更対応
+# Modify  :  You.yuanbao AI / 2026-06-02
+#
+# Author :MXN  Date :20180626
+# Alter by :  lv.xuanxuan / Date : 20191127
+# Comment  :  最新差分取得条件修正(同キーのデータ最新更新状態のデータ採用)
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}    
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)                     
+logd=/home/creat/LOG                                                 
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_LOGI_MTLOGISTOREVENDOR
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+[ ! -e ${lv3d}/MST/MTLOGIVENDORSTORE/VALID ] && mkdir -p ${lv3d}/MST/MTLOGIVENDORSTORE/VALID
+[ ! -e ${lv3d}/MST/MTLOGIVENDORSTORE/SABUN ] && mkdir -p ${lv3d}/MST/MTLOGIVENDORSTORE/SABUN
+[ ! -e ${lv3d}/MST/MTLOGIVENDORSTORE/RIREKI ] && mkdir -p ${lv3d}/MST/MTLOGIVENDORSTORE/RIREKI
+
+#営業日取得
+#curl -s http://10.2.3.80/system/api/TMCMS0001 | awk 'NR==2 ' | cut -d ":" -f2 | cln  >${tmp}-tmpdate
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#yday=$(sdate ${sday}/-1)
+
+
+#dateYMD=$(cat ${tmp}-tmpdate | nkf -wxLu)
+#[ ! -z ${dateYMD} ] || ERROR_EXIT
+
+#dateTommon=$(sdate ${dateYMD}/+1)
+#[ ! -z ${dateTommon} ] || ERROR_EXIT
+
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz                   |
+# 1.適用開始日 2.適用終了日 3.取引先コード 4.店舗コード 5.管理用シーケンスNO 6.商品分類コード7.商品コード 
+# 8.物流タイプコード 9.センターコード 10.店舗発注開始日 11.店舗発注終了日  12.連絡先メールアドレス
+# 13.上位分類コード1 14.上位分類コード2 15.上位分類コード3 16.上位分類コード4 17.上位分類コード5
+# 18.上位分類コード6 19.上位分類コード7 20.上位分類コード8 21.上位分類コード9 22.上位分類コード10
+# 23.削除フラグ 
+# 24.登録日 25.登録時刻 26.登録者ID 27.登録機能コード28.登録操作コード 
+# 29.更新日 30.更新時刻 31.更新ユーザコード 32.更新機能コード 33.更新操作コード
+awk '{print $1,$2,$3,$4,$5,$6=="_"?0:$6,$7=="_"?0:$7,$8=="_"?"0":$8,$9=="_"?"0":$9,$10,$11,$12,$13,$14,\
+      $15,$16,$17,$18,$19,$20,$21,$22,$23,$24,\
+       length($25)<5?"00:"substr($25,1,2)":"substr($25,3,2):length($25)<6?"0"substr($25,1,1)":"substr($25,2,2)":"substr($25,4,2):substr($25,1,2)":"substr($25,3,2)":"substr($25,5,2),\
+       $26,$27,$28,$29,\
+       length($30)<5?"00:"substr($30,1,2)":"substr($30,3,2):length($30)<6?"0"substr($30,1,1)":"substr($30,2,2)":"substr($30,4,2):substr($30,1,2)":"substr($30,3,2)":"substr($30,5,2),\
+       $31,$32,$33}'                                           |
+substr -c26.1.64 -c31.1.64                                     |
+fmtfixed -w9 -c3                                               |
+fmtfixed -w4 -c4                                               |
+fmtfixed -w20 -c7                                              |
+fmtfixed -w2 -c8                                               |
+fmtfixed -w4 -c9                                               |
+selcol -c1,4 -c6,7 -c5 -c8,33                                  | 
+#ssort -k3@4@5@6@1                                              |
+#最新差分取得条件修正(同キーのデータ最新更新状態のデータ採用) 
+ssort -k3,6@1@29,30@24,25                                      |
+lstrow -k3,6                                                   |
+selcol -c1,4 -c7 -c5,6 -c8,33                                  |
+tee ${tmp}-data                                                |
+gzip                                                           >${lv3d}/MST/MTLOGIVENDORSTORE/SABUN/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#////全件LV3データー作成////
+touchg ${lv3d}/MST/MTLOGIVENDORSTORE/VALID/${yday}.gz 
+zcat ${lv3d}/MST/MTLOGIVENDORSTORE/VALID/${yday}.gz            |
+#ejoin -v -k3,4 -k6,7 <(awk '$23=="1"' ${tmp}-data) -           |
+#lstd -k3,4 -k6,7 - <(awk '$23=="0"' ${tmp}-data)               |
+#全件LV3作成エラー対応（ejoinコマンド使うエラー）
+selcol -c1,4 -c6,7 -c5 -c8,33                                  |
+ssort -k3,6                                                    |
+ejoin -v -k3,6 <(awk '$23=="1"' ${tmp}-data | kuniq -k3,4@6,7) - |
+lstd -k3,6 - <(awk '$23=="0"' ${tmp}-data | selcol -c1,4 -c6,7 -c5 -c8,33 | ssort -k3,6 ) |
+selcol -c1,4 -c7 -c5,6 -c8,33                                  |
+substr -c26.1.64 -c31.1.64                                     |
+gzip                                                           >${lv3d}/MST/MTLOGIVENDORSTORE/VALID/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#////履歴LV3データー作成////////
+touchg ${lv3d}/MST/MTLOGIVENDORSTORE/RIREKI/${yday}.gz 
+zcat ${lv3d}/MST/MTLOGIVENDORSTORE/RIREKI/${yday}.gz           |
+cat <( cat ${tmp}-data | awk '{print $0,'${smin}'}' ) -        |
+#ssort -k3,4 -k6,7                                              |
+ssort -k3,4@6,7                                                |
+gzip -f                                                        >${lv3d}/MST/MTLOGIVENDORSTORE/RIREKI/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0
+

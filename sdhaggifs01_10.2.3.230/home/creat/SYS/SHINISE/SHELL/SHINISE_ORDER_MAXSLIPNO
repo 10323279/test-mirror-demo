@@ -1,0 +1,94 @@
+#!/bin/bash -xv
+# SHINISE_ORDER_MAXSLIPNO >>最大発注伝票取得
+# Usage : /home/creat/SYS/SHINISE/SHINISE_ORDER_MAXSLIPNO
+#
+# Written by shasha /Date : 2025/09/18
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+confd=/home/config
+mstdir=/home/creat/SYS/SHINISE
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+sdayym=$(date +%Y%m)
+
+yday=$(date -d "yesterday" +"%Y%m%d")
+# yday=20260526
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+rm -f /home/creat/SYS/SHINISE/*_slip_number_max.csv
+
+cat /RCV/STOCK/GCS/${yday}/ORDERSLIP_TRAN_${yday}2*.CSV |
+tail -n+2 |
+csv_text |
+selcol -c4  >${tmp}-slipno
+
+cat /RCV/STOCK/GCS/${yday}/DELISLIP_TRAN_${yday}2*.CSV |
+tail -n+2 |
+csv_text |
+selcol -c4  >>${tmp}-slipno
+
+cat  ${tmp}-slipno |
+awk '{num=$1; sub(/^0+/, "", num); print num}' |
+sort -u -n |
+awk -v sday="$sdayym" 'BEGIN {OFS=","}
+{
+    num = $1
+    if(num >=1 &&  num <= 999999) {
+        if(num > max_small) max_small = num
+    } 
+    if(num >=1000001 &&  num <= 70999999) {
+        if(num > max_large) max_large = num
+    } 
+}
+END {
+    if(max_small != "") {
+        print length(max_small), max_small > "/home/creat/SYS/SHINISE/"sday"_slip_number_max.csv"
+    }
+    if(max_large != "") {
+        print length(max_large), max_large >> "/home/creat/SYS/SHINISE/"sday"_slip_number_max.csv"
+    }
+}'
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+# rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

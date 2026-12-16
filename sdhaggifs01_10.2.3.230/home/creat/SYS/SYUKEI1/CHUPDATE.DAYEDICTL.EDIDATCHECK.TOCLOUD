@@ -1,0 +1,164 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAYEDICTL.EDIDATCHECK :EDIコントローラ仕入監査
+# Author :lin.lefeng Date 20180321
+# Alter by Wang.Jing   /Date: 20260709 ベンダーCD9桁対応
+
+# 走行ログの記録
+echo "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+db_S=10.2.3.94
+db_U=manager
+db_P=manage
+db_T=EDICTLTemp.dbo.T_DTmpSireSlip
+db_D=MasterDB
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+snd=/SND/GCS/SYUKEI1/EDICTLERROR
+sname=$(basename $0)
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+# 引き数の確認
+if [ $# -eq 0 ]; then
+  sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ]; then
+  sday=$1
+else
+  echo "Usage: ${sname} [<YYYYMMDD>]"
+  exit 1
+fi;
+yday=$(sdate ${sday}/-1)
+srch_hh=00:00:00
+hh=000000
+srchFrom="${yday:0:4}/${yday:4:2}/${yday:6:2} ${srch_hh}"
+srchTo="${sday:0:4}/${sday:4:2}/${sday:6:2} ${srch_hh}"
+t=$(date +%Y%m%d%H%M%S)
+
+#EDIコントローラ仕入監査
+#0：なし 1：BMS(旧) 2：トラリンク 3：JCA 4：FAX 5：JFT 6:JCA + BMS(旧) 7:JFT + BMS(旧) 8:BMS(新) 9:JCA + BMS(新) 10:JFT + BMS(新) 11:BMS(旧) + BMS(新)
+sql_edi_T_DTmpSireSlip="SELECT vendorcd,SUM(Delexpqty)Delexpqty,SUM(costvalue)costvalue \
+FROM  EDICTLTemp.dbo.T_DTmpSireSlip (nolock) \
+WHERE vendorcd IN( \
+      SELECT code FROM MasterDB.dbo.MstVenderProcess (nolock) \
+      WHERE rcpt_edi_typeid NOT IN(0,2) OR return_edi_typeid NOT IN(0,2)) \
+AND updatetime >= '${srchFrom}' \
+AND updatetime <= '${srchTo}' \
+AND SlipType IN(10,11,12,20) \
+GROUP BY vendorcd ORDER BY vendorcd "
+sql_SireSlip_master="SELECT code,name FROM MasterDB.dbo.MstVenderProcess (nolock) \
+      WHERE rcpt_edi_typeid NOT IN(0,2) ORDER BY convert(int, code) "
+
+# コントローラ数値監査_EDIコントローラリベート監査
+sql_edi_T_DTmpRebateSlip="SELECT vendorcd,SUM(Delexpqty)Delexpqty,SUM(costvalue)costvalue \
+FROM EDICTLTemp.dbo.T_DTmpRebateSlip \
+WHERE vendorcd IN( \
+      SELECT code FROM MasterDB.dbo.MstVenderProcess (nolock) \
+      WHERE rebate_edi_typeid NOT IN(0,2)) \
+AND updatetime >= '${srchFrom}' \
+AND updatetime <= '${srchTo}' \
+GROUP BY vendorcd ORDER BY vendorcd "
+sql_RebateSlip_master="SELECT code,name FROM MasterDB.dbo.MstVenderProcess (nolock) \
+      WHERE rebate_edi_typeid NOT IN(0,2) ORDER BY convert(int, code) "
+
+#コントローラ数値監査_EDIコントローラ振替監査
+sql_edi_T_DTmpTransferSlip="SELECT storecd,SUM(Delexpqty)Delexpqty,SUM(costvalue)costvalue \
+FROM EDICTLTemp.dbo.T_DTmpTransferSlip \
+WHERE SlipType = 30 \
+AND updatetime >= '${srchFrom}' \
+AND updatetime <= '${srchTo}' \
+GROUP BY storecd ORDER BY storecd "
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+NORMAL_EXIT(){
+  echo "${HOSTNAME} $(basename $0)_${sday}} END $(date +%Y%m%d%H%M%S)" >> ${logd}/EDICTL.${sday}
+  touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+  rm -rf ${tmp}*
+  exit 0
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/EDICTL.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#//////////////     受領監査結果 処理部     ///////////////////////////
+mkdir -p ${snd}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+echo ${sql_edi_T_DTmpSireSlip}                                 >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript >${tmp}-T_DTmpSireSlip
+[ $? -eq 0 ] || ERROR_EXIT "T_DTmpSireSlip データ抽出は失敗した"
+if [ ! -s ${tmp}-T_DTmpSireSlip ]; then
+  touchi "000000000 0 0" ${tmp}-T_DTmpSireSlip
+fi
+cat ${tmp}-T_DTmpSireSlip |
+fmtfixed -w9 -c1 >${snd}/T_DTmpSireSlip
+
+echo ${sql_SireSlip_master}                                  >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript  >${tmp}_master
+[ $? -eq 0 ] || ERROR_EXIT "MasterDB.dbo.MstVenderProcess データ抽出は失敗した"
+
+cat ${tmp}_master                                                              |
+fmtfixed -w9 -c1                                         >${tmp}-SireSlip_master  
+cp ${tmp}-SireSlip_master ${snd}/SireSlip_master
+
+# 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+# 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日 15.納品予定日 16.入力日
+# 17.担当CD 18.検収区分 19.処理日 20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1
+# 25.予備日付2 26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分 32.検品区分
+# 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+# 41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日
+# 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.削除フラグ
+
+#///////////////            リベート監査 処理部            ////////////////////////
+echo ${sql_edi_T_DTmpRebateSlip}                               >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript  >${tmp}-T_DTmpRebateSlip
+[ $? -eq 0 ] || ERROR_EXIT "T_DTmpRebateSlip データ抽出は失敗した"
+if [ ! -s ${tmp}-T_DTmpRebateSlip ]; then
+  touchi "000000000 0 0" ${tmp}-T_DTmpRebateSlip
+fi
+cat ${tmp}-T_DTmpRebateSlip |
+fmtfixed -w9 -c1            >${snd}/T_DTmpRebateSlip
+
+echo ${sql_RebateSlip_master}                                  >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript  >${tmp}_master
+[ $? -eq 0 ] || ERROR_EXIT "MasterDB.dbo.MstVenderProcess データ抽出は失敗した"
+
+cat ${tmp}_master                                                              |
+fmtfixed -w9 -c1                                       >${tmp}-RebateSlip_master                         
+cp ${tmp}-RebateSlip_master ${snd}/RebateSlip_master
+
+#/////////////////        振替監査結果 処理部       /////////////////////
+echo ${sql_edi_T_DTmpTransferSlip}                             >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript  >${tmp}-T_DTmpTransferSlip
+[ $? -eq 0 ] || ERROR_EXIT "T_DTmpTransferSlip データ抽出は失敗した"
+if [ ! -s ${tmp}-T_DTmpTransferSlip ]; then
+  touchi "0000 0 0" ${tmp}-T_DTmpTransferSlip
+fi
+cp ${tmp}-T_DTmpTransferSlip ${snd}/T_DTmpTransferSlip
+
+#rclone copy
+rclone copy -v ${snd} gs:${gcsd}/DBRCV/EDICTLERROR/
+[ $? -eq 0 ] || ERROR_EXIT "GCS同期失敗"
+rm ${snd}/*
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/EDICTL.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf ${tmp}*
+exit 0

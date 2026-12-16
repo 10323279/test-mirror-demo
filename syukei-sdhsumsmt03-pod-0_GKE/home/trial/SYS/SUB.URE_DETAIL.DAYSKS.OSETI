@@ -1,0 +1,76 @@
+#!/bin/bash -xv
+#
+# SUB.URE_DETAIL.DAYSKS.OSETI >>> 本計上日売上データ加工
+#
+# Usage : SUB.URE_DETAIL.DAYSKS.OSETI
+#
+# Written by : 10004406 / Date : 20181215
+
+HOME=/home/creat
+# 引き数の確認
+[ $# -ne 4 ] && exit 1
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv2d=/SYUKEI3/LV2
+tbld=/SYUKEI3/TBL                                  #販売JANマスタ
+tbld_trial=/home/trial/AP/EDISYSTEM/TBL            #売上日設定マスタ
+snd=/SND/FTP
+ureday=$1
+mstresult=$2
+sday=$3
+osetidata=$4
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           #rm -rf ${tmp}-*
+           exit 1
+           }
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+  if [ ${lv2d}/URE_DETAIL/${ureday} ];then
+    zcat ${lv2d}/URE_DETAIL/${ureday}/*    |
+    #1.売上日付 2.売上時刻 3.店舗コード 4.レシートID 5.レジ番号 6.レシートNO 7.営業日 8.明細番号 9.商品コード              
+    #10.登録商品区分 11.取消フラグ（明細） 12.返品フラグ（明細）13.販売区分 14.買上点数 15.値引点数 16.金額(税込)             
+    #17.税額 18.値引額 19.レジ部門CD 20.単品ポイント 21.レジ原単価（100倍） 22.財務計上日 23.取引区分             
+    #24.システムロス金額 25.税区分 26.ラインCD 27.部門CD 28.ミニ部門CD 29.品種CD 30.品目CD 31.レジ売単価 32.原価額              
+    #33.ベンダーCD 34.計上会社CD 35.マスタ売単価 36.マスタ原単価（100倍）37.削除フラグ
+    selcol -c1 -c3 -c5,8 -c4 -c9                                                   |
+    #1.売上日付 2.店舗コード 3.レジ番号 4.レシートNO 5.営業日 6.明細番号 7.レシートID 8.商品コード
+    fmtfixed -w4 -c2,4 -c6                                                         |
+    fmtfixed -w8 -c1 -c5                                                           |
+    fmtfixed -w30 -c7                                                              |
+    ssort -k1,7                                                                    |
+    lstrow -k1,6                                                                   |
+    hijoin -k8 ${mstresult} -                                                  >>${osetidata}
+    #1.売上日付 2.店舗コード 3.レジ番号 4.レシートNO 5.営業日 6.明細番号 7.レシートID 8.商品コード 9.本計上商品コード 10.本計上日付
+  fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+exit 0

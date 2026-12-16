@@ -1,0 +1,110 @@
+#!/bin/sh -xv
+#
+# DISTRI_MST.DAYSK.WK_DIFPROLOCALPRICE:集計からローカルデータ転送
+#
+# Usage :DISTRI_MST.DAYSK.WK_DIFPROLOCALPRICE  <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :Liu.Gaochao  Date :20160519
+														
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="SYODAN"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="SYODAN"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="SYODAN"'|selcol -c4)
+db=WK_SINMD
+tbl_in=wrk_trans_ProLocalPrice
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+file=MST_PROD_DIFSALES
+														
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+														
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+														
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+														
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+														
+zcat ${lv2d}/MST/${file}/${sday}/${smind}.gz        |
+#selrow -e '$6==1'                                   | 
+# 1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.商品ID管理区分 6.商品属性用組織区分
+# 7.売価(税抜) 8.売価(税込) 9.販売開始日 10.販売終了日 11.重点管理区分 12.POS通過不可フラグ
+# 13.ランク売価適用フラグ 14.商談ID 15.削除フラグ 16.登録日 17.登録時分秒 18.登録者コード 
+# 19.登録機能コード 20.登録操作コード 21.更新日 22.更新時分秒 23.更新者コード 24.更新機能コード 25.更新操作コード 
+awk '$6==1{print $1,$2,$3,$4=="_"?"0":$4,$8,$14=="_"?"0":$14,$15,"'${smin}'",\
+     length($17)<5?$16"00"$17:length($17)<6?$16"0"$17:$16$17,\
+     $18,$19,$20,\
+     length($22)<5?$21"00"$22:length($22)<6?$21"0"$22:$21$22,$23,$24,$25}'  | 
+#awk '{print $1,$2,$3,$4=="_"?"0":$4,$8,$14=="_"?"0":$14,$15,"'${smin}'",\
+#     length($17)<5?$16"00"$17:length($17)<6?$16"0"$17:$16$17,\
+#     $18,"_","_",\
+#     length($22)<5?$21"00"$22:length($22)<6?$21"0"$22:$21$22,$23,"_","_"}'   >${tmp}-data
+# 1.有効開始日 2.有効終了日 3.商品コード 4.組織コード 5.売価(税込) 6.商談ID
+# 7.削除フラグ 8.更新日時 9.登録日 10.登録者コード11.登録機能コード 12.登録操作コード 13.更新日 
+# 14.更新者コード 15.更新機能コード 16.更新操作コード 
+fmtfixed -w20 -c3                                  |
+fmtfixed -w5 -c4                                   |
+ssort -k3@4@1                                      |
+fmtfloat -c3,4                                     |
+lstrow -k3,4                                        >${tmp}-data
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+														
+echo " truncate table WK_SINMD.dbo.${tbl_in}" >$tmp-sql-truncate
+echo " exec WK_SINMD.dbo.PROC_NEWMDSendTableControl ${tbl_in},0,0" >$tmp-sql-start
+echo " exec WK_SINMD.dbo.PROC_NEWMDSendTableControl ${tbl_in},0,1" >$tmp-sql-end
+
+#起動フラグ挿入
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-start
+[ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+
+#データ挿入
+if [ -s ${tmp}-data ] ;then
+  jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-truncate
+  [ $? -eq 0 ]|| ERROR_EXIT "ストアドクリアが失敗しました。"
+  dbset -C SYODAN -d ${db} -t ${tbl_in} ${tmp}-data
+  [ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+  
+  if [ $? -eq 0 ] ;then
+    jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-end
+    [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+  fi
+
+else
+  jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sql-end
+  [ $? -eq 0 ] || ERROR_EXIT "ストアド起動が失敗しました。"
+fi
+#///////////////////////////////////////////////////////////////////////////////////////////////
+														
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

@@ -1,0 +1,5 @@
+#1.ターゲットファイル名 2.ファイル名 3:サーバー 4:DB 5:スキーマ 6:テーブル 7:ユーザー 8:PWD 9:更新Function
+SHELF BAIHENMST_SHELF 10.2.2.141 pricealterdb masterdb wk_mst_shelf_work postgres __REDACTED__ PROC_UPDATA_SHELF
+SHELFNAME BAIHENMST_SHELFNAME 10.2.2.141 pricealterdb masterdb wk_mst_shelfname_work postgres __REDACTED__ PROC_UPDATA_SHELFNAME
+STOCKREALLISTWORK BAIHENMST_STOCKREALLISTWORK 10.2.2.141 pricealterdb pricealter_pre wk_stockreallist_work postgres __REDACTED__ PROC_UPDATA_STOCKREALLISTWORK
+PRODREALLIST BAIHENMST_PRODREALLIST 10.2.2.141 pricealterdb pricealter_pre wk_prodreallist_work postgres __REDACTED__ PROC_UPDATA_PRODREALLIST

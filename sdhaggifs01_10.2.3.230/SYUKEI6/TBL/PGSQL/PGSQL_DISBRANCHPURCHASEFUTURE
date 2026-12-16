@@ -1,0 +1,57 @@
+DELETE FROM SCHEMA.DisBranchPurchaseFuture AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_DisBranchPurchaseFuture  wdi
+                      WHERE bpi.ProductCD = wdi.ProductCD
+                        AND bpi.BranchCD = wdi.BranchCD
+                        AND bpi.ProcessID = wdi.ProcessID
+                        AND bpi.ProcessLine = wdi.ProcessLine
+);
+
+INSERT INTO SCHEMA.DisBranchPurchaseFuture
+SELECT
+        ProductCD
+        ,BranchCD
+        ,ProcessID
+        ,ProcessLine
+        ,ConditionType
+        ,MdCD
+        ,SupplierCD
+        ,OrderStartDate
+        ,OrderEndDate
+        ,MinOrderQty
+        ,MaxOrderQty
+        ,OrderUnit
+        ,OrderUnitQty
+        ,CostPrice
+        ,SalesPrice
+        ,IsStopOrder
+        ,IsSupplierStopOrder
+        ,IsHeadOrderOnly
+        ,StoreHouseCD
+        ,ShippingType
+        ,SortSlipNo
+        ,IsRebated
+        ,RebateValue
+        ,RebateStartDate
+        ,RebateEndDate
+        ,RebateType
+        ,RebateLimitQty
+        ,ReturnType
+        ,StandingOrderType
+        ,PriceRank
+        ,SourceType
+        ,FreeColumn1
+        ,FreeColumn2
+        ,FreeColumn3
+        ,FreeColumn4
+        ,FreeColumn5
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_DisBranchPurchaseFuture
+WHERE 
+    delflag = 0 ;
+

@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYMS.JINJIMASTER >>> 人事マスタの更新スケジューラ
+# Usage : DATAMASTER.DAYMS.JINJIMASTER [<YYYYMMDD> <HHMM>]
+#
+# Written by S.Yoshimura(usp-lab.com) / Date : 23 Aug. 2011
+# Alter by  Yin.Xuemei / Date : 2022.03.01
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG               # ログディレクトリ
+semd=${HOME}/SEMAPHORE         # セマフォディレクトリ
+cshld=${HOME}/SYS              #Cloudでシェルディレクトリ
+shld=${HOME}/SYS/MASTER        # シェルディレクトリ
+sday=$(date +%Y%m%d)           # 処理日付(本日日付)
+tbld=/MASTER/TBL               # 共通テーブルディレクトリ
+
+# 起動日時の定義
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+   # 0分～29分ならばXX時00分バッチとして起動
+   if   [ $(date +%M) -lt 30 ] ; then
+      hour=$(date +%H)00
+   # 30分～59分XX時30分バッチとして起動
+   else
+      hour=$(date +%H)30
+   fi
+else
+   # 引数で日付指定時は処理日付に引数の日付をセット
+   [ $# -ne 2 ] && exit 1
+   sday=$1
+   hour=$2
+fi
+yday=$(sdate   ${sday}/-1)
+nday=$(sdate   ${sday}/+1)
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+   exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)_${hour}*.${HOSTNAME}.ERROR.${sday}
+
+
+# 終了待ちを行う前処理のセマフォ日時と、終了待ちリミット日時を取得
+awk '$1!~/^#/&&$1=="'${hour}'"' ${tbld}/LIST.DATAMASTER.DAYMS.JINJIMASTER |
+# 1:起動時刻 2:終了待ち前処理日付 3:終了待ち前処理時刻 4:終了待ちリミット日付 5:終了待ちリミット時刻
+sed 's/${sday}/'${sday}'/g'                  |
+sed 's/${yday}/'${yday}'/g'                  |
+sed 's/${nday}/'${nday}'/g'                  |
+head -1                                      > $tmp-table
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# テーブルに処理時刻が存在しなければ処理しない
+if [ ! -s $tmp-table ] ; then
+   touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday} \
+         ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+   exit 0
+fi
+lastday=$(selcol -c2 $tmp-table)        # 終了待ち前処理日付
+lasthour=$(selcol -c3 $tmp-table)       # 終了待ち前処理時刻
+limitday=$(selcol -c4 $tmp-table)       # 終了待ちリミット日付
+limithour=$(selcol -c5 $tmp-table)      # 終了待ちリミット時刻
+
+# 前処理の終了を待つ
+#swait  -f ${semd}/$(basename $0)_${lasthour}.${HOSTNAME}.END.${lastday} -T ${limithour} -D ${limitday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+shl=DATAMASTER.DAYMS.JINJIMASTER
+/home/creat/smart-cloud/gcloud-sdk/cloudifshell.sh master1 ${cshld}/${shl} ${sday} ${hour}
+[ $? -ne 0 ] && exit 1
+
+shl=DISTRI_TBL.DAYMS.JINJIMASTER
+${shld}/${shl} ${sday} ${hour}
+[ $? -ne 0 ] && exit 1
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+# 終了
+rm -f $tmp-*
+echo "exit 0"
+exit 0

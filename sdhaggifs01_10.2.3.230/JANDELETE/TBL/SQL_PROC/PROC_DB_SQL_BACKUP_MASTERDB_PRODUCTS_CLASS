@@ -1,0 +1,126 @@
+DELETE FROM {DB_BK_SCHEMA}.MasterDB_dbo_Departments 
+where DepartmentCD in (
+select distinct DepartmentCD from MasterDB.dbo.Products 
+where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_Departments 
+select * from MasterDB.dbo.Departments 
+where DepartmentCD in (select distinct DepartmentCD from MasterDB.dbo.Products 
+where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete));
+
+
+DELETE p
+FROM {DB_BK_SCHEMA}.MasterDB_dbo_SubDepartments AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM MasterDB.dbo.Products AS prod
+    INNER JOIN {DB_BK_SCHEMA}.wk_jan_delete AS wk
+        ON prod.ProductCD = wk.jan
+    WHERE prod.DepartmentCD = p.DepartmentCD
+      AND prod.SubDeptCD = p.SubDeptCD
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_SubDepartments 
+select p.* from MasterDB.dbo.SubDepartments p 
+inner join (select distinct DepartmentCD,SubDeptCD from MasterDB.dbo.Products where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.DepartmentCD=np.DepartmentCD and p.SubDeptCD=np.SubDeptCD;
+
+
+DELETE p
+FROM {DB_BK_SCHEMA}.MasterDB_dbo_Varieties AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM MasterDB.dbo.Products AS prod
+    INNER JOIN {DB_BK_SCHEMA}.wk_jan_delete AS wk
+        ON prod.ProductCD = wk.jan
+    WHERE prod.DepartmentCD = p.DepartmentCD
+      AND prod.SubDeptCD = p.SubDeptCD
+      and prod.VarietyCD=p.VarietyCD
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_Varieties
+select p.* from MasterDB.dbo.Varieties as p
+inner join (select distinct DepartmentCD,SubDeptCD,VarietyCD from MasterDB.dbo.Products where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.DepartmentCD=np.DepartmentCD and p.SubDeptCD=np.SubDeptCD and p.VarietyCD=np.VarietyCD;
+
+
+DELETE p
+FROM {DB_BK_SCHEMA}.MasterDB_dbo_Items AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM MasterDB.dbo.Products AS prod
+    INNER JOIN {DB_BK_SCHEMA}.wk_jan_delete AS wk
+        ON prod.ProductCD = wk.jan
+    WHERE prod.DepartmentCD = p.DepartmentCD
+      AND prod.SubDeptCD = p.SubDeptCD
+      and prod.VarietyCD=p.VarietyCD
+      and prod.ItemCD=p.ItemCD
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_Items
+select p.* from MasterDB.dbo.Items p 
+inner join (select distinct DepartmentCD,SubDeptCD,VarietyCD,ItemCD from MasterDB.dbo.Products where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.DepartmentCD=np.DepartmentCD and p.SubDeptCD=np.SubDeptCD and p.VarietyCD=np.VarietyCD and p.ItemCD=np.ItemCD;
+
+
+DELETE p
+FROM {DB_BK_SCHEMA}.MasterDB_dbo_SubSegments AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM MasterDB.dbo.Products AS prod
+    INNER JOIN {DB_BK_SCHEMA}.wk_jan_delete AS wk
+        ON prod.ProductCD = wk.jan
+    WHERE prod.DepartmentCD = p.DepartmentCD
+      AND prod.SubDeptCD = p.SubDeptCD
+      and prod.VarietyCD=p.VarietyCD
+      and prod.ItemCD=p.ItemCD
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_SubSegments 
+select p.* from MasterDB.dbo.SubSegments p 
+inner join (select distinct DepartmentCD,SubDeptCD,VarietyCD,ItemCD from MasterDB.dbo.Products where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)) np 
+on p.DepartmentCD=np.DepartmentCD and p.SubDeptCD=np.SubDeptCD and p.VarietyCD=np.VarietyCD and p.ItemCD=np.ItemCD;
+
+
+DELETE FROM {DB_BK_SCHEMA}.MasterDB_dbo_Lines 
+where LineCD in (
+select distinct LineCD from MasterDB.dbo.Departments
+where DepartmentCD in (select distinct DepartmentCD from MasterDB.dbo.Products 
+where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_Lines 
+select * from MasterDB.dbo.Lines where LineCD in (
+select distinct LineCD from MasterDB.dbo.Departments 
+where DepartmentCD in (select distinct DepartmentCD from MasterDB.dbo.Products 
+where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete)));
+
+
+DELETE p
+FROM {DB_BK_SCHEMA}.MasterDB_dbo_Divisions AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM MasterDB.dbo.Lines AS li
+    INNER JOIN MasterDB.dbo.Departments AS de ON li.LineCD = de.LineCD
+    INNER JOIN MasterDB.dbo.Products AS pr ON de.DepartmentCD = pr.DepartmentCD
+    WHERE pr.ProductCD IN (
+        SELECT jan 
+        FROM {DB_BK_SCHEMA}.wk_jan_delete
+    )
+    AND p.DivisionCD = li.DivisionCD
+);
+
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_Divisions
+select p.* from MasterDB.dbo.Divisions p 
+inner join (select distinct DivisionCD from MasterDB.dbo.Lines li 
+inner join MasterDB.dbo.Departments de 
+on li.LineCD=de.LineCD 
+where de.DepartmentCD in (select distinct DepartmentCD from MasterDB.dbo.Products where ProductCD in (select jan from {DB_BK_SCHEMA}.wk_jan_delete))
+) np 
+on p.DivisionCD=np.DivisionCD;
+
+
+delete from {DB_BK_SCHEMA}.MasterDB_dbo_Organizations;
+insert INTO {DB_BK_SCHEMA}.MasterDB_dbo_Organizations 
+select * from MasterDB.dbo.Organizations;

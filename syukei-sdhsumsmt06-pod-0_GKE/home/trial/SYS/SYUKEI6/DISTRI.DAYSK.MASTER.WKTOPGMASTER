@@ -1,0 +1,211 @@
+#!/bin/bash -xv
+#
+# 非店別ﾏｽﾀsv統廃合(PGへ非店別送信向け)
+# 処理名: DISTRI.DAYSK.MASTER.WKTOPGMASTER >>> PGへ非店別送信総処理
+# Usage : DISTRI.DAYSK.MASTER.WKTOPGMASTER <データタイプ(REAL/DAILY)>
+#
+# Author: Lv.xuanxuan / Date : 2019-06-20
+# Memo  : マスタで、非店別送信対応だけ、店別販売と店別調達除外
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+### リアルと日付がわける（REAL・DAILY）
+if [ $# -eq 1 ] ; then
+    dataType=$1
+    HHmm=$(date +%H%M)         # 集計６システム実行時間 当前時分
+elif [ $# -eq 2 ] ; then
+    dataType=$1
+    HHmm=$2                    # Hinemosで 実行開始時間 当前時分
+else
+    exit 1
+fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+tmpd=/SYUKEI6/TMP
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv3d=/SYUKEI6/LV3
+tbld=/SYUKEI6/TBL
+shld=/home/creat/SYS/SYUKEI6
+shlName=DISTRI.DAYSK.MASTER.WKTOPGMASTER.SPARALLEL
+count=2  # 同時に８個process処理
+
+## 送信時刻
+HHm=${HHmm:0:3}
+
+# データタイプより配置ファイル設定
+if [ ${dataType} == "REAL" ] ; then
+    smin=$(cat ${tbld}/DISTRI_DATE_REAL)    # 対象日時
+    configD=LIST.DISTRI.DAYSK.PGMASTER_CONFIG_REAL
+    errRT=DISTRIPG_ERR_RESULT_REAL
+
+elif [ ${dataType} == "DAILY" ] ; then
+    smin=$(cat ${tbld}/DISTRI_DATE_DAILY)   # 対象日時
+    configD=LIST.DISTRI.DAYSK.PGMASTER_CONFIG_DAILY
+    errRT=DISTRIPG_ERR_RESULT_DAILY
+
+else
+    exit 1
+fi
+sday=${smin:0:8}                             # 対象日
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+### 除外送信先wkテーブルリスト
+cat << FIN > ${tmp}-jyogai
+wrk_DifBranchPurchaseInfo   調達
+wrk_DifBranchSalesInfo      販売
+FIN
+
+### ----------------------該当時刻送信対象作成------------------------------- ###
+### 該当時刻送信対象取る
+cat ${tbld}/${configD}                                                          |
+# 1.時間帯 2.LV3データ元 3.送信先サーバーID 4.送信先サーバーIP 5.送信先DB名 6.送信先wkテーブル
+# 7.処理用ストアド名 8.反映先DB 9.反映先テーブル 10.キー項目 11.実項目番号 12.特殊メンテ列
+# 13.転換前(From) 14.転換後(To) 15.サーバー区分 16.シリーズ(MST:非生鮮 SEISEN:生鮮)
+cln                                                                             |
+awk '$1!~/^#/'                                                                  |
+### 共通送信（調達・販売除外）
+hejoin -v -k6 ${tmp}-jyogai -                                                   |
+### PGへ配信だけ
+hejoin -k15 <(echo PG) -                                                        |
+if [ ${dataType} == "REAL" ] ; then
+   ### リアル
+   awk '$1=="*" || $1~/^'${HHm}'/{print $6,$4,$15,$3,$2}' 
+else
+   ### 日次
+   awk '$1~/^'${HHm}'/{print $6,$4,$15,$3,$2}'
+fi                                                                              |
+sed 's/${sday}/'${sday}'/g'                                                     |
+kuniq -k1,5                                                                     |
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元
+awk '{print $0,"'${smin}'"}'                                                    > ${tmp}-DistriList
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### ------------------- 送信失敗がある場合、自動復旧対象作成 -----------------###
+if [ -s ${tbld}/${errRT} ] ; then
+    cat ${tmp}-DistriList                                                       |
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+    selcol -c6 -c1,4                                                            |
+    substr -c1.1.8                                                              |
+    # 1.処理日 2.wkテーブル 3.サーバーIP 4.サーバー区分(DB / PG) 5.送信先サーバーID
+    ssort -k1,5                                                                 > ${tmp}-mst
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ### 前の異常送信あり
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分 4.送信先サーバーID 5.LV3データ元 6.処理日時 7.送信結果 8.異常日時
+    selcol -c6 -c1,6 ${tbld}/${errRT}                                           |
+    # 1.処理日時 2.wkテーブル 3.サーバーIP 4.サーバー区分(DB / PG) 5.送信先サーバーID 6.LV3データ元 7.処理日時
+    substr -c1.1.8                                                              |
+    ## 最新送信対象の中で、同ｗｋテブール同受信SV　同日付の復旧しない、最新送信でOK
+    ## 上の状況以外で、復旧する
+    hejoin -v -k1,5 ${tmp}-mst -                                                |
+    ## リアル同日復旧設定だけ
+    if [ ${dataType} == "REAL" ] ; then
+        # リアル(REAL)の場合で、当日以外　復旧しない                              
+        hejoin -k1 <(echo ${sday}) -                                            > ${tmp}-DistriList.redo
+    else
+        # 日次(DAILY)の場合で、そのまま
+        cat -                                                                   > ${tmp}-DistriList.redo
+    fi
+    # 1.処理日 2.wkテーブル 3.サーバーIP 4.サーバー区分(DB / PG) 5.送信先サーバーID 6.LV3データ元 7.処理日時
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    delcol -c1 ${tmp}-DistriList.redo                                           >> ${tmp}-DistriList
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT 
+
+    ### 送信失敗リスト取得後で、記録ファイルクリア
+    :>${tbld}/${errRT}
+fi
+
+
+##r WKテブール別転送データ作成&&送信
+# 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+selcol -c6 -c1 -c5 ${tmp}-DistriList                                            |
+# 1.処理日時 2.wkテーブル 3.LV3データ元
+substr -c1.1.8                                                                  |
+# 1.処理日 2.wkテーブル 3.LV3データ元
+kuniq -k1,3                                                                     |
+awk '{print $0,"'${tmp}'-DistriList","'${dataType}'"}'                          > ${tmp}-todoList
+# 1.処理日 2.wkテーブル 3.LV3データ元 4.受信対象リストファイル 5.データタイプ
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+### --------------------- 処理対象がある場合、送信処理実施 -------------------###
+if [ -s ${tmp}-todoList ]; then
+    # 処理準備 
+    :> ${tmp}-runHistory
+    mkdir -p ${tmp}-runRT
+
+    kuniq -k1 ${tmp}-todoList                                                   |
+    # 1.処理日
+    while read day ; do
+        echo ${day}                                                             |
+        hejoin -k1 - ${tmp}-todoList                                            |
+        # 1.処理日 2.wkテーブル 3.LV3データ元 4.受信対象リストファイル 5.データタイプ
+        awk '{print $0,"'${tmp}'-runRT"}'                                       |
+        # 1.処理日 2.wkテーブル 3.LV3データ元 4.受信対象リストファイル 5.データタイプ 6.受信結果
+        sparallel -n${count} ${shld}/${shlName}:%1%2%3%4%5%6                    >> ${tmp}-runHistory
+        # 1.処理日 2.wkテーブル 3.LV3データ元 4.受信対象リストファイル 5.データタイプ 6.受信結果 7.実行結果
+    :;done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    #### 失敗送信対象保存する、復旧待ち
+    cat ${tmp}-runRT/*                                                          |
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+    # 7.dateType 8.送信データ(tmp) 9.実行結果
+    awk '$9=="ERROR"'                                                           |
+    selcol -c1,6 -c9                                                            |
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時 7.実行結果
+    crossjoin - <(echo $(date +%Y%m%d%H%M%S))                                   >> ${tbld}/${errRT}
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時 7.実行結果 8.記録日時
+    
+    #### 送信履歴
+    [ -p ${tmpd}/DISTRI_MASTER ] || mkdir -p ${tmpd}/DISTRI_MASTER
+    cat ${tmp}-runRT/*                                                          |
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 6.処理日時
+    # 7.dateType 8.送信データ(tmp) 9.実行結果
+    delcol -c8                                                                  |
+    # 1.wkテーブル 2.サーバーIP 3.サーバー区分(DB / PG) 4.送信先サーバーID 5.LV3データ元 
+    # 6.処理日時 7.dateType 8.実行結果
+    awk '{print "'${HHmm}'",$0,"'$(date +%Y%m%d%H%M%S)'"}'                      >> ${tmpd}/DISTRI_MASTER/${sday}
+    # 1.処理時刻(HHMM) 2.wkテーブル 3.サーバーIP 4.サーバー区分(DB / PG) 5.送信先サーバーID 
+    # 6.LV3データ元 7.処理日時 8.dateType 9.実行結果 10.記録日時
+    
+    # 異常判断
+    [ $(awk '$7=="ERROR"' ${tmp}-runHistory | rowc) -eq 0 ] || ERROR_EXIT
+fi
+
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

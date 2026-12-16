@@ -1,0 +1,75 @@
+#!/bin/sh -xv
+#
+# DISTRI.MONTHMSK.ABM_TRANSFLG_GET: TRANSFLGデータ取得	
+#
+# Usage : DISTRI.MONTHMSK.ABM_TRANSFLG_GET
+#
+# Author : xuejiao /Date :20200413
+
+HOME=/home/trial
+logd=/home/trial/AP/MISYUKIN/LOG
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+#logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI1/LV3
+mskd=${lv3d}/MISYUKIN
+# テーブルディレクトリ
+tbld=${mskd}/TBL
+sday=$(date +%Y%m%d)
+
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#DB設定
+server=10.4.4.21                                # IP
+user=sa                                            # USER
+pawd=DWH                                            # pawd
+sqlcod=${mskd}/BUTURYUCONTRACT/ANBUNSYORI/DBTOSMART #SQL
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#/////////////////////////////////////////////////////////////////////////
+#開始処理
+#/////////////////////////////////////////////////////////////////////////
+# 1.sql文 
+#cat ${sqlcod}/ABM_TRANSFLG_SELECT    >${tmp}-sqlscript
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT  
+
+#SQLデータ取得	
+cat ${sqlcod}/ABM_TRANSFLG_SELECT     |
+/home/SMART_TRIAL/jd2s.jar -s${server}:${db}:${user}:${pawd} -q - >${tmp}-MSTABMDATE
+#1.YEARMONTH 2.TRANSFLG 3.TRANSTIME 4.FINISHFLG 5.FINISHTIME
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+sudo -u creat cp ${tmp}-MSTABMDATE ${tbld}/MSTABMDATE
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+#終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -Rf ${tmp}-* &>/dev/null
+exit 0

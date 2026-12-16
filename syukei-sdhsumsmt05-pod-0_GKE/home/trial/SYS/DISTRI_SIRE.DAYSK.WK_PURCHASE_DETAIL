@@ -1,0 +1,155 @@
+#!/bin/sh -xv
+#
+# DISTRI_SIRE.DAYSK.wk_PurchaseDetail :集計から基幹(SV)サーバーまで仕入明細データ転送
+#
+# Usage : DISTRI_SIRE.DAYSK.WK_PURCHASE_DETAIL <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :  Qin.Qingwei Date :20151216 dwh02へ仕入部分送信
+# Alter by : Yin.Xuemei Date : 20160119 基幹(SV)へ仕入明細データ送信
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tbl_in=wk_PurchaseDetail
+tbl_inflg=wk_Date_Table_Flg
+#server=192.168.1.169
+#user=dwh
+#pawd=__REDACTED__
+#server=10.2.2.223
+#user=dwh
+#pawd=__REDACTED__
+server1=10.100.1.143
+server2=10.100.1.226
+user1=sa
+pawd1=__REDACTED__
+user2=tester
+pawd2=__REDACTED__
+db1=PriceAlterDB_Pre
+db2=BuyingDB
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL
+lv3d=/SYUKEI5/LV3
+file=ALLSIRE_MEISAI
+file_key=ALLSIRE_MEISAI_KEY
+
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#swait  -f ${semd}/DATAMASTER.DAYSK.ALLSIRE.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+echo "truncate table PriceAlterDB_Pre.dbo.wk_PurchaseDetail
+    delete from PriceAlterDB_Pre.dbo.wk_Date_Table_Flg
+    where table_name='wk_PurchaseDetail'
+    and Acct_DT='"${sday}"' "                       >$tmp-sqlscript1
+echo "truncate table BuyingDB.dbo.wk_PurchaseDetail
+    delete from BuyingDB.dbo.wk_Date_Table_Flg
+    where table_name='wk_PurchaseDetail'
+    and Acct_DT='"${sday}"' "                       >$tmp-sqlscript2
+
+zcat ${lv3d}/SIRE/ALLSIRE_KEY_DAYLIST/${sday}.gz  |
+tov                                               |
+while read day ; do
+  zcat ${lv3d}/SIRE/${file_key}/${day}.gz         |
+  # 1.納品日 2.店CD 3.JAN 4.伝票区分 5.更新日付
+  kuniq -k1,4                                     >> ${tmp}-data_store
+  # 1.納品日 2.店CD 3.JAN 4.伝票区分
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+[ -s ${tmp}-data_store ] || ERROR_EXIT
+
+#データ抽出
+zcat ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz                       |
+tov                                                                |
+while read day ; do
+  zcat ${lv3d}/SIRE/${file}/${day}.gz                              |
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日
+  # 15.納品予定日 16.入力日 17.担当CD 18.検収区分 19.処理日 20.処理区分
+  # 21.発注NO 22.送信区分 23.確定日付 24.予備日付 25.予備日付 26.予備FLG
+  # 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分
+  # 32.検品区分 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD
+  # 37.締日 38.支払予定日 39.支払日 40.相手伝票NO 41.JAN 42.発注数 43.納品数
+  # 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日 49.フィー日々計算FLG
+  sed 's/_/0/g'                                                    |
+  selcol -c2,3 -c41 -c12 -c1,49                                    |
+  hejoin -k1,4 ${tmp}-data_store -                                 |
+  delcol -c1,4                                                     |
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日
+  # 15.納品予定日 16.入力日 17.担当CD 18.検収区分 19.処理日 20.処理区分
+  # 21.発注NO 22.送信区分 23.確定日付 24.予備日付 25.予備日付 26.予備FLG
+  # 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分
+  # 32.検品区分 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD
+  # 37.締日 38.支払予定日 39.支払日 40.相手伝票NO 41.JAN 42.発注数 43.納品数
+  # 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日 49.フィー日々計算FLG
+  fmtfloat -c1 -c3,6 -c10,13 -c17,18 -c20,22 -c26,29 -c31,32 -c34,36 -c40,41 >>$tmp-data
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "DMからデータ取得失敗"
+[ -s ${tmp}-data ] || ERROR_EXIT "対象データがない"
+
+
+# 終了FLGテーブル更新
+echo ${sday} wk\\_PurchaseDetail 1         > ${tmp}-end
+
+#一時テーブルデータ消す
+jrun.jar -s${server1}:${db1}:${user1}:${pawd1} -q${tmp}-sqlscript1
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+jrun.jar -s${server2}:${db2}:${user2}:${pawd2} -q${tmp}-sqlscript2
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+dbset -C PriceAlterDB_MST -d ${db1} -t ${tbl_in} ${tmp}-data
+#freebcp ${tbl_in} in ${tmp}-data -S ${server} -U ${user} -P ${pawd} -c -t ','
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+dbset -C BuyingDB_MST -d ${db2} -t ${tbl_in} ${tmp}-data
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+if [ $? -eq 0 ] ;then
+   dbset -C PriceAlterDB_MST -d ${db1} -t ${tbl_inflg} ${tmp}-end
+   dbset -C BuyingDB_MST -d ${db2} -t ${tbl_inflg} ${tmp}-end
+   #freebcp ${tbl_inflg} in ${tmp}-end -S ${server} -U ${user} -P ${pawd} -c -t ' '
+else 
+   ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+fi
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

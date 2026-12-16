@@ -1,0 +1,238 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.SPARALLEL_GET_ACTIVE_JAN.JAN_DELETE.SMART >>> 非アクティブJANの照会
+#
+# Usage : CHUPDATE_CLOCKED.SPARALLEL_GET_ACTIVE_JAN.JAN_DELETE.SMART
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 3 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+
+flg=$1 # 1:ure ,2:order ,3:tanaorosi ,4:sire
+#期間作成
+stdate=$2
+eddate=$3
+sday=$(date +%Y%m%d)  #対象日
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+sdate -e $stdate $eddate                                                       |
+tov                                                                            > $tmp-kikanlist
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ ${flg} -eq 1 ];then
+  outd=/SYUKEI3/LV3/JANDELETE/OUTDATA/URE
+  mkdir -p ${outd}
+  rm -rf ${outd}/tmp_JAN_URE_OK_${stdate}.gz
+
+  ##判断集計3データがありますか？
+  datadflag=0
+  datad=/SYUKEI3/LV3/DAILY_DAY_D
+  if [ ! -e ${datad}/${stdate} ] || [ ! -e ${datad}/${eddate} ]; then
+    datadflag=1
+    datad=/tmp/JAN_DELETE_DWH
+    mkdir -p ${datad}
+    monthlv3=${stdate:0:6}
+    rclone copy -v gs://lv3-trc-dwh-prd/URE/HANBAI_MEISAI/ ${datad} --include ${monthlv3}*.gz
+  fi
+
+  cat $tmp-kikanlist                                                           |
+  # 1.日付
+  while read day;do
+    if [ ${datadflag} -eq 0 ];then
+      [ -e ${datad}/${day} ] || continue
+      echo ${datad}/${day}/*                                                   |
+      tov                                                                      |
+      xargs zcat                                                               |
+      kuniq -k10                                                               |
+      awk '{print $1,"'${day}'"}'                                              >$tmp-ure
+      # 1.jan 2.date
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    else
+      [ -e ${datad}/${day}.gz ] || continue
+      zcat ${datad}/${day}.gz                                                  |
+      kuniq -k10                                                               |
+      awk '{print $1,"'${day}'"}'                                              >$tmp-ure
+      # 1.jan 2.date
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+
+    if [ ! -e ${outd}/tmp_JAN_URE_OK_${stdate}.gz ];then
+      cat $tmp-ure                                                             |
+      gzip                                                                     >${outd}/tmp_JAN_URE_OK_${stdate}.gz
+    else
+      zcat ${outd}/tmp_JAN_URE_OK_${stdate}.gz                                 >${tmp}-kizonure
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+
+      hejoin -v -k1 $tmp-ure $tmp-kizonure                                     >$tmp-old_jan
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+      
+      cat $tmp-old_jan $tmp-ure                                                |
+      # 1.jan 2.date
+      ssort -k1                                                                |
+      gzip                                                                     >${outd}/tmp_JAN_URE_OK_${stdate}.gz
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+  :;done
+  if [ ${datadflag} -eq 1 ];then
+    rm -rf ${datad}/${monthlv3}*.gz
+  fi
+fi
+
+if [ ${flg} -eq 2 ];then
+  datad=/SYUKEI2/LV3/HACHU/HIBETU_TANPIN_HACHU
+  outd=/SYUKEI2/LV3/JANDELETE/OUTDATA/ORDER
+  
+  mkdir -p ${outd}
+  rm -rf ${outd}/tmp_JAN_HACHU_OK_${stdate}.gz
+
+  cat $tmp-kikanlist                                                           |
+  # 1.日付
+  while read day;do
+    [ -e ${datad}/${day}.gz ] || continue
+    zcat ${datad}/${day}.gz                                                    |
+    kuniq -k2                                                                  |
+    awk '{print $1,"'${day}'"}'                                                >$tmp-order
+    # 1.jan 2.date
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ ! -e ${outd}/tmp_JAN_HACHU_OK_${stdate}.gz ];then
+      cat $tmp-order                                                           |
+      gzip                                                                     >${outd}/tmp_JAN_HACHU_OK_${stdate}.gz
+    else
+      zcat ${outd}/tmp_JAN_HACHU_OK_${stdate}.gz                               >${tmp}-kizonorder
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+
+      hejoin -v -k1 $tmp-order $tmp-kizonorder                                 >$tmp-old_jan
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+      
+      cat $tmp-old_jan $tmp-order                                              |
+      # 1.jan 2.date
+      ssort -k1                                                                |
+      gzip                                                                     >${outd}/tmp_JAN_HACHU_OK_${stdate}.gz
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+  :;done
+fi
+
+if [ ${flg} -eq 3 ];then
+  datad=/SYUKEI2/LV3/TANAOROSI/TANAOROSI_MEISAI
+  outd=/SYUKEI2/LV3/JANDELETE/OUTDATA/TANAOROSI
+  
+  mkdir -p ${outd}
+  rm -rf ${outd}/tmp_JAN_TANAOROSI_OK_${stdate}.gz
+
+  cat $tmp-kikanlist                                                           |
+  # 1.日付
+  while read day;do
+    [ -e ${datad}/${day}.gz ] || continue
+    zcat ${datad}/${day}.gz                                                    |
+    kuniq -k6                                                                  |
+    awk '{print $1,"'${day}'"}'                                                >$tmp-tanaorosi
+    # 1.jan 2.date
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ ! -e ${outd}/tmp_JAN_TANAOROSI_OK_${stdate}.gz ];then
+      cat $tmp-tanaorosi                                                       |
+      gzip                                                                     >${outd}/tmp_JAN_TANAOROSI_OK_${stdate}.gz
+    else
+      zcat ${outd}/tmp_JAN_TANAOROSI_OK_${stdate}.gz                           >${tmp}-kizontanaorosi
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+
+      hejoin -v -k1 $tmp-tanaorosi $tmp-kizontanaorosi                         >$tmp-old_jan
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+      
+      cat $tmp-old_jan $tmp-tanaorosi                                          |
+      # 1.jan 2.date
+      ssort -k1                                                                |
+      gzip                                                                     >${outd}/tmp_JAN_TANAOROSI_OK_${stdate}.gz
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+  :;done
+fi
+
+if [ ${flg} -eq 4 ];then
+  datad=/SYUKEI5/LV3/SIRE/ALLSIRE_MEISAI
+  outd=/SYUKEI5/LV3/JANDELETE/OUTDATA/SIRE
+  
+  mkdir -p ${outd}
+  rm -rf ${outd}/tmp_JAN_SIRE_OK_${stdate}.gz
+
+  cat $tmp-kikanlist                                                           |
+  # 1.日付
+  while read day;do
+    [ -e ${datad}/${day}.gz ] || continue
+    zcat ${datad}/${day}.gz                                                    |
+    kuniq -k41                                                                 |
+    awk '{print $1,"'${day}'"}'                                                >$tmp-sire
+    # 1.jan 2.date
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    if [ ! -e ${outd}/tmp_JAN_SIRE_OK_${stdate}.gz ];then
+      cat $tmp-sire                                                            |
+      gzip                                                                     >${outd}/tmp_JAN_SIRE_OK_${stdate}.gz
+    else
+      zcat ${outd}/tmp_JAN_SIRE_OK_${stdate}.gz                                >${tmp}-kizonsire
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+
+      hejoin -v -k1 $tmp-sire $tmp-kizonsire                                   >$tmp-old_jan
+      # 1.jan 2.date
+      [ $? -eq 0 ] || ERROR_EXIT
+      
+      cat $tmp-old_jan $tmp-sire                                               |
+      # 1.jan 2.date
+      ssort -k1                                                                |
+      gzip                                                                     >${outd}/tmp_JAN_SIRE_OK_${stdate}.gz
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+  :;done
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

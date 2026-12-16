@@ -1,0 +1,125 @@
+#!/bin/bash -xv
+#
+# 処理名   : SNDDATA_TOGCS.DAYCRM.MASTER >>> GCSへデータ送信の共通処理
+# Usage    : SNDDATA_TOGCS.DAYCRM.MASTER <YYYYMMDDHHMMSS> データタイプ(LV1)> <データファイル名>
+#
+# Author   : Lv.xuanxuan / Date : 2022-02-19
+# Comment  : 集計６クラウド化対応
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ; then
+    sday=$1
+fi
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+jobgroup=SYUKEI6
+tbld=/home/creat/SYS/PLANOCYCLE/MSTSHELF
+loopCnt=4
+waitTim=1
+
+if [ $# -eq 0 ] ; then
+   para="ALL"
+else
+   para=$1
+fi
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S) ${smin}_${lv}_${data}_${mst}" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+if [ ${para} == "ALL" ]; then
+    awk '$1!~/^#/' ${tbld}/LIST.DISTRILIST.PLANOCYCLE.DB_SET_LOCAL                  |
+    # 1：ファイル名 2：転送���ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    # 13：ポート番号
+    cln                                                                             |
+    awk '$12==1'                                                                    |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    awk '$1!~/^#/' ${tbld}/LIST.DISTRILIST.PLANOCYCLE.DB_SET_LOCAL                  |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操��用SQL文[ストアド] 12：フラグ
+    # 13：ポート番号
+    sed 's/\t/ /g'                                                                  |
+    cln                                                                             |
+    #grep ${para}                                                                   |
+    awk '$12==1 && $1=="'${para}'"'                                                 |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+### 送信処理開始
+cat ${tmp}-objList                                                              |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+    # 11：目的表操作用SQL文[ストアド]
+    # 12：ポート番号
+while read sndData sndFile motoPath sakiType sakiSV sakiPath sakiTB usr psw proc_clear proc_update port; do
+    # DB側一時ファイルをクリア
+	
+	#zipファイルの解凍
+    cat ${motoPath}/${sndFile} > ${tmp}-insertFile
+    [ $? -eq 0 ] || ERROR_TOUCH
+	
+    sakiPathdb=$(echo ${sakiPath}|sed 's/\:/ /g'|selcol -c1)
+    jrun -s${sakiSV}:${sakiPathdb}:${usr}:${psw} -q${tbld}/SQL_SET/${proc_clear} &> /dev/null
+    [ $? -eq 0 ] || ERROR_TOUCH
+    
+    # DBに一時データ作成
+    jdfs -s${sakiSV}:${sakiPath}:${sakiTB}:${usr}:${psw} -f${tmp}-insertFile &> /dev/null
+    [ $? -eq 0 ] || ERROR_TOUCH
+    
+    if [ ${proc_update} != "_" ] ; then
+        # DBのストアド実行してデータ挿入
+        jrun -s${sakiSV}:${sakiPathdb}:${usr}:${psw} -q${tbld}/SQL_SET/${proc_update} &> /dev/null
+        [ $? -eq 0 ] || ERROR_TOUCH
+    fi
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S) ${smin}_${lv}_${data}_${mst}" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+#rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,104 @@
+#!/bin/bash -xv
+#
+# DISTRI_SYUKEI.DAYSK.SALES_DP >>> SMARTサーバ（部門売上データ）からＤＢサーバにデータを転送する
+# Usage : DISTRI_SYUKEI.DAYSK.SALES_DP <YYYYMMDD>
+#
+# Written by 車　佳麗 /Date : 2017-01-16
+# Author :Sha.Sha Date :20211230 UPDATE
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   #sday=$(date +%Y%m%d)
+   sday=$(sdate $(date +%Y%m%d)/-1)
+else
+   sday=$1
+fi
+
+# 変数の定義
+#tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S) 
+# 重複名称防止のため、$(basename $0)は別名に代わり
+tmp=/tmp/$$-DISTRI_SYUKEI.DAYSK.DP_SALES_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI3/LV3
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03
+
+# 簡易YYYYMMDD日付チェック
+if [ $# -eq 0 ] ; then
+   sday=$(sdate yday)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    echo "$1"
+    exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+
+# ファイル存在するかどうかチェックする
+echo "truncate table MDS_WK.dbo.MDS_WK_SALE_DP"  > $tmp-sqlscript
+
+# 転送開始
+# SYUKEI3:
+# 1.売上日 2.拠点CD 3.計上会社CD 4.部門CD 5.ラインCD 6.原価額 7.売上数量 8.売上金額 9.売上税抜金額
+# 10.値割数量 11.値割金額　12.システムロス金額 13.部門別客数 14.年 15.年月 16.年週 17.更新日時
+
+ls ${lv3d}/REAL_DAY_DP/${sday}                             |
+tov                                                        |
+substr -c1.1.4                                             |
+while read branchcd ; do
+    zcat ${lv3d}/DAILY_DAY_DP/${sday}/${branchcd}.gz        |
+    awk '($5*1>=22 && $5*1<=26)||($5*1>=52 && $5*1<=56)||($5*1==47)' |
+    awk 'substr($17,1,8)>="'${sday}'"'                               >> ${tmp}-data
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ取得失敗"
+#[ $? -eq 0 ] || ERROR_EXIT "データ取得失敗"
+
+if [ -s ${tmp}-data ];then
+  #smart-cloud rclone
+  rclone copy -v ${tmp}-sqlscript gs:${gcsd}/DBSEND/FORECAST_DB_CENTRAl/
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  rclone copy -v ${tmp}-data gs:${gcsd}/DBSEND/FORECAST_DB_CENTRAl/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

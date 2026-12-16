@@ -1,0 +1,145 @@
+#!/bin/sh -xv
+#
+# DISTRI_SIRE.DAYSK.wk_T_D_PurchaseDetail_diff :集計からMDLINK(SV)サーバーまで仕入明細データ転送
+#
+# Usage : DISTRI_SIRE.DAYSK.WK_DPURCHASE_DETAIL_diff <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :  Qin.Qingwei Date :20151216 dwh02へ仕入部分送信
+# Alter by : Yin.Xuemei Date : 20160119 MDLINK(SV)へ仕入明細データ送信
+# Alter by : Zhang.Yunfeng Date:20211229 集計Serverｸﾗｳﾄﾞ化
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+#tbl_in=Wk_T_D_PurchaseDetail_diff
+#tbl_inflg=wk_Date_Table_Flg
+#server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="MDLINK_HACHU"'|selcol -c2)
+#user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="MDLINK_HACHU"'|selcol -c3)
+#pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="MDLINK_HACHU"'|selcol -c4)
+#db=TCMPL
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL
+lv3d=/SYUKEI5/LV3
+file=ALLSIRE_MEISAI
+file_key=ALLSIRE_MEISAI_KEY
+gcsd=$(selcol -c1 ${tbld}/GCS_PATH)
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+echo "truncate table TCMPL.dbo.Wk_T_D_PurchaseDetail_diff
+    delete from TCMPL.dbo.wk_Date_Table_Flg
+    where table_name='Wk_T_D_PurchaseDetail_diff'
+    and Acct_DT='"${sday}"' "                      >$tmp-sqlscript
+
+zcat ${lv3d}/SIRE/ALLSIRE_KEY_DAYLIST/${sday}.gz  |
+tov                                               |
+while read day ; do
+  zcat ${lv3d}/SIRE/${file_key}/${day}.gz         |
+  # 1.納品日 2.店CD 3.JAN 4.伝票区分 5.更新日付
+  kuniq -k1,4                                     >> ${tmp}-data_store
+  # 1.納品日 2.店CD 3.JAN 4.伝票区分
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+[ -s ${tmp}-data_store ] || ERROR_EXIT
+
+#データ抽出
+zcat ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz                       |
+tov                                                                |
+while read day ; do
+  zcat ${lv3d}/SIRE/${file}/${day}.gz                              |
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日
+  # 15.納品予定日 16.入力日 17.担当CD 18.検収区分 19.処理日 20.処理区分
+  # 21.発注NO 22.送信区分 23.確定日付 24.予備日付 25.予備日付 26.予備FLG
+  # 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分
+  # 32.検品区分 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD
+  # 37.締日 38.支払予定日 39.支払日 40.相手伝票NO 41.JAN 42.発注数 43.納品数
+  # 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日 49.フィー日々計算FLG
+  #sed 's/_/0/g'                                                    |
+  selcol -c2,3 -c41 -c12 -c1,49                                    |
+  hejoin -k1,4 ${tmp}-data_store -                                 |
+  delcol -c1,4                                                     |
+  # 1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付 8.財務計上日
+  # 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分 14.発注日
+  # 15.納品予定日 16.入力日 17.担当CD 18.検収区分 19.処理日 20.処理区分
+  # 21.発注NO 22.送信区分 23.確定日付 24.予備日付 25.予備日付 26.予備FLG
+  # 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 31.システム区分
+  # 32.検品区分 33.検品場所 34.物流タイプ 35.支払処理フラグ 36.支払ベンダーCD
+  # 37.締日 38.支払予定日 39.支払日 40.相手伝票NO 41.JAN 42.発注数 43.納品数
+  # 44.原単価 45.売単価 46.原価金額 47.売価金額 48.フィー計上日 49.フィー日々計算FLG
+  ssort -k1,9                                                      |
+  lstrow -k1,8                                                     |
+  awk '{if($14=="0"){$14="_"}{print}}'                             |
+  substr -c7.1.14                                                  |
+  fmtfloat -c1 -c3,6 -c10,13 -c17,18 -c20,22 -c26,29 -c31,32 -c34,36 -c40,41 | round -tC -c44.4 >>$tmp-data
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "DMからデータ取得失敗"
+[ -s ${tmp}-data ] || ERROR_EXIT "対象データがない"
+
+
+# 終了FLGテーブル更新
+echo ${sday} Wk\\_T\\_D\\_PurchaseDetail\\_diff 1         > ${tmp}-end
+
+#一時テーブルデータ消す
+#jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+#[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+#  dbset -C MDLINK_HACHU -d ${db} -t ${tbl_in} ${tmp}-data
+#  [ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+#if [ $? -eq 0 ] ;then
+#   dbset -C MDLINK_HACHU -d ${db} -t ${tbl_inflg} ${tmp}-end
+#else
+#   ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+#fi
+#smart-cloud rclone
+rclone copy -v $tmp-sqlscript gs:${gcsd}/DBSEND/MDLINK_HACHU/
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v $tmp-data gs:${gcsd}/DBSEND/MDLINK_HACHU/
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v $tmp-end gs:${gcsd}/DBSEND/MDLINK_HACHU/
+[ $? -eq 0 ] || ERROR_EXIT
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

@@ -1,0 +1,265 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.HOURMDI.MDREADERROR_ASN >> ASN取込エラーファイル整理
+# Usage : CHUPDATE.HOURMDI.MDREADERROR_ASN [<YYYYMMDD> <HH>]
+#
+# Written by luhuabin /Date : 20180319
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# パラメータ判定
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+#tmp=/tmp/$(basename $0)_$(date +%Y%m%d)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sname=$(basename $0)
+#db_S=10.2.3.94
+#db_U=manager
+#db_P=manage
+db_S=10.100.1.238
+db_U=sa
+db_P=test
+db_T=ASNNew.dbo.MDREADERROR_ASN
+db_D=MasterDB
+msg=出荷データが消込済みです
+til=ASN取込異常
+cc="_"
+csv_head="伝票番号,店舗CD,納品予定日"
+
+lv2d=/SYUKEI1/LV2                                # LV2ディレクトリ
+lv3d=/SYUKEI1/LV3                                # LV3ディレクトリ
+tbld=/SYUKEI1/TBL                                # TBLディレクトリ
+dir=MDREADERROR_ASN                                       # エラーファイルディレクトリ
+
+mailcmd=${HOME}/SYS/SYUKEI1/MD_DATACHECK_SENDMAIL
+mailcmd_vdr=${HOME}/SYS/SYUKEI1/MD_DATACHECK_SENDMAIL_VENDOR
+#asnmailgroup=inoue_yuki@trial-net.co.jp,fujiki@tre-inc.com,oomura@tre-inc.com,oki_shingo@trial-net.co.jp,sot2@trial-net.co.jp,sysorder@trial-net.co.jp,tlssystemas@trial-net.co.jp,amano_hiroyuki@trial-net.co.jp,10015177xue_fengju@cn.tre-inc.com
+asnmailgroup=liu_xianfei@c.tre-inc.com,10047502liu_xianfei@cn.tre-inc.com
+
+#sql_tralink_mail="select code,mailaddr1 from MasterDB.dbo.MstVenderProcess with(nolock) where asn_edi_typeid=2 and mailaddr1 is not null and len(mailaddr1)>3 "
+sql_tralink_mail="select code,'10047502liu_xianfei@cn.tre-inc.com' from MasterDB.dbo.MstVenderProcess with(nolock) where asn_edi_typeid=2 and mailaddr1 is not null and len(mailaddr1)>3 "
+
+
+# ディフォルト日付：当日
+if [ $# -eq 0 ];then
+  sday=$(date +%Y%m%d)
+  hh=$(date +%H)
+elif [ $# -eq 2 ]; then
+  sday=$1
+  hh=$2
+else
+  echo "Usage: ${sname} [<YYYYMMDD> <HH>]"
+  exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+   touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+   exit 1
+}
+NORMAL_EXIT(){
+  echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+  touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+  rm -rf ${tmp}*
+  exit 0
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+
+lv2f=${lv2d}/${dir}/${sday}
+mkdir -p ${lv2f}
+ls -1 ${lv2f}                           >${tmp}-dir-file
+# ファイル名
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# エラーファイルがない時、終了
+[ ! -s ${tmp}-dir-file ] && NORMAL_EXIT
+
+fdir=${lv3d}/${dir}/ERRFILE/${sday}
+vdir=${lv3d}/${dir}/ERRFILE_VENDOR/${sday}
+mkdir -p ${fdir}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+mkdir -p ${vdir}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+mkdir -p ${lv3d}/${dir}/FILELIST
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+mkdir -p ${lv3d}/${dir}/MAILATTACH
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+touch ${lv3d}/${dir}/FILELIST/${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# エラーファイルがない場合、終了
+[ ! -s ${tmp}-dir-file ] && NORMAL_EXIT
+
+grep -v -f ${lv3d}/${dir}/FILELIST/${sday} ${tmp}-dir-file >${tmp}-new
+# 新しいエラーが出てない場合、終了
+[ ! -s ${tmp}-new ] && NORMAL_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# ファイル分ける、DBへ取込
+#/////////////////////////////////////////////////////////////////////////
+:>${tmp}-added-filename
+
+tmp_vdir=${tmp}-vdir
+mkdir -p ${tmp_vdir}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-new                                                                 |
+while read fn; do
+  cp ${lv2f}/${fn} ${fdir}
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # エラー情報行とデータ情報行合わせる
+  nkf -wxLu ${lv2f}/${fn}                                                      |
+  awk '/^#/{msg=$0;next}{print msg","$0}'                           >${tmp}-1row
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # DBデータ準備
+  awk -F "," '$3=="\"HR\""{print $0",'${fn}-'"$11}' ${tmp}-1row >>${tmp}-added-filename
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #ベンダー別ファイル生成
+  awk -F "," '{if($3=="\"HR\""){vdr=$11}print $0 >"'${tmp_vdir}/${fn}-'"vdr}' ${tmp}-1row
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#ファイルエンコーディングをUFT8からSHIFT－JISへ変換
+ls -1 ${tmp_vdir}                                                              |
+while read fnv; do
+  nkf -sxLw ${tmp_vdir}/${fnv}                                   >${vdir}/${fnv}
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#ファイル内容(HR row)をDBへ転送
+grep '"HR"' ${tmp}-added-filename                                              |
+sed 's/^# LINE\[[0-9]\+\] //g'                                                 |
+sed 's/"B"/B/g;s/"HR"/HR/g'                                                    |
+sed 's/"\([0-9]\+\)"/\1/g'                                       >${tmp}-hr-data
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+bcp ${db_T} in ${tmp}-hr-data -S${db_S} -U${db_U} -P${db_P} -t, -c
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#NORMAL_EXIT
+# ファイルリスト更新
+cat ${tmp}-new >>${lv3d}/${dir}/FILELIST/${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# ベンダーメール送信
+#/////////////////////////////////////////////////////////////////////////
+files=$(awk '{print "'${lv2f}/'"$1}' ${tmp}-new |toh)
+cat ${files}                                                                   |
+nkf -wxLu                                                                      |
+awk '/^#/{msg=$0;next}{print msg","$0}'                         >${tmp}-all-data
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+mkdir -p ${tmp}-vdr-utf8
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+mkdir -p ${tmp}-vdr-jis
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#ベンダー別ファイル分ける
+awk -F "," '{if($3=="\"HR\""){vdr=$11}print $0 >"'${tmp}-vdr-utf8'/"vdr}' ${tmp}-all-data
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+echo ${sql_tralink_mail}           >${tmp}-sqlscript
+jd2s.jar -s${db_S}:${db_D}:${db_U}:${db_P} -q${tmp}-sqlscript                  |
+#ベンダーCD　メールアドレス
+fmtfixed -w8 -c1                                                               |
+ssort -k1                                                    >${tmp}-vdr-tralink
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#mv ${tmp}-vdr-utf8/1179 ${tmp}-vdr-utf8/999
+
+mkdir -p ${tmp}-vdr-attach
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+ls -1 ${tmp}-vdr-utf8                                                          |
+while read vdr; do
+  nkf -sxLw ${tmp}-vdr-utf8/${vdr} >${tmp}-vdr-jis/${vdr}.csv
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # トラリンクベンダーの場合
+  if [ $(echo ${vdr} |fmtfixed -w8 -c1 |hijoin -k1 ${tmp}-vdr-tralink -|rowc) -ne 0 ]; then
+    # 仕入登録済みの場合
+    if [ $(grep "$msg" ${tmp}-vdr-utf8/${vdr} |head -1 |rowc) -ne 0 ]; then
+      echo "${csv_head}"                               >${tmp}-vdr-attach/${vdr}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      grep "$msg" ${tmp}-vdr-utf8/${vdr}                                       |
+      awk -F "," '{print $4","$6","$10}'                                       |
+      kuniq -k1                                       >>${tmp}-vdr-attach/${vdr}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      #ファイルエンコーディングをUTF8からSHIFT－JISへ転換
+      nkf -sxLw    ${tmp}-vdr-attach/${vdr}        >${tmp}-vdr-attach/${vdr}.csv
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      #ファイル圧縮
+      zip -j -q ${tmp}-vdr-attach/${vdr}エラーデータ.zip ${tmp}-vdr-attach/${vdr}.csv
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      # ベンダーへ送信
+      email=$(echo ${vdr} |fmtfixed -w8 -c1 |hijoin -k1 ${tmp}-vdr-tralink -|selcol -c2)
+      ${mailcmd_vdr} ${email} ${asnmailgroup} ${tmp}-vdr-attach/${vdr}エラーデータ.zip ${vdr}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      echo ${email}      >${lv3d}/${dir}/MAILATTACH/$(date +%Y%m%d%H%M%S)-${vdr}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+  fi
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 担当者送信
+#/////////////////////////////////////////////////////////////////////////
+#ファイル圧縮
+zipf=${lv3d}/${dir}/MAILATTACH/$(date +%Y%m%d%H%M%S).zip
+zip -j -q ${zipf} $(ls ${tmp}-vdr-jis| awk '{print "'${tmp}-vdr-jis/'"$0}' |toh)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 担当者へ送信
+${mailcmd} ${asnmailgroup} ${cc} ${zipf} ${til}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+
+# 終了
+rm -rf ${tmp}*
+exit 0

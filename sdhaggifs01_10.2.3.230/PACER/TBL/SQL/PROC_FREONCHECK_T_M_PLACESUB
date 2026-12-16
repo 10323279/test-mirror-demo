@@ -1,0 +1,5 @@
+SELECT placecd, 
+        branchcd, 
+        replace(placename,' ','　'),
+        hitflag
+FROM t_m_placesub;

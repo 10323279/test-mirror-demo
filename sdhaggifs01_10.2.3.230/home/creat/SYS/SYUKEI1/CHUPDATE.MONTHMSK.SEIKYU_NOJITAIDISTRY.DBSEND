@@ -1,0 +1,98 @@
+#!/bin/sh -xv
+#
+# CHUPDATE.MONTHMSK.SEIKYU_NOJITAIDISTRY :集計からTLSサーバーまで非実態請求データ転送
+# Usage : CHUPDATE.MONTHMSK.SEIKYU_NOJITAIDISTRY 
+#
+# Written by JiangLan /Date: 20190214
+#
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tbl_in=WK_NojitaiSeikyu
+sqld=/home/DB
+server=10.4.4.46
+user=sa
+pawd=TLS
+db=dbWK
+#server=10.100.1.238
+#user=sa
+#pawd=test
+#db=dbWK
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI1/LV3
+lv2d=/SYUKEI1/LV2
+njtd=/SYUKEI1/LV3/MISYUKIN/SEIKYU/TLSSEIKYUKEKA
+tbld=/SYUKEI1/LV3/MISYUKIN/SEIKYU/TBL
+tbl=/SYUKEI1/TBL
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+rcv=/RCV/GCS/SYUKEI1/DBSEND/MISYUKIN/SEIKYU/TLSSEIKYUKEKA
+
+sday=$(date +%Y%m%d)
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit -1
+}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 開始処理
+#/////////////////////////////////////////////////////////////////////////
+#フォルダ作成
+mkdir -p ${rcv}
+
+#一時テーブルデータの削除
+#echo "truncate table test.dbo.WK_NojitaiSeikyu" >$tmp-sqlscript
+echo "truncate table dbWK.dbo.WK_NojitaiSeikyu" >$tmp-sqlscript
+
+#rclone cloud
+rclone copy -v gs:${gcsd}/DBSEND/MISYUKIN/SEIKYU/TLSSEIKYUKEKA/NOJITAISEIKYU_MEISAI.gz ${rcv}/
+[ $? -eq 0 ] || ERROR_EXIT "GCS送信失敗"
+
+zcat ${rcv}/NOJITAISEIKYU_MEISAI.gz >${tmp}-lstresult
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#データ転送
+#対象データ取得
+[ -s ${tmp}-lstresult ] || ERROR_EXIT "DMからデータ取得失敗対象データがない"
+
+#一時テーブルデータ消す
+jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+#データ挿入
+dbset -C MISYUKIN_TLS -d ${db} -t ${tbl_in} ${tmp}-lstresult
+[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+rclone delete -v gs:${gcsd}/DBSEND/MISYUKIN/SEIKYU/TLSSEIKYUKEKA/NOJITAISEIKYU_MEISAI.gz
+[ $? -eq 0 ] || ERROR_EXIT
+rm ${rcv}/NOJITAISEIKYU_MEISAI.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

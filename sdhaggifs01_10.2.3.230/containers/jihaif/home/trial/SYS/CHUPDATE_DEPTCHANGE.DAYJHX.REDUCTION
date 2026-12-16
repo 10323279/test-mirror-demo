@@ -1,0 +1,120 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_DEPTCHANGE.DAYJHX.REDUCTION >>> 部門変更自動化TBL復元
+#//Usage : CHUPDATE_DEPTCHANGE.DAYJHX.REDUCTION <file> <masterflg> <YYYYMMDD>
+#
+#masterflg:0(masterTBL)||1(ゾーン関連TBL)||"_"(全て)
+#
+#/作成課題：400008_部門変更自動化(機能追加)
+#/作成時間：20191031
+#/作成者　：10121841_xiexiaodan
+#/作成内容：部門変更自動化TBL復元
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 3 ] ; then
+    file=$1 
+    masterflg=$2
+    sday=$3
+elif [ $# -eq 2 ] ; then
+    file=$1
+    masterflg=$2
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ; then
+    file=$1
+    masterflg="_"
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 0 ] ; then
+    file="_"
+    masterflg="_"
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JIHA.LIST_DEPTCHANGE 
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+mkdir -p /home/trial/APDATA/DEPTCHANGE_DOWNLOAD
+
+cat ${tbld}/JIHA.LIST_DEPTCHANGE                             |
+#1.file 2.path 3.変更列 4.DBGET;列 5.flg
+if [ ${file} != "_" ] ; then
+    if [ ${masterflg} == 0 ] ; then
+        awk  '$1!~/^#/&&$1=="'${file}'"&&$5=="'${masterflg}'"'
+    elif [ ${masterflg} == 1 ] ; then
+        awk  '$1!~/^#/&&$1=="'${file}'"&&$5!=0'
+    else
+        awk  '$1!~/^#/&&$1=="'${file}'"'
+    fi
+else
+    if [ ${masterflg} == 0 ] ; then
+        awk  '$1!~/^#/&&$5=="'${masterflg}'"'
+    elif [ ${masterflg} == 1 ] ; then
+        awk  '$1!~/^#/&&$5!=0'
+    else
+        awk  '$1!~/^#/'
+    fi
+fi                                                           |
+while read filename path lie dbget flg ; do
+    if [ -e ${tbld}/DEPTCHANGE_BK${sday}/${filename} ] ; then
+        cp ${tbld}/DEPTCHANGE_BK${sday}/${filename} ${path}/${filename}
+        echo "${path}/${filename}復元完了" 
+    else
+        echo "${path}/${filename}バックアップデータ不存在"
+    fi >>/home/trial/APDATA/DEPTCHANGE_DOWNLOAD/${sday}.csv
+    cat /home/trial/APDATA/DEPTCHANGE_DOWNLOAD/${sday}.csv|tail -1
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

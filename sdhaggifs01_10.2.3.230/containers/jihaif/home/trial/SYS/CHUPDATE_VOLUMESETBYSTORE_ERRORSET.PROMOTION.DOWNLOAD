@@ -1,0 +1,244 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_VOLUMESETBYSTORE_ERRORSET.PROMOTION.DOWNLOAD >>> PROMOTION 個店別設定データ発注単位比較データ加工
+#//Usage :CHUPDATE_VOLUMESETBYSTORE_ERRORSET.PROMOTION.DOWNLOAD <lablename> <usercd> <themecd> <markcd> <startdate> <enddate>
+# time ./CHUPDATE_VOLUMESETBYSTORE_ERRORSET.PROMOTION.DOWNLOAD VOLUMESETBYSTORE_ERRORSET 10004314 351 1 2019/08/01 2019/11/30
+#time ./CHUPDATE_VOLUMESETBYSTORE_ERRORSET.PROMOTION.DOWNLOAD VOLUMESETBYSTORE_ERRORSET 10004314 -1 0 2020/02/01 2029/08/30
+#
+#①themcd=-1
+#common.mt_promotion_volumeset_by_store
+#抽出条件 <themecd> <markcd> <startdate> <enddate>
+#commondb.common.mt_promotion_volumeset_by_pacer_syusei 全部
+#②themcd!=-1
+#common.mt_promotion_volumeset_by_store
+#抽出条件 <themecd> <markcd> <startdate> <enddate>
+#
+#/作成課題：50501001.(自動発注)ﾌﾟﾛﾓｰｼョﾝ再構築
+#/作成時間：20200813
+#/作成者　：jianghuifen
+#/作成内容：設定データ発注単位比較csvダウンロード用
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 6 ] ; then
+   lablename=$1
+   usercd=$2
+   inthemcd=$3
+   inmarkcd=$4
+   instartdate=$5
+   inenddate=$6
+else
+    exit 1
+fi
+
+sday=$(date +%Y%m%d)
+jikan=$(date +%Y%m%d%H%M%S)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+dbgetlist=LIST.PROMOTIONDBGET_PG.WEBSELECT.IF
+download=/home/trial/APDATA/PROMOTION_DOWNLOAD
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${jikan}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/JAN_TTEN_HATYUTANISU.mat
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//DBサーバー管理ファイル
+cat /home/DB/SQLSVR_CONN                |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+cln                                     |
+awk '$1!~/^#/{print $1,$2,$3,$4}'       |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+kuniq -k1,4                              >${tmp}-config-dbsv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#${usercd}代替
+:>${tmp}-dbgetmarkcd
+if [ ${inmarkcd} -eq -1 ];then
+   #全markcd
+   cat ${tbld}/DBGET_PG/STD_PROMOTION_${lablename}_DOWNLOAD       |
+   sed 's/{themecd}/'${inthemcd}'/g;s/{markcd}/markcd/g;'          >${tmp}-dbgetmarkcd
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   cat ${tbld}/DBGET_PG/STD_PROMOTION_${lablename}_DOWNLOAD       |
+   sed 's/{themecd}/'${inthemcd}'/g;s/{markcd}/'${inmarkcd}'/g;'   >${tmp}-dbgetmarkcd
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:>${tmp}-dbgetstartdate
+sdate="'{startdate}'"
+edate="'{enddate}'"
+if [ ${instartdate} == "1900-01-01" ];then
+   cat ${tmp}-dbgetmarkcd                    |
+   sed 's/'${sdate}'/st_date/g;'          >${tmp}-dbgetstartdate
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   cat ${tmp}-dbgetmarkcd                    |
+   sed 's\{startdate}\'${instartdate}'\g;'   >${tmp}-dbgetstartdate
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:>${tmp}-dbget-tmp
+if [ ${inenddate} == "1900-01-01" ];then
+   cat ${tmp}-dbgetstartdate                 |
+   sed 's\'${edate}'\ed_date\g;'              >${tmp}-dbget-tmp
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+   cat ${tmp}-dbgetstartdate                 |
+   sed 's\{enddate}\'${inenddate}'\g;'       >${tmp}-dbget-tmp
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#${usercd}代替
+#:>${tmp}-dbget-tmp
+#cat ${tbld}/DBGET_PG/STD_PROMOTION_${lablename}_DOWNLOAD       |
+#sed 's\{themecd}\'${inthemcd}'\g;s\{markcd}\'${inmarkcd}'\g;s\{startdate}\'${instartdate}'\g;s\{enddate}\'${inenddate}'\g;'   >${tmp}-dbget-tmp
+#[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   
+:>${tmp}-dbget-pacer
+cat ${tbld}/DBGET_PG/STD_PROMOTION_VOLUMESETBYSTORE_PACERSYUSEI_ERRORSET_DOWNLOAD   >${tmp}-dbget-pacer
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+if [ ${inthemcd} -eq -1 ];then
+  echo " union all "                  |
+  cat ${tmp}-dbget-tmp -              |
+  cat - ${tmp}-dbget-pacer            >${tmp}-dbget
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+  cat ${tmp}-dbget-tmp                >${tmp}-dbget
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#//データファイルのリスト作成
+:>${tmp}-dbdata
+cat ${tbld}/${dbgetlist}                    |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.DB
+cln                                         |
+awk '$1!~/^#/&&$1=="'${lablename}'"{print}' |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.DB
+#一つラベルは1件だけ有効する
+head -1                                     |
+hrjoin_default -k2 -i@ -M4 ${tmp}-config-dbsv - |
+#1.表示ラベル 2.データ元(DBIPFLG) 3.IP 4.ユーザ 5.パスワード 6.DB
+selcol -c1 -c3 -c6 -c4,5                    |
+#1.表示ラベル 2.IP 3.DB 4.ユーザ 5.パスワード
+while read labelfile IP DB user password ;do
+      #DBGETデータ取得
+      #retry -r4 -w60 'jd2s_pg -P -s'${IP}':'${DB}':'${user}':'${password}' -q '${tbld}/DBGET_PG/${labelfile} >${tmp}-dbdata 2>${tmp}-error-dbget
+      retry -r2 -w5 'jd2s_pg -P -s'${IP}':'${DB}':'${user}':'${password}' -q '${tmp}-dbget >${tmp}-dbdata 2>${tmp}-error-dbget
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#発注単位と比較
+if [ -s ${tmp}-error-dbget ];then
+  echo "データ取得エラーがある"
+  exit 1
+else
+#CHUPDATE_STDMASSLOGIC.DAYJHX.CONFIG参照
+#STD_PROMOTION_VOLUMESET_BY_STORE
+#発注単位比較
+  cat ${tmp}-dbdata                           |
+  # 1.HEAD 2.行号 3.テーマcd 4.店cd 5.jan 6.消化日数 7.標準陳列量 8.最大割合 9.最小割合 10.陳列量開始日 11.陳列量終了日 12.削除フラグ 13.登録日付 14.登録時間 
+  #15.登録者ID 16.登録flg 17.登録機能ID 18.登録操作ID 19.更新日付 20.更新時間 21.更新者ID 22.更新機能ID 23.更新操作ID 24.フラグ
+  kuniq -k4                                   >${tmp}-volumeset-store-tenlist
+  # 1.店cd
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  cat ${tmp}-dbdata                           |
+  # 1.HEAD 2.行号 3.テーマcd 4.店cd 5.jan 6.消化日数 7.標準陳列量 8.最大割合 9.最小割合 10.陳列量開始日 11.陳列量終了日 12.削除フラグ 13.登録日付 14.登録時間
+  #15.登録者ID 16.登録flg 17.登録機能ID 18.登録操作ID 19.更新日付 20.更新時間 21.更新者ID 22.更新機能ID 23.更新操作ID 24.フラグ
+  kuniq -k5                                   >${tmp}-volumeset-store-janlist
+  # 1.JAN
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #//発注単位
+  matarr_loop -d ${tbld}/JAN_TTEN_HATYUTANISU.mat -l ${tmp}-volumeset-store-janlist -S ${tmp}-volumeset-store-tenlist |
+  # 1.JAN 2.tencd 3.発注単位
+  kuniq -k2@1@3                                >${tmp}-hatyutanisu-volumeset-store
+  #1.tencd 2.JAN3.発注単位
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  cat ${tmp}-dbdata                            |
+  # 1.HEAD 2.行号 3.テーマcd 4.店cd 5.jan 6.消化日数 7.標準陳列量 8.最大割合 9.最小割合 10.陳列量開始日 11.陳列量終了日 12.削除フラグ 13.登録日付 14.登録時間
+  #15.登録者ID 16.登録flg 17.登録機能ID 18.登録操作ID 19.更新日付 20.更新時間 21.更新者ID 22.更新機能ID 23.更新操作ID 24.フラグ
+  selcol -c4 -c5 -c1,NF                        |
+  # 1.店cd 2.JAN 3.HEAD 4.行号 5.テーマcd 6.店cd 7.jan 8.消化日数 9.標準陳列量 10.最大割合 11.最小割合 12.陳列量開始日 13.陳列量終了日 14.削除フラグ 15.登録日付 16.登録時間
+  #17.登録者ID 18.登録flg 19.登録機能ID 20.登録操作ID 21.更新日付 22.更新時間 23.更新者ID 24.更新機能ID 25.更新操作ID 26.フラグ
+  ssort -k1,2                                  |
+  hijoin -k1,2 ${tmp}-hatyutanisu-volumeset-store - |
+  # 1.店cd 2.JAN 3.発注単位 4.HEAD 5.行号 6.テーマcd 7.店cd 8.jan 9.消化日数 10.標準陳列量 11.最大割合 12.最小割合 13.陳列量開始日 14.陳列量終了日 15.削除フラグ 16.登録日付 17.登録時間
+  #18.登録者ID 19.登録flg 20.登録機能ID 21.登録操作ID 22.更新日付 23.更新時間 24.更新者ID 25.更新機能ID 26.更新操作ID 27.フラグ  
+  awk '$3>$10{print $6,$7,$8,$9,$10,$11,$12,$13,$14,$24,$27,$3}'          |
+  #1.テーマcd 2.店cd 3.jan 4.消化日数 5.標準陳列量 6.最大割合 7.最小割合 8.陳列量開始日 9.陳列量終了日 10.更新者ID 11.フラグ 12.発注単位
+  #20201124 日付転換20200101⇒2020/01/01 jiang
+  awk '{$6=="_"?$6=$6:$6=$6*100;$7=="_"?$7=$7:$7=$7*100;
+        length($8)>=8?$8=substr($8,1,4)"/"substr($8,5,2)"/"substr($8,7,2):$8=$8;
+        length($9)>=8?$9=substr($9,1,4)"/"substr($9,5,2)"/"substr($9,7,2):$9=$9;print}'|
+   #1.テーマcd 2.店cd 3.jan 4.消化日数 5.標準陳列量 6.最大割合 7.最小割合 8.陳列量開始日(YYYY/MM/DD) 9.陳列量終了日(YYYY/MM/DD) 10.更新者ID 11.フラグ 12.発注単位
+  fmtfloat -c1,3                          |
+  ssort -k2,3                                                                 >${tmp}-dbdatatmp
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+  #CSVファイルを作成
+  mkdir -p ${download}/${lablename}
+  echo "テーマcd 店cd JAN 消化日 標準陳列量 最大割合% 最小割合% 陳列量開始日付 陳列量終了日付 更新者ID フラグ 発注単位" |
+  cat - ${tmp}-dbdatatmp                 |
+  sed 's/\n/\n\r/g'                      |
+  sed 's/,/./g'                          |
+  sed 's/ /,/g'                          |
+  nkf -W8 -sxLw                          >${download}/${lablename}/${lablename}_${usercd}.csv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${jikan}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

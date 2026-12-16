@@ -1,0 +1,373 @@
+#!/bin/bash -xv
+#
+# CHUPDATE.DAYSM.MSTCAPACITY_DEL >>> データのバックアップと削除
+# Usage : CHUPDATE.DAYSM.MSTCAPACITY_DEL
+#
+# Written by Zhang.Yan / Date : 20180320
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 起動パラメータ
+if [ $# -eq 2 ] ; then
+   smin=$1
+   SVip=$2
+elif [ $# -eq 1 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+   SVip=$1
+else
+   smin=$(date +%Y%m%d%H%M%S)
+   SVip="_"
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+tbld=/DISK_CAPACITY/TBL                   # 共通テーブルディレクトリ
+tmpd=/DISK_CAPACITY/TMP
+sndd=/DISK_CAPACITY/SND
+sday=${smin:0:8}
+hhmm=${smin:8:4}
+logdd=/DISK_CAPACITY/LOG
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+title=$(echo $(basename $0) $(date +%Y%m%d%H%M%S))
+
+# メッセージ定義
+content="取得は成功しました"
+errcontent="取得は失敗しました"
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hhmm}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hhmm}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+if [ ${SVip} == "_"  ] ;then
+  selcol -c1 -c3,5 ${tbld}/MSTCAPACITY_SV                  >${tmp}-serverip
+  # 1.IP 2.SV区分 3.ユーザー 4.パスワード
+  [ $? -eq 0 ] && { echo ${title} "OK" _ "Step1.SVIPリスト${content}" ${logfile} >> ${logdd}/${sday} ; } \
+               || { echo ${title} "NG" _ "Step1.SVIPリスト${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+else
+  awk '$1=="'${SVip}'"{print $1,$3,$4,$5}' ${tbld}/MSTCAPACITY_SV>${tmp}-serverip
+  # 1.IP 2.SV区分 3.ユーザー 4.パスワード
+  [ $? -eq 0 ] && { echo ${title} "OK" ${SVip} "Step1.${SVip}${content}" ${logfile} >> ${logdd}/${sday} ; } \
+               || { echo ${title} "NG" ${SVip} "Step1.${SVip}${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue;}
+fi
+
+kuniq -k1,4 ${tmp}-serverip                                |
+# 1.IP 2.SV区分 3.ユーザー 4.パスワード
+while read IPsv SVtype USER PASSWORD; do
+  [ ! -e ${tmpd}/MSTCAPACITY_DATA_${IPsv}_HIS ] && touch ${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS
+
+  if [ ${SVtype} == "SMART" ]; then
+    awk '{print $2}' ${tmpd}/MSTCAPACITY_DEL_${IPsv}       >${tmp}-file-del
+    # 1.データファイル
+    [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step2.Smartの削除リスト${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                 || { echo ${title} "NG" ${IPsv} "Step2.Smartの削除リスト${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+    :>${tmp}-jobgrp-last
+    if [ -s ${tmp}-file-del ];then
+      cat ${tmp}-file-del                                  |
+      # 1.データファイル
+      while read dir ; do
+        dirname=$(echo ${dir}|sed 's/\//-/g'|sed 's/^.//g')
+        ssh ${IPsv} sudo rm ${dir} < /dev/null
+        [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step3.Smartの${dirname}削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                     || { echo ${title} "NG" ${IPsv} "Step3.Smartの${dirname}削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+        if [ $(awk '$2=="'${dir}'"&&$6=="2"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|rowc) -ne 0 ];then
+          rm ${sndd}/${IPsv}_${dirname}_${smin}
+          [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step4.Smartの${dirname}のSND削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                       || { echo ${title} "NG" ${IPsv} "Step4.Smartの${dirname}のSND削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+        fi
+
+        #履歴
+        awk '$2=="'${dir}'"&&$5=="1"&&$7=="1"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|
+        # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+        # 8.作成時間
+        hijoin -k1,2 - ${tmpd}/MSTCAPACITY_DEL_${IPsv}     |
+        # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+        # 8.作成時間 9.TB削除時間
+        selcol -c1,7 -c9 -c8                               >>${tmp}-jobgrp-last
+        # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+        # 8.TB削除時間 9.作成時間
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step5.SmartのTB削除履歴${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                              || { echo ${title} "NG" ${IPsv} "Step5.SmartのTB削除履歴${errcontent}" ${logfile} >> ${logdd}/${sday} ; }
+      :;done
+
+      ssort -k1,2@8 ${tmp}-jobgrp-last                     >> ${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+      # 8.TB削除時間 9.作成時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step6.SmartのTB削除履歴の作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step6.SmartのTB削除履歴の作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      ssort -k1,2 ${tmp}-jobgrp-last                       |
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+      # 8.TB削除時間 9.作成時間
+      hejoin -k1,2 -v - ${tbld}/MSTCAPACITY_DATA_${IPsv}   >${tmp}-sabun
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+      # 8.作成時間
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step7.SmartのTB削除外の${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                         || { echo ${title} "NG" ${IPsv} "Step7.SmartのTB削除外の${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      mv ${tmp}-sabun ${tbld}/MSTCAPACITY_DATA_${IPsv}
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+      # 8.TB削除時間 9.作成時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step8.SmartのTB再作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step8.SmartのTB再作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      ssort -k1,2 ${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS     |
+      # 1.IP 2.データファイル 3.処理頻度 4.処理条件 5.区分 6.BK区分 7.削除区分
+      # 8.TB削除時間 9.作成時間
+      hejoin -k1,2 -v - ${tmpd}/MSTCAPACITY_DEL_${IPsv}    >${tmp}-del
+      # 1.IP 2.データファイル 3.削除時間
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step9.Smartの履歴しないDEL${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                      || { echo ${title} "NG" ${IPsv} "Step9.Smartの履歴しないDEL${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      mv ${tmp}-del ${tmpd}/MSTCAPACITY_DEL_${IPsv}
+      # 1.IP 2.データファイル 3.削除時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step10.Smartの履歴しないDEL再作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step10.Smartの履歴しないDEL再作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+    else
+      #差分無しの処理
+      echo ${title} "OK" ${IPsv} "Step2～10.Smartの削除差分がありません" ${logfile} >> ${logdd}/${sday}
+    fi
+  elif [ ${SVtype} == "DB" ]; then
+    dbcon=${IPsv}:master:${USER}:${PASSWORD}   
+    awk '{print $2,$3}' ${tmpd}/MSTCAPACITY_DEL_${IPsv}    >${tmp}-file-del
+    # 1.DB 2.TB
+    [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step11.DBの削除リスト${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                 || { echo ${title} "NG" ${IPsv} "Step11.DBの削除リスト${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+    :>${tmp}-jobgrp-last
+    if [ -s ${tmp}-file-del ];then
+      cat ${tmp}-file-del                                  |
+      # 1.DB 2.TB
+      while read dbName tbName ; do
+        cat <<FIN  >${tmp}-sel-sql-drop
+        DROP TABLE ${dbName}.dbo.${tbName}
+FIN
+
+        # データ削除
+        cat ${tmp}-sel-sql-drop                            |
+        jrun.jar -s${dbcon} -q-                            >${tmp}-jobgrp-drop
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step12.DBの${tbName}削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                     || { echo ${title} "NG" ${IPsv} "Step12.DBの${tbName}削除${errcontent}" ${logfile} >> ${logdd}/${sday} ;continue ; }
+
+        if [ $(awk '$2=="'${dbName}'"&&$3=="'${tbName}'"&&$7=="2"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|rowc) -ne 0 ];then
+          rm ${sndd}/${IPsv}_${dbName}_${tbName}_${smin}
+          [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step13.DBの${tbName}のSND削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                       || { echo ${title} "NG" ${IPsv} "Step13.DBの${tbName}のSND削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+        fi
+
+        #履歴
+        awk '$2=="'${dbName}'"&&$3=="'${tbName}'"&&$6=="1"&&$8=="1"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|
+        # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+        # 9.作成時間
+        hijoin -k1,3 - ${tmpd}/MSTCAPACITY_DEL_${IPsv}      |
+        # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+        # 9.作成時間 10.削除時間
+        selcol -c1,8 -c10 -c9                              >>${tmp}-jobgrp-last
+        # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+        # 9.TB削除時間 10.作成時間
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step14.DBのTB削除履歴${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                        || { echo ${title} "NG" ${IPsv} "Step14.DBのTB削除履歴${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+      :;done
+
+      #履歴
+      ssort -k1,3@9 ${tmp}-jobgrp-last                     >> ${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+      # 9.TB削除時間 10.作成時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step15.DBのTB削除履歴の作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step15.DBのTB削除履歴の作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      ssort -k1,3 ${tmp}-jobgrp-last                       |
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+      # 9.TB削除時間 10.作成時間
+      hejoin -k1,3 -v - ${tbld}/MSTCAPACITY_DATA_${IPsv}   >${tmp}-sabun
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+      # 9.作成時間
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step16.DBのTB削除外${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                            || { echo ${title} "NG" ${IPsv} "Step16.DBのTB削除外${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      mv ${tmp}-sabun ${tbld}/MSTCAPACITY_DATA_${IPsv}
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+      # 9.作成時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step17.DBのTB再作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step17.DBのTB再作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      ssort -k1,3 ${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS     |
+      # 1.IP 2.DB 3.TB 4.処理頻度 5.処理条件 6.区分 7.BK区分 8.削除区分
+      # 9.TB削除時間 10.作成時間
+      hejoin -k1,3 -v - ${tmpd}/MSTCAPACITY_DEL_${IPsv}    >${tmp}-del
+      # 1.IP 2.DB 3.TB 4.削除時間
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step18.DBの履歴しないDEL${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                       || { echo ${title} "NG" ${IPsv} "Step18.DBの履歴しないDEL${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      mv ${tmp}-del ${tmpd}/MSTCAPACITY_DEL_${IPsv}
+      # 1.IP 2.DB 3.TB 4.削除時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step19.DBの履歴しないDEL再作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step19.DBの履歴しないDEL再作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+    else
+      #差分無しの処理
+      echo ${title} "OK" ${IPsv} "Step12～19.DBの削除差分がありません" ${logfile} >> ${logdd}/${sday}
+    fi
+
+    awk '$6=="2"&&$8=="1"{print $2,$3,$5}' ${tbld}/MSTCAPACITY_DATA_${IPsv}|
+    # 1.DB 2.TB 3.処理条件
+    while read dbName tbName Condition; do
+      ConditionN=$(echo "${Condition}"|sed 's/　/ /g')
+      cat <<FIN  >${tmp}-sel-sql-del
+          DELETE FROM ${dbName}.dbo.${tbName}
+          WHERE ${ConditionN}
+FIN
+
+      # データ削除
+      cat ${tmp}-sel-sql-del                               |
+      jrun.jar -s${dbcon} -q-                              >${tmp}-jobgrp-del
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step20.DBの${tbName}のﾃﾞｰﾀ削除${content}" ${logfile} >> ${logdd}/${sday};}\
+                                   || { echo ${title} "NG" ${IPsv} "Step20.DBの${tbName}のﾃﾞｰﾀ削除${errcontent}" ${logfile}>> ${logdd}/${sday};continue ;}
+
+      if [ $(awk '$2=="'${dbName}'"&&$3=="'${tbName}'"&&$7=="2"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|rowc) -ne 0 ];then
+        rm ${sndd}/${IPsv}_${dbName}_${tbName}_${smin}
+        [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step21.DBの${tbName}のSND削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                     || { echo ${title} "NG" ${IPsv} "Step21.DBの${tbName}のSND削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+      fi
+    :;done
+ elif [ ${SVtype} == "PG" ]; then
+    awk '{print $2,$3,$4}' ${tmpd}/MSTCAPACITY_DEL_${IPsv} >${tmp}-file-del
+    # 1.DB 2.模式 3.TB
+    [ $? -eq 0 ]&& { echo ${title} "OK" ${IPsv} "Step22.PGの削除リスト${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                   || { echo ${title} "NG" ${IPsv} "Step22.PGの削除リスト${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+    :>${tmp}-jobgrp-last
+    if [ -s ${tmp}-file-del ];then
+      cat ${tmp}-file-del                                  |
+      # 1.DB 2.模式 3.TB
+      while read dbName schemaName tbName; do
+        dbconn=${IPsv}":"${dbName}":"${USER}":"${PASSWORD}
+        cat <<FIN  >${tmp}-sel-pg-drop
+        DROP TABLE "${schemaName}"."${tbName}"
+FIN
+
+        # データ削除
+        cat ${tmp}-sel-pg-drop                             |
+        jrun_pg.jar -P -s${dbconn} -q-                     >${tmp}-jobgrp-drop
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step23.PGの${tbName}削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                                      || { echo ${title} "NG" ${IPsv} "Step23.PGの${tbName}削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+        if [ $(awk '$2=="'${dbName}'"&&$3=="'${schemaName}'"&&$4=="'${tbName}'"&&$8=="2"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|rowc) -ne 0 ];then
+          rm ${sndd}/${IPsv}_${dbName}_${schemaName}_${tbName}_${smin}
+          [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step24.PGの${tbName}のSND削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                       || { echo ${title} "NG" ${IPsv} "Step24.PGの${tbName}のSND削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+        fi
+
+        #履歴
+        awk '$2=="'${dbName}'"&&$3=="'${schemaName}'"&&$4=="'${tbName}'"&&$7=="1"&&$9=="1"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|
+        # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分
+        # 9.削除区分 10.作成時間
+        hijoin -k1,4 - ${tmpd}/MSTCAPACITY_DEL_${IPsv}     |
+        # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分
+        # 9.削除区分 10.作成時間 11.削除時間
+        selcol -c1,9 -c11 -c10                             >>${tmp}-jobgrp-last
+        # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分
+        # 9.削除区分 10.TB削除時間 11.作成時間
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step25.PGのTB削除履歴${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                         || { echo ${title} "NG" ${IPsv} "Step25.PGのTB削除履歴${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+      :;done
+
+      ssort -k1,4@10 ${tmp}-jobgrp-last                    >>${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS
+      # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分 9.削除区分
+      # 10.TB削除時間 11.作成時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step26.PGのTB削除履歴の作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step26.PGのTB削除履歴の作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      ssort -k1,4 ${tmp}-jobgrp-last                       |
+      # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分
+      # 9.削除区分 10.TB削除時間 11.作成時間
+      hejoin -k1,4 -v - ${tbld}/MSTCAPACITY_DATA_${IPsv}   >${tmp}-sabun
+      # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分 9.削除区分
+      # 10.作成時間
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step27.PGのTB削除外${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                            || { echo ${title} "NG" ${IPsv} "Step27.PGのTB削除外${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      mv ${tmp}-sabun ${tbld}/MSTCAPACITY_DATA_${IPsv}
+      # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分 9.削除区分
+      # 10.作成時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step28.PGのTB再作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step28.PGのTB再作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      ssort -k1,4 ${tbld}/MSTCAPACITY_DATA_${IPsv}_HIS     |
+      # 1.IP 2.DB 3.模式 4.TB 5.処理頻度 6.処理条件 7.区分 8.BK区分 9.削除区分
+      # 10.TB削除時間 11.作成時間
+      hejoin -k1,4 -v - ${tmpd}/MSTCAPACITY_DEL_${IPsv}    >${tmp}-del
+      # 1.IP 2.DB 3.模式 4.TB 5.削除時間
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step29.PGの履歴しないDEL${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                                       || { echo ${title} "NG" ${IPsv} "Step29.PGの履歴しないDEL${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+
+      mv ${tmp}-del ${tmpd}/MSTCAPACITY_DEL_${IPsv}
+      # 1.IP 2.DB 3.模式 4.TB 5.削除時間
+      [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step30.PGの履歴しないDEL再作成${content}" ${logfile} >> ${logdd}/${sday} ; } \
+                   || { echo ${title} "NG" ${IPsv} "Step30.PGの履歴しないDEL再作成${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+    else
+      #差分無しの処理
+      echo ${title} "OK" ${IPsv} "Step23～30.PGの削除差分がありません" ${logfile} >> ${logdd}/${sday}
+    fi
+
+    awk '$7=="2"&&$9=="1"{print $2,$3,$4,$6}' ${tbld}/MSTCAPACITY_DATA_${IPsv}|
+    # 1.DB 2.模式 3.TB 4.処理条件
+    while read dbName schemaName tbName Condition; do
+      dbconn=${IPsv}":"${dbName}":"${USER}":"${PASSWORD}
+      ConditionN=$(echo "${Condition}"|sed 's/　/ /g')
+      cat <<FIN  >${tmp}-sel-pg-del
+      DELETE FROM "${schemaName}"."${tbName}"
+      WHERE ${ConditionN}
+FIN
+
+      # データ削除
+      cat ${tmp}-sel-pg-del                                |
+      jrun_pg.jar -P -s${dbconn} -q-                       >${tmp}-jobgrp-del
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step31.PGの${tbName}のﾃﾞｰﾀ削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                               || { echo ${title} "NG" ${IPsv} "Step31.PGの${tbName}のﾃﾞｰﾀ削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ;}
+
+      if [ $(awk '$2=="'${dbName}'"&&$3=="'${schemaName}'"&&$4=="'${tbName}'"&&$8=="2"' ${tbld}/MSTCAPACITY_DATA_${IPsv}|rowc) -ne 0 ];then
+        rm ${sndd}/${IPsv}_${dbName}_${schemaName}_${tbName}_${smin}
+        [ $? -eq 0 ] && { echo ${title} "OK" ${IPsv} "Step32.PGの${tbName}のSND削除${content}" ${logfile} >> ${logdd}/${sday} ; }\
+                     || { echo ${title} "NG" ${IPsv} "Step32.PGの${tbName}のSND削除${errcontent}" ${logfile} >> ${logdd}/${sday} ; continue ; }
+      fi
+    :;done
+  fi
+:;done
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hhmm}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

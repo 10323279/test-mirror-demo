@@ -1,0 +1,110 @@
+#!/bin/bash -xv
+#
+# DISTRI_TR_TOTRIAL.DAYSK.ORDER >>> 西友から発注確定CSV(非生鮮)
+#
+# Written by Zhang.Yan /Date: 20260325
+# Modifier by Zhang.Yan /Date: 20260611 (ログイン失敗再実行追加)
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+# 変数の定義
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${SMART_HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#gcloud run jobs execute tr-distri-totrial-daysk-order --region asia-northeast1 --wait
+
+KEYFILE="/home/creat/SYS/SYUTRPB/keyjson-seiyu-order.json"
+PROJECT_ID="seiyu-fresh-order-prod"
+REGION="asia-northeast1"
+JOB_NAME="tr-distri-totrial-daysk-order"
+
+# 最大リトライ回数
+MAX_RETRIES=3
+# リトライ前の待機秒数
+WAIT_SECONDS=30
+
+#実行部分
+execute_job() {
+    local attempt=$1
+    echo "Attempt #$attempt: Executing Cloud Run Job: $JOB_NAME ..."
+
+    EXEC_OUTPUT=$(gcloud run jobs execute "$JOB_NAME" --region "$REGION" --wait 2>&1)
+    EXIT_CODE=$?
+
+    if [ $EXIT_CODE -ne 0 ]; then
+        echo "Failed to start job execution."
+        echo "$EXEC_OUTPUT"
+        return 1
+    fi
+
+    if echo "$EXEC_OUTPUT" | grep -q "successfully completed"; then
+        echo "Job executed successfully!"
+        return 0
+    else
+        echo "Job execution failed or unknown status."
+        echo "$EXEC_OUTPUT"
+        return 1
+    fi
+}
+
+# -----------------------------
+# 再実行
+# -----------------------------
+for (( i=1; i<=$MAX_RETRIES; i++ )); do
+  gcloud auth activate-service-account --key-file="$KEYFILE"
+  gcloud config set project "$PROJECT_ID"
+
+    execute_job $i
+    RESULT=$?
+    if [ $RESULT -eq 0 ]; then
+        exit 0
+    else
+        if [ $i -lt $MAX_RETRIES ]; then
+            echo "Retrying in $WAIT_SECONDS seconds..."
+            sleep $WAIT_SECONDS
+        else
+            echo "Job failed after $MAX_RETRIES attempts."
+            exit 1
+        fi
+    fi
+done
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.END.${sday}
+
+# 終了
+exit 0

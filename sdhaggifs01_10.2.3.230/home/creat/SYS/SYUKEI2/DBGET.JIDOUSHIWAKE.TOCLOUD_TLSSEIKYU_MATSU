@@ -1,0 +1,149 @@
+#!/bin/bash -xv
+# 
+# DBGET.JIDOUSHIWAKE_TLSSEIKYU_MATSU >>　SQLからTLS請求実績取得すること_月末
+# Usage :DBGET.JIDOUSHIWAKE_TLSSEIKYU_MATSU <YYYYMMDD>
+#
+# Written by JiangLan  /Date: 20191008
+# Altered by: Jiang.Lan Date :20220126 集計Serverｸﾗｳﾄﾞ化
+
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    [ $# -ne 1 ] && exit -1
+    sday=$1
+fi
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+jbgrp=/SYUKEI2/LV3/ACC
+mstd=${jbgrp}/MISYUKINSHIWAKE/MST
+configfolder=TLSSEIKYU_DBTOSMART
+dataname=TLSHIKI
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rcvsd=/RCV/SEMAPHORE
+fmon=$(sdate $(sdate -m ${sday})m)
+dmon=$(sdate $(sdate -m ${sday})m/-1)
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT02
+
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+  rclone copy -v ${mstd}/${configfolder}/TLSSEIKYUCONFIG gs:${gcsd}/DBRCV/TLSSEIKYUMATSU/
+  #smart-cloud rclone
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  # 転送より、循環開始
+  cat ${mstd}/${configfolder}/TLSSEIKYUCONFIG  |
+  awk '$1!~/^#/'                                                    |
+  cln                                                               |
+  selrow -e '$1=="'${dataname}'"'                                |  
+  # 1.dataname 2.リカバリー回数 3.ip 4.db 5.user 6.passwd 7.connflg 8.format 9.sqlname 10.gettype 11.sakifile 12.dataretu  13.rcvd
+    while read dataname count ip db user passwd connflg format sqlname gettype sakifile dataretu rcvd ; do
+      cat ${mstd}/${configfolder}/${sqlname}                                    |
+      sed 's/${fmon}/'${fmon}'/g;'                                              |
+      sed 's/${dmon}/'${dmon}'/g;'                                              > $tmp-sqlscript
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT     
+ # 循環の回数はファイル(count)に設定する
+      for ((datacount=1;datacount<=${count};datacount++)) ; do
+        if [ ${gettype} -eq 1 ] ; then
+          cat $tmp-sqlscript                                                    |
+          dbget -C ${connflg} -d ${db} -f ${mstd}/${configfolder}/${format}     > ${tmp}-dbdata
+        elif [ ${gettype} -ne 1 ] ; then
+          jd2s.jar -s${ip}:${db}:${user}:${passwd} -q$tmp-sqlscript             > ${tmp}-dbdata
+        fi
+        # 結果判断
+        if [ $? -eq 0 ];then
+          # 転送成功
+          break
+        else
+          # 転送失敗
+          if [ ${datacount} -eq ${count} ] ; then
+            #転送が全部失敗した
+            ERROR_EXIT
+            break
+          else
+            #リカバリー
+            echo "${dataname} 第 ${datacount} 回リカバリー"
+            sleep 60s
+          fi
+        fi
+      : ; done
+
+      # 列数check
+      colc ${tmp}-dbdata                                                        |
+      #1.列
+      kuniq -k1          > $tmp-retu
+      #1.列
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+      retu=$(rowc $tmp-retu)
+      [ -z ${retu} ] && ERROR_EXIT
+
+      if [ ${retu} -eq 1 ];then
+        retucount=$(head -1 $tmp-retu)
+        [ -z ${retucount} ] && ERROR_EXIT
+      else
+        # 基準の列数と一緒にしないようにする
+        retucount=$((dataretu+1))
+        [ -z ${retucount} ] && ERROR_EXIT
+      fi
+
+      # 列数チェック
+      if [ ${retucount} -eq ${dataretu} -o ${retucount} -eq 0 ] ; then
+        # フォルダーを
+        cat ${tmp}-dbdata                                                       |
+        cln                                                                     |
+        ssort -k1,${dataretu}                                                   |
+        gzip  -f                                                                > ${rcvd}/${sakifile}_${dmon}.gz
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+        [ ! -e ${rcvsd} ] && mkdir -p ${rcvsd}
+        touch ${rcvsd}/${sakifile}
+        
+      else
+        ERROR_EXIT
+      fi
+
+      rclone copy -v ${rcvd}/${sakifile}_${dmon}.gz gs:${gcsd}/DBRCV/TLSSEIKYUMATSU/
+      #smart-cloud rclone
+      [ $? -eq 0 ] || ERROR_EXIT
+  : ; done
+  # 循環 END
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -Rf ${tmp}-* &> /dev/null
+echo exit 0
+exit 0

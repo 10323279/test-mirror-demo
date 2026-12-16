@@ -1,0 +1,86 @@
+#!/bin/bash -xv
+#DATAMASTER.MONTHOTB.CATEGORYPL_KEPINANDSYOMI >>>SmartかDBへ 欠品・賞味期限データ転送 カテゴリーPL自動化推進
+# Usage : <YYYYMMDD>
+
+# Written by:WenChunYan   /Date: 20191213
+#　
+# Alter by Wenchunyan /Date ：20220222 クラウド対応
+# 走行ログの記録
+HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS                          #IDC送信シールディレクトリ
+svname=otb1                               #cloudのサーバ名
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${svname}/SCPRCV
+
+if [ $# -eq 2 ];then
+    accountsmon=$1                        # 財務計上日
+    smon=${1:0:6}                         # 会計年月日
+    sday=$2                               # 実行日
+else
+    accountsmon=$(sdate thismonth/-1)01
+    sday=$(date +%Y%m%d)
+    smon=$(sdate thismonth/-1)
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部分
+#/////////////////////////////////////////////////////////////////////////
+
+##中継のPACERから情報をGCSへ転送
+rclone copy -v /PACER/LV3/SHELFLIFECHECK/SHELF_MID_CHECKINFO gs:${gcsd}/
+[ $? -ne 0 ] && exit 1
+
+#CLOULDのシール実行--欠品・賞味期限データ作成、GCSへ転送
+shl=IFMAKE.MONTHOTB.CATEGORYPL_KEPINANDSYOMI
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl} ${accountsmon} ${sday}
+[ $? -ne 0 ] && exit 1
+
+#DBへ転送 71:欠品データ転送 72:賞味期限① 73:賞味期限②
+shl=DISTRI_SQLSV.DAY.COMMON 
+${shld}/COMMON/${shl} 71
+[ $? -ne 0 ] && exit 1
+
+${shld}/COMMON/${shl} 72
+[ $? -ne 0 ] && exit 1
+
+${shld}/COMMON/${shl} 73
+[ $? -ne 0 ] && exit 1
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

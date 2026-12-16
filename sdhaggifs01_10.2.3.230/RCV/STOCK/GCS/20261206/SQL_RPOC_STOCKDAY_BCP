@@ -1,0 +1,3 @@
+exec Sp_Configure 'xp_cmdshell',1
+RECONFIGURE
+exec xp_cmdshell 'D:\zaiko_bcp\zaiko_day_bcpin.bat 20261206 18579928 ZAIKODAY_0001.20261206_0200.csv' 

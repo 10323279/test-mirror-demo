@@ -1,0 +1,16 @@
+select 
+	ProductCD,
+	DepartmentCD,
+	SubDeptCD,
+	VarietyCD,
+	ItemCD,
+	SubSegmentCD,
+	author,
+	maintainer,
+	registered,
+	modified
+from 
+	Products with(nolock)
+where 
+	modified>CONVERT(varchar,dateadd(DAY,-1,getdate()),111)
+        AND ProductCD <> ''

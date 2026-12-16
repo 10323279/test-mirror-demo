@@ -1,0 +1,271 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.INDEX_CONSTRUCTION_FOR_TABLE.JAN_DELETE.SMART >>> 業務サーバーのターブルのインデックス構築
+#
+# Usage : CHUPDATE_CLOCKED.INDEX_CONSTRUCTION_FOR_TABLE.JAN_DELETE.SMART
+#
+# Written by : fanyongxia / Date : 2026-03-18
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#時間帯、例えば：0100
+[ $# -eq 1 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE                          # ジョブグループ
+cloudshld=${HOME}/SYS/JANDELETE           #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+sday=$(date +%Y%m%d)                      #対象日
+ts=$(date +%Y%m%d%H%M%S)
+
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+ERROR_SQLCONN_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           echo $1
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+HHmm=$1
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+mkdir -p ${tbld}/DISTRI_LIST
+
+rowNum=$(zcat ${outd}/todo.gz|rowc)
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ ${rowNum} -gt 0 ] ; then
+    ##POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+    cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                     |
+    awk '($1!~/^#/){print $0}'                                                 >${tmp}-postgre
+    ## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    DBserver=$(cat ${tmp}-postgre|selcol -c1)
+    DBport=$(cat ${tmp}-postgre|selcol -c2)
+    database=$(cat ${tmp}-postgre|selcol -c3)
+    DBusr=$(cat ${tmp}-postgre|selcol -c4)
+    DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+
+    ### 該当時間帯のサーバーデータ
+    cat ${tbld}/SQL_GET/postgre_henimos_get_tb_list           |
+    PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -p ${DBport}  -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' ' |
+    awk '$1~/^'${HHmm}'/{print $0}'                                            >${tmp}-db_tb_list
+    #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+    #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+    if [ -s ${tmp}-db_tb_list ] ; then
+       ##SQLSERVER
+       # %以外テーブル
+       cat ${tmp}-db_tb_list                                    |
+       awk '{if($2=="DB" && $10!~/%$/){print $0}}'              |
+       selcol -c3,10                                            |
+       #1.サーバー名 2.サーバーIP 3.DB名 4.スキーマ 5.ユーザ 6.パスワード 7.ポート8.削除表
+       ssort -k1,3                                              |
+       kuniq -k1,7                                              >${tmp}-sqlserver_other_dbs
+       #1.サーバー名 2.サーバーIP 3.DB名 4.スキーマ 5.ユーザ 6.パスワード 7.ポート
+       [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+   
+       if [ -s ${tmp}-sqlserver_other_dbs ] ; then
+          >${tmp}-sqltable_db_in_tables
+          cat ${tmp}-sqlserver_other_dbs                           |
+          while read sakiName sakiSV sakidb sakiSchema usr psw port; do
+            cat ${tmp}-db_tb_list                                |
+            selrow -e '$4=="'${sakiSV}'"&&$5=="'${sakidb}'"'     |
+            selcol -c10                                          >${tmp}-db_other_tables
+            tmp_tables=$(sed "s/.*/'&'/" ${tmp}-db_other_tables | paste -sd, -)
+        
+            echo "${sakiName} ${sakiSV} ${sakidb} ${sakiSchema} ${usr} ${psw} ${port} ${tmp_tables}" >> ${tmp}-sqltable_db_in_tables
+            #1.サーバー名 2.サーバーIP 3.DB名 4.スキーマ 5.ユーザ 6.パスワード 7.ポート8.削除表(コンマ区切り)
+          done
+    
+          cat ${tmp}-sqltable_db_in_tables                                             |
+          while read sakiName sakiSV sakidb sakiSchema usr psw port sakiTables; do
+             # step1 check Stored Procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_CHECK_PRODUCE          >${tmp}-proc_exit_check
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_exit_check &> /dev/null
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             # step2 creat procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_CREATE_PRODUCE         |
+             sed 's/{DB_NAME}/'${sakidb}'/g'                                            |
+             sed 's/{SQL_DB_TABLES}/AND t.name IN ('${sakiTables}')/g'                  >${tmp}-proc_create
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_create &> /dev/null
+             [ $? -eq 0 ] || ERROR_EXIT
+
+             # step3 exec procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_EXEC_PRODUCE           >${tmp}-proc_exec
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_exec &> /dev/null
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             # step4 delete procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_DELETE_PRODUCE         >${tmp}-proc_delete
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_delete &> /dev/null
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             #成功後ファイル名をリストに追加する
+             echo ${sakiSV} ${sakidb} ${sakiSchema} ${sakiTable} ${ts} >> ${tbld}/DISTRI_LIST/"DB".DELETE_ONLY.${sday}."LIST"
+             [ $? -eq 0 ] || ERROR_EXIT
+          done
+       fi
+
+      # %テーブル
+      cat ${tmp}-db_tb_list                                    |
+      awk '{if($2=="DB" && $10~/%$/){print $0}}'               >${tmp}-sqltable_db_like_tables
+
+      if [ -s ${tmp}-sqltable_db_like_tables ] ; then
+         cat  ${tmp}-sqltable_db_like_tables  |
+         selcol -c3,10                        |
+         #1.サーバー名 2.サーバーIP 3.DB名 4.スキーマ 5.ユーザ 6.パスワード 7.ポート8.削除表(%)
+         while read sakiName sakiSV sakidb sakiSchema usr psw port sakiTable; do
+             # step1 check Stored Procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_CHECK_PRODUCE          >${tmp}-proc_exit_check
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_exit_check &> /dev/null
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             # step2 creat procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_CREATE_PRODUCE         |
+             sed 's/{DB_NAME}/'${sakidb}'/g'                                            |
+             sed "s/{SQL_DB_TABLES}/AND t.name like '"${sakiTable}"'/g"                  >${tmp}-proc_create
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_create &> /dev/null
+             [ $? -eq 0 ] || ERROR_EXIT
+
+             # step3 exec procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_EXEC_PRODUCE           >${tmp}-proc_exec
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_exec &> /dev/null
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             # step4 delete procedure
+             cat ${tbld}/SQL_PROC/PROC_DB_SQL_INDEX_CONSTRUCTION_DELETE_PRODUCE         >${tmp}-proc_delete
+             java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_delete &> /dev/null
+             [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+             #成功後ファイル名をリストに追加する
+             echo ${sakiSV} ${sakidb} ${sakiSchema} ${sakiTable} ${ts} >> ${tbld}/DISTRI_LIST/"DB".DELETE_ONLY.${sday}."LIST"
+             [ $? -eq 0 ] || ERROR_EXIT
+          done
+      fi
+
+      ##POSTGRE
+      #1.時間帯 2.サーバー区分 3.サーバー名 4.サーバーIP 5.DB名 6.スキーマ 7.ユーザ 8.パスワード
+      #9.ポート番号(PostgreSQLポート) 10.削除表 11.削除表JAN列 12.バックアップフラグ(1:バックアップ必須) 13.リンクサーバーの名称
+      cat ${tmp}-db_tb_list                                    |
+      awk '{if($2=="PG" && $10!~/%$/){print $0}}'              |
+      selcol -c3,5 -c7,9                                       |
+      #1.サーバー名 2.サーバーIP 3.DB名 4.ユーザ 5.パスワード 6.ポート番号(PostgreSQLポート)
+      ssort -k1,3                                              |
+      kuniq -k1,6                                              >${tmp}-pg_other_dbs
+      [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    
+      if [ -s ${tmp}-pg_other_dbs ] ; then
+          >${tmp}-sqltable_pg_in_tables
+          cat ${tmp}-pg_other_dbs                                  |
+          while read sakiName sakiSV sakidb usr psw port; do
+              cat ${tmp}-db_tb_list                                |
+              selrow -e '$4=="'${sakiSV}'"&&$5=="'${sakidb}'"'     |
+              selcol -c6 -c10                                      >${tmp}-pg_other_tables
+              #1.スキーマ 2.削除表
+              tmp_tables=$(sed "s/\(.*\) \(.*\)/'\1.\2'/" ${tmp}-pg_other_tables | paste -sd, -)
+
+              echo "${sakiName} ${sakiSV} ${sakidb} ${usr} ${psw} ${port} ${tmp_tables}" >> ${tmp}-sqltable_pg_in_tables
+              #1.サーバー名 2.サーバーIP 3.DB名 4.ユーザ 5.パスワード 6.ポート番号(PostgreSQLポート) 7.削除表(schema.table)
+          done
+    
+          echo "PG %以外テーブル:#######################"
+          cat ${tmp}-sqltable_pg_in_tables     |
+          while read sakiName sakiSV sakidb usr psw port sakiTables; do
+             if [ ${port} == "5432" ]; then
+               #　変量の振替
+               cat ${tbld}/SQL_PROC/PROC_PG_SQL_INDEX_CONSTRUCTION                                     |
+               sed "s/{SQL_DB_TABLES}/ and ns.nspname||'.'||t.relname in("${sakiTables}")/g"           >${tmp}-proc_index_update_in
+               [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+               retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_index_update_in &> /dev/null
+               [ $? -eq 0 ] || ERROR_EXIT
+
+                #成功後ファイル名をリストに追加する
+               echo ${sakiSV} ${sakidb} ${sakiTables} ${ts} >> ${tbld}/DISTRI_LIST/"PG".DELETE_ONLY.${sday}."LIST"
+               [ $? -eq 0 ] || ERROR_EXIT 
+             #else
+              # echo "5432以外サーバー除外："${sakiName} ${sakiSV} ${sakidb} ${port} "${sakiSchema}.${sakiTable}"
+             fi
+           done
+      fi
+
+      cat ${tmp}-db_tb_list                                    |
+      awk '{if($2=="PG" && $10~/%$/){print $0}}'               >${tmp}-sqltable_pg_like_tables
+
+      echo "PG %テーブル:#######################"
+      if [ -s ${tmp}-sqltable_pg_like_tables ] ; then
+          cat  ${tmp}-sqltable_pg_like_tables  |
+          selcol -c3,10                        |
+          while read sakiName sakiSV sakidb sakiSchema usr psw port sakiTable; do
+             if [ ${port} == "5432" ]; then 
+                 strTable="${sakiSchema}.${sakiTable}"
+                 #　変量の振替
+                 cat ${tbld}/SQL_PROC/PROC_PG_SQL_INDEX_CONSTRUCTION                                     |
+                 sed "s/{SQL_DB_TABLES}/ and ns.nspname||'.'||t.relname like'"${strTable}"'/g"           >${tmp}-proc_index_update_like
+                 [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+                 retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${sakiSV}:${sakidb}:${usr}:${psw} -q${tmp}-proc_index_update_like &> /dev/null
+                 [ $? -eq 0 ] || ERROR_EXIT
+
+                 #成功後ファイル名をリストに追加する
+                 echo ${sakiSV} ${sakidb} ${sakiTables} ${ts} >> ${tbld}/DISTRI_LIST/"PG".DELETE_ONLY.${sday}."LIST"
+                 [ $? -eq 0 ] || ERROR_EXIT
+             #else
+                 #echo "5432以外サーバー除外："${sakiName} ${sakiSV} ${sakidb} ${port} "${sakiSchema}.${sakiTable}"
+             fi
+           done
+      fi
+
+   fi
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0
+

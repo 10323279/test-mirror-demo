@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_GET.SYSTEM >>DBからLV1データ作成
+# Usage : ETLCOMMON_DISTRI_GET.SYSTEM
+#
+# Written by zheng.jihui /Date : 2017/10/12
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+para=$1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sday=$(date +%Y%m%d)                                 # 処理日
+hour=$(date +%H%M)                                   # 処理時刻
+tbld=/ETLCOMMON/TBL                                   # 共通テーブルディレクトリ
+ts=$(date +%Y%m%d%H%M%S)
+gcsd=//snd-trc-dwh-dev/SDHSUMSMT03/DBSEND/ETLCOMMON
+gcsdrcv=//snd-trc-dwh-dev/SDHSUMSMT03/DBRCV/ETLCOMMON
+rcvd=/RCV/GCS/SDHSUMSMT03/ETLCOMMON
+send=/SND/GCS/SDHSUMSMT03/ETLCOMMON
+shld=ETLCOMMON_DISTRI_GET.SYSTEM
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${ts}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${ts}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+rclone copy -v gs:${gcsd}/*${shld}*-list ${rcvd}/
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+if [ -s ${rcvd}/*-list ] ; then
+   #cat $tmp-list   |
+   while read mst mstdir enddir server db user password sqlfile nkfFlag; do
+      #ファイル名称
+      filename=$mst
+
+      rclone copy -v gs:${gcsd}/SQL_GET/${sqlfile} ${rcvd}/SQL_GET/
+      [ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+       
+      cat ${rcvd}/SQL_GET/${sqlfile}                                            |
+#      jd2s.jar -s${server}:${db}:${user}:${password} -q -       >${mstdir}/${filename}.${sday}
+      if [ ${nkfFlag} -eq 1 ] ; then
+        jd2s.jar -s${server}:${db}:${user}:${password} -q -       >${send}/${mstdir}/${filename}
+      else
+        jd2s.jar -s${server}:${db}:${user}:${password} -q -                    |
+        /ETLCOMMON/nkf -wLu -d   >${send}/${mstdir}/${filename}
+        #sed 's/〜/～/g' >${mstdir}/${filename}
+      fi  
+
+      rclone copy -v ${send}/${mstdir}/${filename} gs:${gcsdrcv}/${mstdir}/
+      [ $? -eq 0 ] || ERROR_EXIT "cloud転送失敗した"
+                          
+   :; done < $tmp-list
+else
+  ERROR_EXIT
+fi
+
+#転送後、ファイルはSTOCKへ移動
+mkdir -p /RCV/STOCK/GCS/${sday}
+mkdir -p /SND/STOCK/GCS/${sday}
+mv ${rcvd}/*${shld}*-list /RCV/STOCK/GCS/${sday}/
+[ $? -eq 0 ] || ERROR_EXIT
+ 
+#gcsからファイル削除
+rclone delete -v gs:${gcsd}/*${shld}*-list
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ -s ${rcvd}/*-list ] ; then
+   #cat $tmp-list   |
+   while read mst mstdir enddir server db user password sqlfile nkfFlag; do
+      mkdir -p /SND/STOCK/GCS/${sday}/${mstdir}
+      mkdir -p /SND/STOCK/GCS/${sday}/SQL_GET/
+      mv ${send}/${mstdir}/${filename} /SND/STOCK/GCS/${sday}/${mstdir}/
+      [ $? -eq 0 ] || ERROR_EXIT 
+      mv ${rcvd}/SQL_GET/${sqlfile} /SND/STOCK/GCS/${sday}/SQL_GET/
+      [ $? -eq 0 ] || ERROR_EXIT 
+
+      rclone delete -v gs:${gcsdrcv}/${mstdir}/${filename}
+      [ $? -eq 0 ] || ERROR_EXIT 
+      rclone delete -v gs:${gcsd}/SQL_GET/${sqlfile}
+      [ $? -eq 0 ] || ERROR_EXIT 
+
+   :; done < $tmp-list
+else
+  ERROR_EXIT
+fi
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${ts}
+
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

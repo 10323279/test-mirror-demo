@@ -1,0 +1,1 @@
+delete from {DB_DATABASE}.{DB_SCHEMA}.{DB_TABLE} where {DB_COLUMN} in ({JAN_STR});

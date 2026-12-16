@@ -1,0 +1,23 @@
+#FTP定時起動
+45 6 * * * /etc/init.d/vsftpd restart
+
+#仕入検証用
+#30 08 * * * /home/creat/WKSHL/SYUKEI_CHECK_SIRE.ZAIMU
+
+#仕入生鮮用
+30 05 * * * /home/creat/SYS/DISTRI_SYUKEI.DAYSK.SYIRE
+
+#売変生鮮用
+30 11 * * * /home/creat/SYS/DISTRI_SYUKEI.DAYSK.BAIHEN
+
+#仕入異常伝票検索
+#00 14 * * * /home/creat/WKSHL/sire_diff_denpyo_check
+#00 17 * * * /home/creat/WKSHL/sire_diff_denpyo_check
+#00 23 * * * /home/creat/WKSHL/sire_diff_denpyo_check
+
+#容量対応
+00 10 * * * /home/creat/SYS/CLEAR.DAY.SYSTEMMENTE
+00 11 * * * /home/creat/SYS/CLEAR_SYUKEI5.DAY.FILEDEL
+
+#SPAIへ仕入明細データを転送する
+00 03 * * * /home/creat/SYS/DISTRI_TOSPAI.DAYSK.ALLSIRE_MEISAI

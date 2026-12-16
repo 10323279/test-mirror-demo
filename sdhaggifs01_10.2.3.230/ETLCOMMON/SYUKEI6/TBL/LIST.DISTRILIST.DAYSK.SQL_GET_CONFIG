@@ -1,0 +1,9 @@
+#1.key       2.マスタ名   3.DBタイプ(PG/MS)  4.IP         5.FORT 6.データベース名 7.ユーザー8.パスワード 9.SQL分
+_ SN_INSTRUCTION SQL                 10.2.2.147 1433   ShelfPowerDB     manager  __REDACTED__           SQL_SN_INSTRUCTION
+_ SN_INSTRUCTIONDETAIL SQL                 10.2.2.147  1433   ShelfPowerDB     manager  __REDACTED__           SQL_SN_INSTRUCTIONDETAIL
+_ SN_INSTRUCTIONNEWPROINFO SQL                 10.2.2.147  1433   ShelfPowerDB     manager  __REDACTED__           SQL_SN_INSTRUCTIONNEWPROINFO
+_ SN_INSTRUCTIONNEWPROSHELF SQL                 10.2.2.147  1433   ShelfPowerDB     manager  __REDACTED__            SQL_SN_INSTRUCTIONNEWPROSHELF
+_ SN_INSTRUCTIONCUTPROINFO SQL                 10.2.2.147  1433   ShelfPowerDB     manager  __REDACTED__            SQL_SN_INSTRUCTIONCUTPROINFO
+_ SN_INSTRUCTIONCUTPROSHELF SQL                 10.2.2.147  1433   ShelfPowerDB     manager  __REDACTED__            SQL_SN_INSTRUCTIONCUTPROSHELF
+_ MST_SHELFNAME_GOMA SQL                 10.2.2.147 1433   ShelfPowerDB     manager  __REDACTED__           SQL_MST_SHELFNAME_GOMA
+_ MST_SHELF_GOMA SQL                 10.2.2.147 1433   ShelfPowerDB     manager  __REDACTED__           SQL_MST_SHELF_GOMA

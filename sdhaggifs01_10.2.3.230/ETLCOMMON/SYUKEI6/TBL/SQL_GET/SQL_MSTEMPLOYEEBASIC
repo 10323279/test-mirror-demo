@@ -1,0 +1,42 @@
+SELECT 
+    RIGHT(REPLICATE('0',9)+CAST(EmployeeManagementID AS VARCHAR),9) AS EmployeeManagementID
+    ,RIGHT(REPLICATE('0',10)+CAST(EmployeeCode AS VARCHAR),10) AS EmployeeCode
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(EmployeeName,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(EmployeeName)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS EmployeeName
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(EmployeeName_tongue,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(EmployeeName_tongue)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS EmployeeName_tongue
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(EmployeeName_syllabary,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(EmployeeName_syllabary)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS EmployeeName_syllabary
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(EmployeeName_syllabary_tongue,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(EmployeeName_syllabary_tongue)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS EmployeeName_syllabary_tongue
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(EmployeeName_English,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(EmployeeName_English)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS EmployeeName_English
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(EmployeeSex,''))))=0 THEN '_' ELSE LEFT(CAST(EmployeeSex AS VARCHAR),1) END AS EmployeeCode
+    ,CASE WHEN ISNULL(CAST(Retirement_day AS VARCHAR),'_')='_' THEN '99999999' ELSE CONVERT(VARCHAR,Retirement_day,112) END AS Retirement_day
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Retirement_division,''))))=0 THEN '_' ELSE CAST(Retirement_division AS VARCHAR) END AS Retirement_division
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Employment_title,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(Employment_title,' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Employment_title
+    ,CASE WHEN ISNULL(cast(Affiliated_company AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Affiliated_company AS VARCHAR),5) END AS Affiliated_company
+    ,CASE WHEN ISNULL(cast(Management1 AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Management1 AS VARCHAR),5) END AS Management1
+    ,CASE WHEN ISNULL(cast(Management2 AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Management2 AS VARCHAR),5) END AS Management2
+    ,CASE WHEN ISNULL(cast(Belonging AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Belonging AS VARCHAR),5) END AS Belonging
+    ,CASE WHEN ISNULL(cast(Division AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Division AS VARCHAR),5) END AS Division
+    ,CASE WHEN ISNULL(cast(Official_position AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Official_position AS VARCHAR),5) END AS Official_position
+    ,CASE WHEN ISNULL(cast(Format AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Format AS VARCHAR),5) END AS Format
+    ,CASE WHEN ISNULL(cast(Branch AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Branch AS VARCHAR),5) END AS Branch
+    ,CASE WHEN ISNULL(cast(Area AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Area AS varchar),5) END AS Area
+    ,CASE WHEN ISNULL(cast(Employee_division AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(Employee_division as varchar),5) END AS Employee_division
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Duty,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(Duty)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Duty
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Remarks1,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(Remarks1,' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Remarks1
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Remarks2,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(Remarks2,' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Remarks2
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Mail_address,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(Mail_address)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Mail_address
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Mail_ID,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(Mail_ID)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Mail_ID
+    ,CASE WHEN ISNULL(cast(Registration_day AS VARCHAR),'_')='_' THEN '99999999999999' ELSE REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Registration_day,120),' ',''),'-',''),':','') END AS Registration_day
+    ,CASE WHEN ISNULL(cast(Registration_charge AS VARCHAR),'_')='_' THEN '_' ELSE cast(Registration_charge as VARCHAR) END AS Registration_charge
+    ,CASE WHEN ISNULL(cast(Update_day AS VARCHAR),'_')='_' THEN '99999999999999' ELSE REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Update_day,120),' ',''),'-',''),':','') END AS Update_day
+    ,CASE WHEN ISNULL(cast(Update_charge AS VARCHAR),'_')='_' THEN '_' ELSE cast(Update_charge as VARCHAR) END AS Update_charge
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Belonging_Telephone_number,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(Belonging_Telephone_number)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Belonging_Telephone_number
+    ,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Belonging_FAX_number,''))))=0 THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(Belonging_FAX_number)),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Belonging_FAX_number
+    ,CASE WHEN ISNULL(cast(AttrDepartment AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(AttrDepartment AS VARCHAR),5) END AS AttrDepartment
+    ,CASE WHEN ISNULL(cast(AttrStore AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(AttrStore AS VARCHAR),5) END AS AttrStore
+    ,CASE WHEN ISNULL(cast(AttrSection AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(AttrSection AS VARCHAR),5) END AS AttrSection
+    ,CASE WHEN ISNULL(cast(AttrDivision AS VARCHAR),'_')='_' THEN '_' ELSE RIGHT(replicate('0',5)+cast(AttrDivision AS VARCHAR),5) END AS AttrDivision
+FROM
+    Repl_dbEmployee.dbo.mstEmployeeBasic
+ORDER BY
+    RIGHT(REPLICATE('0',9)+CAST(EmployeeManagementID AS VARCHAR),9) ASC,
+    RIGHT(REPLICATE('0',10)+CAST(EmployeeCode AS VARCHAR),10) ASC

@@ -1,0 +1,44 @@
+DELETE FROM SCHEMA.suppliers AS bpi
+WHERE EXISTS(
+             SELECT *
+             FROM rcv_coresaver.wrk_suppliers  wdi
+             WHERE bpi.suppliercd = wdi.suppliercd
+);
+
+INSERT INTO SCHEMA.suppliers
+SELECT
+        suppliercd
+	,suppliername
+	,suppliername_read
+	,suppliername_abbr
+	,countrycd
+	,statecd
+	,postalcd
+	,municipality
+	,municipality_read
+	,streetaddress
+	,streetaddress_read
+	,tel
+	,fax
+	,headofficecd
+	,groupcd
+	,totalcd
+	,memo
+	,status
+	,sliptype
+	,ordertype
+	,deliverytype
+	,reservationtype
+	,rebatetype
+	,eosfiletype
+	,editype
+	,edifilename
+	,feetype
+	,author
+	,maintainer
+	,registered
+	,modified
+FROM
+    rcv_coresaver.wrk_suppliers
+WHERE
+    delflag = 0 ;

@@ -1,0 +1,78 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.DAYSK.DISTRI_POC_KENPINSCAN.SMART>>>バーコード検品スキャン（スマクラ）データ転送
+# Usage : DATAMASTER.DAYSK.DISTRI_POC_KENPINSCAN.SMART
+# 
+# Written by Zhang.yunfeng /Date : 20240524
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+cloudshld=/home/creat/SYS                 #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS                          #IDC送信シールディレクトリ
+svname=sdhsumsmt02                        #cloudのサーバ名
+sday=$(date +%Y%m%d)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    unlock -f /tmp/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+
+# 起動時に既に同一ループシェルが起動している時は起動しない
+lock -f /tmp/$(basename $0)_${sday}.${HOSTNAME}.LOCK -t 1
+lock_status=$?
+if [ ${lock_status} == 0 ];then
+   echo "lock is sucess"
+elif [ ${lock_status} == 2 ];then
+   echo "locking!quit!"
+   exit 0
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# CLOULDのシール実行
+shl=DISTRI_TOPOC.DAYSK.KENPINSCAN.SMART
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#IDC日別バーコード検品スキャンデータ転送
+shl=DISTRI_POC.DAY.ZAIKO_KENPINSCAN.SMART
+${shld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 制御解除（異常処理と終了前）
+unlock -f /tmp/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

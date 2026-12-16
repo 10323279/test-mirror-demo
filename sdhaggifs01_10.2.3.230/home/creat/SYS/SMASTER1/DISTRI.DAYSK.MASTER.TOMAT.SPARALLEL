@@ -1,0 +1,127 @@
+#!/bin/bash -xv
+#
+# PJ       : (MD)自動発注基盤再構築_マスタデータ転送
+# 処理名    : DISTRI.DAYSK.MASTER.TOMAT.SPARALLEL >>> SMARTサーバーへLV3データ送信の共通処理
+# Usage    : DISTRI.DAYSK.MASTER.TOMAT.SPARALLEL
+#
+# Author   : You.Yuanbao / Date : 2018-07-05
+# Alter    ： Yin.xuemei   /Date ： 2018-10-10
+# Comment  : マスタ5次、個店より調達基準作成するために新規開発
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+sndMoto=$1   # 送信元パースfile
+sndType=$2   # 送信先区分(JB/IP)
+sndJbIp=$3   # 送信先JB/IP
+sndSaki=$4   # 送信先パースfile
+sndSemp=$5   # 送信先セマフォンパス
+sndKind=$6   # 転送方式(SCP/RSYNC)
+sndDate=$7   # 処理日付
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+jobgroup=SMASTER1
+lv3d=/${jobgroup}/LV3
+tbld=/${jobgroup}/TBL
+sday=${sndDate}
+loopCnt=4                           # 失敗時の最大Loop回数（４だけど、実は3回）
+waitTim=300                         # 指定時間(秒)待って、次の実行開始する
+title=$(echo ${sndMoto} ${sndType} ${sndKind} ${sndJbIp})
+# 1.送信元パース 2.送信先区分(JB/IP) 3.転送方式(SCP/RSYNC) 4.送信先JB/IP
+logfile=$(echo /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$)
+# 異常発生する時、調査のため、logfile情報を追加する
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+:> ${tmp}-runHistory
+:> ${tmp}-semp
+[ -d ${tbld}/DISTRI_LOG ] || mkdir -p ${tbld}/DISTRI_LOG
+sndData=$(echo ${sndSaki} | sed 's/\// /g' | cln | selcol -c3)
+semData=${sndData}.${sday}
+
+### メッセージ定義
+errData="データファイル送信失敗"
+errSemp="セマフォンファイル送信失敗"
+msgOK="データ送信成功"
+
+# タイプにより転送
+#if [ $(svctl -job ${jobgroup} -host ${HOSTNAME} -print msflg ) == "M" ] ; then
+    if [ ${sndType} == "JB" ]; then
+        :> ${tmp}-error
+        svctl -ctrl C -job ${sndJbIp} -print host 2>/dev/null                       |
+        while read subSV; do
+            if [ ${sndKind} == "SCP" ]; then
+                # 送信先にデータ転送
+                retry -r${loopCnt} -w${waitTim} 'scp '${sndMoto}' creat@'${subSV}':'${sndSaki}' < /dev/null'
+                [ $? -eq 0 ] && { retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-semp creat@'${subSV}':'${sndSemp}'/'${semData}' < /dev/null' ; 
+                                  [ $? -eq 0 ] || { echo ${sndMoto} "IP" ${subSV} ${sndSaki} ${sndSemp} ${sndKind} ${sndDate}            >> ${tbld}/DISTRI_ERR_RESULT_TOMAT ; 
+                                                    echo ${sndMoto} ${subSV} "ERROR" >> ${tmp}-error ; 
+                                echo ${title} ${subSV} ${sndSaki} ${errSemp} "NG" ${logfile}                         >> ${tbld}/DISTRI_LOG/${sday} ; 
+                                                    continue ; } ; } \
+                             || { echo ${sndMoto} "IP" ${subSV} ${sndSaki} ${sndSemp} ${sndKind} ${sndDate}                              >> ${tbld}/DISTRI_ERR_RESULT_TOMAT ; 
+                                  echo ${sndMoto} ${subSV} "ERROR" >> ${tmp}-error ; 
+                                  echo ${title} ${subSV} ${sndSaki} ${errData} "NG" ${logfile}                                           >> ${tbld}/DISTRI_LOG/${sday} ; 
+                                  continue ; }
+            else
+                continue;
+            fi
+        :;done
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        [ -s ${tmp}-error ] && ERROR_EXIT
+        # ジョブグループ単位送信成功ログ記録
+        echo ${title} "OBJSV" ${sndSaki} ${msgOK} "OK" ${logfile}                                                                        >> ${tbld}/DISTRI_LOG/${sday}
+    elif [ ${sndType} == "IP" ]; then
+        if [ ${sndKind} == "SCP" ]; then
+            # 送信先にデータ転送
+            retry -r${loopCnt} -w${waitTim} 'scp '${sndMoto}' creat@'${sndJbIp}':'${sndSaki}' < /dev/null'
+            [ $? -eq 0 ] && { retry -r${loopCnt} -w${waitTim} 'scp '${tmp}'-semp creat@'${sndJbIp}':'${sndSemp}'/'${semData}' < /dev/null' ; 
+                              [ $? -eq 0 ] || { echo ${sndMoto} ${sndType} ${sndJbIp} ${sndSaki} ${sndSemp} ${sndKind} ${sndDate}        >> ${tbld}/DISTRI_ERR_RESULT_TOMAT ; 
+                                                echo ${title} "_" ${sndSaki} ${errSemp} "NG" ${logfile}                                  >> ${tbld}/DISTRI_LOG/${sday} ; 
+                                                ERROR_EXIT ; } ; } \
+                         || { echo ${sndMoto} ${sndType} ${sndJbIp} ${sndSaki} ${sndSemp} ${sndKind} ${sndDate}                          >> ${tbld}/DISTRI_ERR_RESULT_TOMAT ; 
+                              echo ${title} "_" ${sndSaki} ${errData} "NG" ${logfile}                                                    >> ${tbld}/DISTRI_LOG/${sday} ; 
+                              ERROR_EXIT ; }
+            # ジョブグループ単位送信成功ログ記録
+            echo ${title} "_" ${sndSaki} ${msgOK} "OK" ${logfile}                                                                        >> ${tbld}/DISTRI_LOG/${sday}
+        else
+            continue;
+        fi
+    else
+        continue;
+    fi
+#fi
+#////////////////////////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-* &>/dev/null
+exit 0

@@ -1,0 +1,96 @@
+#!/bin/bash
+#
+# jwtcheck >>> Tokenの検証
+#
+# Written by TRE.star Date: 13 Oct.2021
+#
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+### 説明Func
+PRINT_HELP_AND_EXIT(){
+    echo -e "Usage : jwtcheck [OPTIONS] <-t token>"
+    echo -e "    eg: jwtcheck -t token"
+    echo -e " "
+    echo -e "用途 : JWT認証 \n"
+    echo -e "Options : "
+    echo -e "    -t  token \n"
+    echo -e "Result : "
+    echo -e "    0: 認証OK"
+    echo -e "    0以外: 認証NG"
+    echo -e " "
+    echo -e "Version : v1.0"
+    echo -e "環境依頼 : /secrets/.jwt-credientials.jsonが必要"
+    exit 1
+}
+
+### エラーFunc
+PRINT_RESPONSE(){
+    echo "Content-type:text/html;charset=UTF-8"
+    echo "Status:412"
+    echo ""
+}
+
+### パラメータ処理
+while getopts "t:-help" opt; do
+    case "$opt" in
+    t) token=${OPTARG} ;;
+    -help) PRINT_HELP_AND_EXIT ;;
+    esac
+done
+
+### パラメータチェック
+if [ -z "${token}" ] ; then
+    PRINT_HELP_AND_EXIT
+fi
+
+### secret
+if [ -e /secrets/.jwt-credientials.json ] ; then
+    secret=$(jq -r ".jwt_secret" /secrets/.jwt-credientials.json)
+else
+    PRINT_RESPONSE
+    echo "/secrets/.jwt-credientials.jsonはありません"
+    exit 1
+fi
+
+#////////////////////////////////////////////////////////////////
+# 処理部
+#///////////////////////////////////////////////////////////////
+### 1 Header
+jwt_header=$(echo ${token} |sed 's/\./ /g' |awk '{print $1}')
+
+### 2 Payload
+jwt_payload=$(echo ${token} |sed 's/\./ /g' |awk '{print $2}')
+payload=$(echo ${jwt_payload} |awk '{len=length($0); padding=(len%4==0?0:4-len%4); print $0substr("====",0,padding)"Cg=="}' |base64 -d)
+exp=$(echo ${payload} |jq -r ".exp")
+
+### 3 Signature
+jwt_signature=$(echo ${token} |sed 's/\./ /g' |awk '{print $3}')
+
+### 4.check
+### Base64 URL Encode the HMAC SHA256 Digest (Output in Binary)
+check_signature=$(echo -n ${jwt_header}.${jwt_payload} |openssl dgst -sha256 -hmac ${secret} -binary |\
+        openssl base64 -e -A |sed s/\+/-/g |sed 's/\//_/g' |sed -E s/=+$//)
+
+nowtime=$(date +%Y%m%d%H%M%S)					# 当前时间
+exp_date=$(date -d @"${exp}" +%Y%m%d%H%M%S)			# 过期时间
+
+if [ ${jwt_signature} == ${check_signature} ] ; then
+    if [ ${exp_date} -ge ${nowtime} ] ; then
+	echo 0
+    else
+	PRINT_RESPONSE
+	echo "JWT作成時間がタイムアウト"
+	echo 1
+    fi
+else
+    PRINT_RESPONSE
+    echo "JWT認証NG"
+    echo 1
+fi
+
+#////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////
+exit 0

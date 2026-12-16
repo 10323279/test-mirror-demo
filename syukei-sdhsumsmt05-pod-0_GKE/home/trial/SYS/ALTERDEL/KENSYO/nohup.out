@@ -1,0 +1,286 @@
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE.20160503_115659_14205
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160503_134311_18462
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160504_215016_19270
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_134004_3342
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_141121_3999
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_141333_4090
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_141547_4287
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_185232_12692
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_185438_12791
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160505_200539_13360
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160531_101636_2754
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160601_110202_31940
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
+#!/bin/bash -xv
+# 集計サーバ検証用
+# Written by Qin.Qingwei  /Date: 20160321
+# 走行ログの記録
+HOME=/home/creat
++ HOME=/home/creat
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.FUKYU.SIRE_BK.20160601_122635_6612
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+basename $0
+++ basename ./DATAMASTER.FUKYU.SIRE_BK
+date +%Y%m%d
+++ date +%Y%m%d
+date +%H%M%S
+++ date +%H%M%S

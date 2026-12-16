@@ -1,0 +1,26 @@
+nohup: 入力を無視します
+#!/bin/bash -xv
+#
+# DATAMASTER.POD_GET_JAN.JAN_DELETE.SMART >>> Hinemos削除商品選定
+#
+# Usage : DATAMASTER.POD_GET_JAN.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
++ HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+++ basename ./DATAMASTER.POD_GET_JAN.JAN_DELETE.SMART
+++ date +%Y%m%d
+++ date +%H%M%S
++ echo /home/creat/LOG/LOG.DATAMASTER.POD_GET_JAN.JAN_DELETE.SMART.20260311_105014_27794
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
++ exec
+++ basename ./DATAMASTER.POD_GET_JAN.JAN_DELETE.SMART
+++ date +%Y%m%d
+++ date +%H%M%S
+CHUPDATE_CLOCKED.SDHSUMSMT04.ZAIKO.JAN_DELETE.SMART exit 0
+CHUPDATE_CLOCKED.GET_ACTIVE_JAN.TOGCS.SMART exit 0
+CHUPDATE_CLOCKED.GETDATA_FROMGCS.SMART exit 0
+DATAMASTER.POD_GET_JAN.JAN_DELETE.SMART exit 0

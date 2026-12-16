@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+# recommend_salesHistory.system >>売上トラン明細データ処理
+#
+# LOG.recommend_salesHistory.system <YYYYmmdd>
+#
+# Written by sha.sha /Date: 26 Aug 2020
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+mst=/SYUKEI3/LV3/DAILY_DAY_D
+mstHead=/SYUKEI3/LV3/DAILY_DAY_H
+filenameSend=salesHistory
+filenameSendSale=sales
+ysday=$(sdate ${sday}/-1)
+sdaySend=/SYUKEI3/LV3/recommend_system/SEND
+salesSend=/SYUKEI3/LV3/recommend_system/SEND/${filenameSend}
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/RECOMMEND
+
+#走行ログの記録
+echo  "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  exit 1
+}
+
+#/////////////////////////////////////////////////////////////////////////
+# 業務開始
+#/////////////////////////////////////////////////////////////////////////
+# salesHistory一時フォルダ削除
+rm -rf ${salesSend}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# salesHistory一時フォルダ作成
+mkdir -p ${salesSend}
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.取引明細番号 7.財務計上日 8.計上会社CD
+# 9.売上日時 10.JAN 11.税区分 12.ラインCD 13.部門CD 14.ミニ部門CD 15.品種CD 16.品目CD
+# 17.原単価 18.売単価 19.原価額 20.売上数量 21.売上金額 22.税金額 23.売価変更タイプ 24.値割数量
+# 25.値割金額 26.システムロス金額 27.レジラインCD 28.レジ部門CD 29.レジ原単価 30.レジ売単価 31.ベンダーCD
+# 32.単品ポイント 33.部門倍率ポイント 34.更新日時
+if [ -d ${mst}/${ysday} ] ;then
+  :>${tmp}-sales
+  ls ${mst}/${ysday}/*.gz            |
+  tov                                |
+  while read file;do
+    filename=$(echo ${file} | sed 's/\// /g' | awk '{print $5}')
+    branch=$(echo ${filename: 0: 4})
+
+    # 店舗別フォルダ作成
+    mkdir -p ${salesSend}/${ysday}
+    mkdir -p ${salesSend}/${ysday}/${branch}
+
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.営業日 6.取引明細番号 7.財務計上日 8.計上会社CD
+    # 9.売上日時 10.JAN 11.税区分 12.ラインCD 13.部門CD 14.ミニ部門CD 15.品種CD 16.品目CD
+    # 17.原単価 18.売単価 19.原価額 20.売上数量 21.売上金額 22.税金額 23.売価変更タイプ 24.値割数量
+    # 25.値割金額 26.システムロス金額 27.レジラインCD 28.レジ部門CD 29.レジ原単価 30.レジ売単価 31.ベンダーCD
+    # 32.単品ポイント 33.部門倍率ポイント 34.更新日時　35.更新時間
+    zcat ${file}                   |
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.売上数量 6.売上金額
+    selcol -c1,4 -c20,21           |
+    ssort -k1,4                    >${tmp}-salesD
+    cat ${tmp}-salesD              |
+    sumup -k1,4 -c6                >${tmp}-salesPrice
+     # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号  5.売上金額合計
+    cat ${tmp}-salesD              |
+    kcount -k1,4                   >${tmp}-salesItemCount
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号  5.アイテムカウント
+    hijoin -k1,4 ${tmp}-salesItemCount ${tmp}-salesPrice >${tmp}-salesDetail
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号  5.アイテムカウント 6.売上金額合計
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.売上日時 6.顧客CD 7.更新日時  
+    zcat ${mstHead}/${ysday}/${branch}.gz|
+    selcol -c1,4 -c7 -c31 -c37           |
+    ssort -k1,4                          |
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.売上日時 6.顧客CD 7.更新日時 8.更新時間 9.IsSkipCartTransactionのFLG
+    awk '{if($3>=1000 && $3<=1899){print $0,substr($5,9,2),1}\
+    else {print $0,substr($5,9,2),0}}'   >${tmp}-salesHead
+
+    # 1.売上日 2.拠点CD 3.レジ番号 4.取引番号 5.売上日時 6.顧客CD 7.更新日時 8.更新時間 9.IsSkipCartTransactionのFLG 10.売上数量合計 11.売上金額合計
+    hijoin -k1,4 ${tmp}-salesHead ${tmp}-salesDetail  >>${tmp}-sales
+    [ $? -eq 0 ] || ERROR_EXIT
+  :;done  
+   csvFilename=$(echo ${filenameSendSale}${ysday}.CSV)
+#      echo '顧客CD,拠点CD,レジ番号,取引番号,IsSkipCartTransactionのFLG,売上数量合計,売上金額合計,売上日時' >${tmp}-details
+   echo 'UserId,StoreId,TerminalId,ReceiptNo,IsSkipCartTransaction,ItemsCount,TotalPriceWithTax,TransactedAt' >${tmp}-details
+   cat ${tmp}-sales   |
+   awk '{print $6,$2,$3,$4,$9,$10,$11,substr($5,1,4)"-"substr($5,5,2)"-"substr($5,7,2)"T"substr($5,9,2)":"substr($5,11,2)":"substr($5,13,2)"."substr($5,15)"000"}' |
+   sed 's/ _/ /g'     |
+   sed 's/ /,/g'      |
+   sed 's/T/ /g'      >>${tmp}-details 
+   # sed 's/,_,/,,/g'   >>${tmp}-details
+   [ $? -eq 0 ] || ERROR_EXIT
+   cat ${tmp}-details >${salesSend}/${csvFilename}
+   [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+# 送信データ、Gcsにアップロード
+rclone copy -v ${salesSend}/${csvFilename} gs:${gcsd}/
+#cp ${salesSend}/${csvFilename} /tmp/
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+rm -rf ${tmp}-* &>/dev/null
+exit 0

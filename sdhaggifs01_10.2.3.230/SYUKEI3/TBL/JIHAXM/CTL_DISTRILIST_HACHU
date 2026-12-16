@@ -1,0 +1,15 @@
+#///////////////////////////////////////////////////////////////////////////////////////////////////////
+# 機能：確定サーバより各下位サーバへ送信のコントロールマスタ表
+# 1.SND対象データ 2.SND対象データ名 3.ジョブグループ 4.送信方式(scp、rsync) 5.送信種類(SMT、USP)
+# 6.下位データファイル受信パス 7.下位受信データ 8.下位締めファイル受信パス 9.有効FLG (0:無効 1:有効)
+# 5.送信種類(SMT、USP)について
+# SMT: SMARTの標準パスに送信する形、データファイルと締めファイルは同じパスに送信する
+#      通常の送信パスは /RCV/SCP/JOBGROUP/ の形
+# USP: 既存のUSP標準の送信する形、データファイルと締めファイルは分けて送信する
+#      通常の送信パスは データファイル /RCV/DATA/ に、締めファイルは /RCV/SEAMPHORE/ に送信の形   
+#///////////////////////////////////////////////////////////////////////////////////////////////////////
+### 2時の送信
+HANBAI_DAY_FLG_0200 HANBAI_DAY_FLG JIHAXM SCP SMT /JIHAXM/LV3/DM/SALE/HANBAI_DAY_FLG HANBAI_DAY_FLG /RCV/SEMAPHORE 1
+HANBAI_MEISAI_0200 HANBAI_MEISAI JIHAXM SCP SMT /JIHAXM/LV3/DM/SALE/HANBAI_MEISAI/${sday} HANBAI_MEISAI /RCV/SEMAPHORE 1
+### 3時以降の送信
+HANBAI_MEISAI_MODIFY HANBAI_MEISAI_R JIHAXM SCP FSMT /JIHAXM/LV3/DM/SALE/HANBAI_MEISAI_R/${sday}/${HHmmss} HANBAI_MEISAI /RCV/SEMAPHORE 1

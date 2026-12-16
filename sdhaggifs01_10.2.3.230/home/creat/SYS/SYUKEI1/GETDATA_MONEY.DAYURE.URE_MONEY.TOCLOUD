@@ -1,0 +1,101 @@
+#!/bin/bash -xv
+# GETDATA_MONEY.UREDAY.URE_MONEY >>  現金管理のデータ同期
+# Usage : GETDATA_MONEY.UREDAY.URE_MONEY YYYYMMDD
+#
+#  Written by Qin.Qinwei /Date :20161208
+#
+
+HOME=/home/creat
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ] ; then
+    sday=$1
+fi
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+tbld=/SYUKEI1/TBL
+lst=LIST.GETDATA.URE_MONEY
+semd=${HOME}/SEMAPHORE
+rcvd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+job=SYUKEI1
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+day=$(date +%H%M%S)
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+rm -rf ${rsemd}/${filename}.${sday}*.gz
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+today=$(date +%Y%m%d)
+daydiff=$(sdate  ${today}d ${sday}d)
+dd=$(echo ${daydiff} |scalc '$1+1')
+
+mkdir -p ${rcvd}/URE_MONEY
+# SVの正副状態取得
+
+#svflg=$(svctl -ctrl C -host ${HOSTNAME} -print msflg)
+# 正SVの場合、処理開始
+#if [ ${svflg} == "M"  ] ; then
+# 全件取得データリスト
+    awk '$1!~/^#/{print $1,$2,$3,$4,$5,$6}' ${tbld}/URE_MONEY/${lst} |
+    # 1:保存ファイル名 2:SQL文 3:サーバ 4:ユーザ 5:パス 6:データベース
+    while read filename proc sv user psw db; do
+	#cat ${tbld}/URE_MONEY/${proc}| sed  "s/DD/${dd}/g" >${tmp}-${filename}-proc
+        #jd2s.jar -s${sv}:${db}:${user}:${psw} -q ${tmp}-${filename}-proc >$tmp-${filename}.${sday} 2>${tmp}-error2
+        jd2s.jar -s${sv}:${db}:${user}:${psw} -q ${tbld}/URE_MONEY/${proc} >$tmp-${filename}.${sday} 2>${tmp}-error2
+        [ $? -eq 0 ] || ERROR_EXIT "データ取得失敗"
+
+        if [ -s ${tmp}-error2 ]; then
+            ERROR_EXIT
+        fi
+
+        #データ処理
+        cat $tmp-${filename}.${sday}                            |
+        sed -e 's/\([0-9]\{4\}\)-\([0-9]\{2\}\)-\([0-9]\{2\}\) \([0-9]\{2\}\):\([0-9]\{2\}\):\([0-9]\{2\}\)\.[0-9]\{3\}/\1\2\3\4\5\6/g'       |
+        gzip -cf                                                >${rcvd}/URE_MONEY/${filename}.${sday}.gz
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ取得失敗"
+        #:>${tmp}-sem
+        #cp ${tmp}-sem ${rsemd}/${filename}.${sday}.gz
+        rclone copy -v ${rcvd}/URE_MONEY/${filename}.${sday}.gz gs:${gcsd}/DBRCV/URE_MONEY/
+        [ $? -eq 0 ] || ERROR_EXIT
+        rm ${rcvd}/URE_MONEY/${filename}.${sday}.gz
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    : ; done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "データ取得失敗"
+#fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

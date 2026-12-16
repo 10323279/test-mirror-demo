@@ -1,0 +1,25 @@
+SELECT 
+    right(replicate('0',4)+cast(BranchCD as varchar),4) AS BranchCD,
+    right(replicate('0',20)+cast(SKU_JAN as varchar),20) AS SKU_JAN,
+    right(replicate('0',20)+cast(JAN as varchar),20) AS JAN,
+    ISNULL(cast(BundleQty as varchar),'_') AS BundleQty,
+    cast('system' as varchar) AS author,	
+    cast('system' as varchar) AS maintainer,
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,getdate(),120),' ',''),'-',''),':','')  AS registered ,
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,getdate(),120),' ',''),'-',''),':','')  AS modified	
+FROM
+    CAOLogic.dbo.CAOR_BundleOrderRefer	WITH(NOLOCK)
+    where convert(varchar(10),RecordDate,111)>=convert(varchar(10),getdate()-1,111)
+UNION ALL 
+SELECT 
+    right(replicate('0',4)+cast(BranchCD as varchar),4) AS BranchCD,
+    right(replicate('0',20)+cast(SKU_JAN as varchar),20) AS SKU_JAN,
+    right(replicate('0',20)+cast(JAN as varchar),20) AS JAN,
+    ISNULL(cast(BundleQty as varchar),'_') AS BundleQty,
+    cast('system' as varchar) AS author,	
+    cast('system' as varchar) AS maintainer,
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,getdate(),120),' ',''),'-',''),':','')  AS registered ,
+    REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,getdate(),120),' ',''),'-',''),':','')  AS modified 
+FROM
+    [192.168.1.121].CAOLogic.dbo.CAOR_BundleOrderRefer	WITH(NOLOCK)
+    where convert(varchar(10),RecordDate,111)>=convert(varchar(10),getdate()-1,111)

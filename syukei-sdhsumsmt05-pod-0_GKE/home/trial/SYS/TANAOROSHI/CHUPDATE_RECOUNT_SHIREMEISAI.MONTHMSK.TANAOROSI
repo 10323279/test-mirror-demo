@@ -1,0 +1,174 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_RECOUNT_SHIREMEISAI.MONTHMSK.TANAOROSI >>>再カウント仕入明細 作成
+#  
+# Usage : CHUPDATE_RECOUNT_SHIREMEISAI.MONTHMSK.TANAOROSI [YYYYMMDD]
+# 
+# Written by Liu.Meijun /Date: 20180327
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+stock=/RCV/STOCK/KIKAN_CHECK
+tbld=/SYUKEI5/TBL                         # 共通テーブルディレクトリ
+lv3d=/SYUKEI5/LV3                         # Level3ディレクトリ
+tblst=LIST.DISTRI.MONTHMSK.TANAOROSHI.RECOUNTSIRESUU
+sday=$1
+yday=$(sdate ${sday}/-1)
+smonth=$(sdate -m ${sday})"01"
+accountday=$(sdate -m ${yday})"20"
+
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部: 再カウント仕入明細作成
+#/////////////////////////////////////////////////////////////////////////
+
+# データ元ディレクトリ ${lv3d}/SIRE/ALLSIRE_MEISAI_ZAIMU
+
+##リベート伝票区分
+cat <<EOF >${tmp}-rebate
+0021
+0022
+0025
+0051
+0052
+0053
+0054
+0055
+0056
+EOF
+
+##バンドルJANマスタ
+selcol -c2 -c1 -c3 ${tbld}/BUNDLEID_PRODUCTCD_IRISU                           |
+#1.バンドルJAN・単品JAN 2.単品JAN 3.入数
+ssort -k1                                                    >${tmp}_bundle_jan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -e ${rdatd}/RECOUNT_SCHU.gz ]; then
+    ##棚卸スゲジュール
+    zcat ${rdatd}/RECOUNT_SCHU.gz                                             |
+    #1.棚卸コード 2.棚卸日 3.店舗コード 4.商品コード 5.再カウント日 6.再カウント日時 7.再カウント締日
+    sdate 2d/+1                                                               |
+    #1.棚卸コード 2.棚卸日 3.棚卸日翌日 4.店舗コード 5.商品コード 6.再カウント日 7.再カウント日時 8.再カウント締日
+    selcol -c4,5 -c3 -c6 -c1 -c8                                              |
+    #1.店舗コード 2.商品コード 3.棚卸日翌日 4.再カウント日 5.棚卸コード 6.再カウント締日
+    ssort -k1,2                                            >${tmp}_recount_schu
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    #バックアップ
+    mkdir -p ${stock}/RECOUNT_CHECK/${sday}
+    mv ${rdatd}/RECOUNT_SCHU.gz ${stock}/RECOUNT_CHECK/${sday}/
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    ##最小棚卸日翌日
+    mintanaoroshiday=$(kuniq -k3 ${tmp}_recount_schu|head -1)
+    ##最大再カウント日
+    maxrecountday=$(kuniq -k4 ${tmp}_recount_schu|tail -1)
+
+    kuniq -k1,5 ${tmp}_recount_schu                               >${tmp}_schu
+    #1.店舗コード 2.商品コード 3.棚卸日翌日 4.再カウント日 5.棚卸コード
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    sdate -e ${mintanaoroshiday} ${maxrecountday}                             |
+    tov                                                                       |
+    ##納品日別仕入明細
+    while read nouhinday;do
+        if [ -e ${lv3d}/SIRE/ALLSIRE_MEISAI/${nouhinday}.gz ];then
+            zcat ${lv3d}/SIRE/ALLSIRE_MEISAI/${nouhinday}.gz                 |
+            #1.伝票NO 2.納品日 3.店CD 4.ベンダーCD 5.行NO 6.更新種別 7.更新日付
+            #8.財務計上日 9.処理日 10.部門CD 11.ミニ部門CD 12.伝票区分 13.データ区分
+            #14.発注日 15.納品予定日 16.入力日 17.担当CD 18.検収区分 19.処理日
+            #20.処理区分 21.発注NO 22.送信区分 23.確定日付 24.予備日付1 25.予備日付2
+            #26.予備FLG 27.買掛確定FLG 28.財務更新FLG 29.TM更新FLG 30.特記事項 
+            #31.システム区分 32.検品区分 33.検品場所 34.物流タイプ 35.支払処理フラグ
+            #36.支払ベンダーCD 37.締日 38.支払予定日 39.支払日 40.相手伝票NO
+            #41.JAN 42.発注数 43.納品数 44.原単価 45.売単価 46.原価金額 47.売価金額
+            #48.フィー計上日 49.フィー日々計算FLG 50.伝票ID 51.伝票履歴先頭ID 52.元伝票番号
+            ##リベート伝票除外
+            hejoin -v -k12 ${tmp}-rebate -                                    |
+            selcol -c2,3 -c41 -c43                                            |
+            #1.納品日 2.店CD 3.JAN 4.納品数
+            hrjoin -k3 -i"_" ${tmp}_bundle_jan -                              |
+            #1.納品日 2.店CD 3.JAN 4.単品JAN 5.入数 6.納品数
+            awk '{print $1,$2,$4=="_"?$3:$4,$4=="_"?$6:$5*$6}'                |
+            #1.納品日 2.店CD 3.JAN 4.納品数
+            hijoin -k2,3 ${tmp}_schu -                                        |
+            #1.納品日 2.店CD 3.JAN 4.棚卸日翌日 5.再カウント日 6.棚卸コード 7.納品数
+            ##計算期間：棚卸日翌日～再カウント日
+            awk '{if($1>=$4&&$1<=$5){print $6,$2,$3,$7}}'                     |
+            #1.棚卸コード 2.店CD 3.JAN 4.納品数
+            ssort -k1,3                                                       |
+            groupby -k1,3 -c4.SUM                          >>${tmp}_sire_meisai
+            [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        fi
+    :;done
+
+    if [ -s ${tmp}_sire_meisai ]; then
+        ssort -k1,3 ${tmp}_sire_meisai                                        |
+        groupby -k1,3 -c4.SUM                                                 |
+        gzip -f                           >${tmp}_${sday}.gz
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+    fi
+
+    ##再カウント仕入明細 SYUKEI2へ転送
+    touch $tmp-sem
+    awk '$1!~/^#/{print $1,$2,$3}' ${tbld}/${tblst}                           |
+    #1:配信先JOBGROUP 2:データ配信先 3:処理END配信先
+    while read toip fileurl fileurlend ; do
+      if [ $(svctl -ctrl C -host ${toip} -print msflg) == "M"  ] ; then
+        if [ -e ${tmp}_${sday}.gz ]; then
+            scp -r ${tmp}_${sday}.gz @${toip}:${fileurl}/${sday}.gz </dev/null
+            [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+            scp $tmp-sem @${toip}:${fileurlend}/RECOUNTSIRESUU_${sday}.gz.END </dev/null
+            [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        else
+            scp $tmp-sem @${toip}:${fileurlend}/RECOUNTSIRESUU_${sday}.gz.END </dev/null
+            [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+        fi
+      fi
+    :;done
+fi
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END   $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm ${tmp}_* 2>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

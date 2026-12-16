@@ -1,0 +1,120 @@
+declare @n1 int
+declare @n2 int
+declare @n3 int
+declare @n4 int
+declare @n5 int
+declare @n6 int
+declare @n int
+
+if exists
+(select 1
+from [10.2.3.191].EOB.dbo.EOBTranoutLog
+where jobname='EOB夜間更新_EOBデータ作成'
+and TranName='EOB夜間更新_EOBデータ作成'
+and TranState='終了'
+and branchcd=-1
+and UpdateTime>=CONVERT(varchar,getdate(),111)
+) 
+	begin
+	set @n1 =0
+	end
+else
+	begin
+	set @n1 =2
+	end
+
+if exists
+(select 1
+from [10.2.3.192].EOB.dbo.EOBTranoutLog
+where jobname='EOB夜間更新_EOBデータ作成'
+and TranName='EOB夜間更新_EOBデータ作成'
+and TranState='終了'
+and branchcd=-1
+and UpdateTime>=CONVERT(varchar,getdate(),111)
+) 
+	begin
+	set @n2 =0
+	end
+else
+	begin
+	set @n2 =2
+	end
+
+if exists
+(select 1
+from [10.2.3.193].EOB.dbo.EOBTranoutLog
+where jobname='EOB夜間更新_EOBデータ作成'
+and TranName='EOB夜間更新_EOBデータ作成'
+and TranState='終了'
+and branchcd=-1
+and UpdateTime>=CONVERT(varchar,getdate(),111)
+) 
+	begin
+	set @n3 =0
+	end
+else
+	begin
+	set @n3 =2
+	end
+
+if exists
+(select 1
+from [10.2.3.194].EOB.dbo.EOBTranoutLog
+where jobname='EOB夜間更新_EOBデータ作成'
+and TranName='EOB夜間更新_EOBデータ作成'
+and TranState='終了'
+and branchcd=-1
+and UpdateTime>=CONVERT(varchar,getdate(),111)
+) 
+	begin
+	set @n4 =0
+	end
+else
+	begin
+	set @n4 =2
+	end
+
+if exists
+(select 1
+from [10.2.3.195].EOB.dbo.EOBTranoutLog
+where jobname='EOB夜間更新_EOBデータ作成'
+and TranName='EOB夜間更新_EOBデータ作成'
+and TranState='終了'
+and branchcd=-1
+and UpdateTime>=CONVERT(varchar,getdate(),111)
+) 
+	begin
+	set @n5 =0
+	end
+else
+	begin
+	set @n5 =2
+	end
+
+if exists
+(select 1
+from EOB.dbo.EOBTranoutLog
+where jobname='EOB夜間更新_EOBデータ作成'
+and TranName='EOB夜間更新_EOBデータ作成'
+and TranState='終了'
+and branchcd=-1
+and UpdateTime>=CONVERT(varchar,getdate(),111)
+) 
+	begin
+	set @n6 =0
+	end
+else
+	begin
+	set @n6 =2
+	end
+
+set @n=@n1 + @n2 + @n3 + @n4 + @n5 + @n6
+
+if (@n=0) 
+begin
+	select @n
+end
+else
+begin
+	select top 0 * from EOB.dbo.EOBTranoutLog
+end

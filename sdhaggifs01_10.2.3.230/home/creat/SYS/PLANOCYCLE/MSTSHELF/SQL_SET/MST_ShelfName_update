@@ -1,0 +1,29 @@
+IF OBJECT_ID('dbo.old_MST_ShelfName', 'U') IS NOT NULL
+    DROP TABLE dbo.old_MST_ShelfName;
+
+SELECT *
+INTO dbo.old_MST_ShelfName
+FROM dbo.MST_ShelfName;
+
+DELETE T1
+FROM WK_PLANOCYCLE.dbo.MST_ShelfName AS T1
+INNER JOIN WK_PLANOCYCLE.dbo.wk_MST_ShelfName AS T2
+    ON T1.BranchCD = T2.BranchCD
+   AND T1.ShelfNo   = T2.ShelfNo;
+INSERT INTO WK_PLANOCYCLE.dbo.MST_ShelfName (
+    [BranchCD], [ShelfNo], [ShelfName], [CatCode], [ShelfClassCD], [PatternStandardCD],
+    [ShelfSequenceCD], [Steps], [ShelfGaugeCD], [Width], [Height], [Depth],
+    [ShelfTypeCD], [ShelfStatus], [SetDate], [DisusedDate], [Author], [Registered],
+    [MaintainerCode], [Modified], [DeepLow], [WayNo], [DBFlag], [PropertyCD],
+    [PatternCD], [SpecialCD], [ReDisplay], [ShelfChangeDate], [ShelfChangeFlag]
+)
+SELECT
+    [BranchCD], [ShelfNo], [ShelfName], [CatCode], [ShelfClassCD], [PatternStandardCD],
+    [ShelfSequenceCD], [Steps], [ShelfGaugeCD], [Width], [Height], [Depth],
+    [ShelfTypeCD], [ShelfStatus], [SetDate], [DisusedDate], [Author],
+    CONVERT(datetime, REPLACE([Registered], '@_@', ' ')) AS Registered,
+    [MaintainerCode],
+    CONVERT(datetime, REPLACE([Modified], '@_@', ' ')) AS Modified,
+    [DeepLow], [WayNo], [DBFlag], [PropertyCD],
+    [PatternCD], [SpecialCD], [ReDisplay], [ShelfChangeDate], [ShelfChangeFlag]
+FROM WK_PLANOCYCLE.dbo.wk_MST_ShelfName;

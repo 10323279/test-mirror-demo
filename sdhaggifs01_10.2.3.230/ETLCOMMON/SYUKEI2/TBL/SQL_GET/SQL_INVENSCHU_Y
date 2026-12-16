@@ -1,0 +1,13 @@
+SELECT							
+	CONVERT(VARCHAR,InventorySchedules.InventoryDate,112) AS InventoryDate						
+FROM InventorySchedules							
+WHERE   InventorySchedules.InventoryDate IN							
+		(SELECT					
+			InventoryDate				
+			FROM dbo.InventorySchedules				
+			WHERE  InventoryID LIKE '%F%'				
+			AND InventoryDate				
+			BETWEEN LEFT(CONVERT(CHAR(11) ,GETDATE()-6 ,020),11)				
+			AND LEFT(CONVERT(CHAR(11) ,GETDATE()-1 ,020),11))				
+AND InventoryID LIKE '%F%'							
+AND (DATEDIFF(DD,InventoryDate,GETDATE())=3 OR DATEDIFF(DD,InventoryDate,GETDATE())=4)

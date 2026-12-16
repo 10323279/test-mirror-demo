@@ -1,0 +1,100 @@
+#!/bin/bash -xv
+
+#IFMAKE.DAY.MSTBANK.TODB >>>IDCから銀行マスタをDBへ転送
+
+# Usage : IFMAKE.DAY.MSTBANK.TODB <YYYYMMDD> 
+
+# Written by:WenChunYan /Date: 20220616
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 引き数の確認
+if [ $# -eq 1 ];then 
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+yday=$(sdate ${sday}/-1)
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d)_$(date +%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+
+stock=/RCV/STOCK/GCS
+file=bank
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+dbservername="MISYUKIN" #本番
+##MISYUKIN 10.2.3.76 sysuser s7sus3r
+
+dbserver=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c4)
+db="BIZIF"
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部分
+#/////////////////////////////////////////////////////////////////////////
+#マスタには差分があるかどうかチェック
+if [ -e ${stock}/${sday}/${sday}_${file}.csv ];then
+
+#マスタデータ加工
+cat ${stock}/${sday}/${sday}_${file}.csv                                       |
+#1.金融機関コード 2.店舗コード 3.金融機関名カナ 4.金融機関名 5.店舗カナ名称 6.店舗名 7.郵便番号
+#8.店舗所在地 9.電話番号 10.手形交換所番号 11.並びコード 12内国為替制度加盟
+nkf -wxLu                                                                      |
+#1.金融機関コード 2.店舗コード 3.金融機関名カナ 4.金融機関名 5.店舗カナ名称 6.店舗名 7.郵便番号
+#8.店舗所在地 9.電話番号 10.手形交換所番号 11.並びコード 12内国為替制度加盟
+tail -n+2                                                                      |
+#1.金融機関コード 2.店舗コード 3.金融機関名カナ 4.金融機関名 5.店舗カナ名称 6.店舗名 7.郵便番号
+#8.店舗所在地 9.電話番号 10.手形交換所番号 11.並びコード 12内国為替制度加盟
+sed 's/ /　/g'                                                                 |
+#1.金融機関コード 2.店舗コード 3.金融機関名カナ 4.金融機関名 5.店舗カナ名称 6.店舗名 7.郵便番号
+#8.店舗所在地 9.電話番号 10.手形交換所番号 11.並びコード 12内国為替制度加盟
+csv_text                                                                       |
+#1.金融機関コード 2.店舗コード 3.金融機関名カナ 4.金融機関名 5.店舗カナ名称 6.店舗名 7.郵便番号
+#8.店舗所在地 9.電話番号 10.手形交換所番号 11.並びコード 12内国為替制度加盟
+selcol -c1 -c4                                                                 |
+#1.銀行コード　2.銀行名
+kuniq -k1,2                                                                    |
+#1.銀行コード　2.銀行名
+fmtfloat -c1                                                     >${tmp}-bank
+#1.銀行コード　2.銀行名
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#既存データ削除
+echo "truncate table BIZIF.dbo.TB_Bank"                               >${tmp}-trsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+jrun.jar -s${dbserver}:${db}:${user}:${pawd} -q${tmp}-trsql
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#データ転送
+dbset -C ${dbservername} -d ${db} -t TB_Bank ${tmp}-bank
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

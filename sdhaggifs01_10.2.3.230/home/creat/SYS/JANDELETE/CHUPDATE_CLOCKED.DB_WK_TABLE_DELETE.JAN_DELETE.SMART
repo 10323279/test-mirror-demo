@@ -1,0 +1,107 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.DB_WK_TABLE_DELETE.JAN_DELETE.SMART >>> wk_jan_delete表を削除します
+#
+# Usage : CHUPDATE_CLOCKED.DB_WK_TABLE_DELETE.JAN_DELETE.SMART
+#
+# Written by : gao.changshui / Date : 2025-08-05
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 6 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE      # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+ERROR_SQLCONN_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           echo $1
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#hour sakiType sakiSV sakiPath usr psw port sakiTable sakiCol
+sakiType=$1
+sakiSV=$2
+sakiPath=$3
+usr=$4
+psw=$5
+port=$6
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+sqlconn=/home/DB/SQLSVR_CONN
+
+zcat ${outd}/todo.gz                                                           >${tmp}-todo
+# 1.jan
+[ $? -eq 0 ] || ERROR_EXIT
+
+### 送信処理開始
+sakiTB=wk_jan_delete
+# タイプにより転送
+if [ ${sakiType} == "PG" ]; then
+    if [ ${port} == "_" ] || [ ${port} == "-" ]; then
+        port=5432
+    fi
+
+    sakiPathdb=$(echo ${sakiPath}|sed 's/\:/ /g'|selcol -c1)
+    schemadb=$(echo ${sakiPath}|sed 's/\:/ /g'|selcol -c2)
+    # PG側一時ファイルの作成
+    cat ${tbld}/SQL_PROC/PROC_PG_SQL_WK_TABLE_DELETE                     |
+    sed 's/{DB_SV}/'${schemadb}'/g'                                    >${tmp}-proc_clear
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#cat ${tmp}-proc_clear
+
+    retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${sakiSV}:${sakiPathdb}:${usr}:${psw} -q${tmp}-proc_clear &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+elif [ ${sakiType} == "DB" ]; then
+    cat ${tbld}/SQL_PROC/PROC_DB_SQL_WK_TABLE_DELETE                     |
+    sed 's/{DB_SV}/'${sakiPath}'/g'                                    >${tmp}-proc_clear
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#cat ${tmp}-proc_clear
+    # DB側一時ファイルの作成
+    java -jar /home/SMART_TRIAL/jrun.jar -s${sakiSV}:${sakiPath}:${usr}:${psw} -q${tmp}-proc_clear &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

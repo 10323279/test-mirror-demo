@@ -1,0 +1,207 @@
+#!/bin/bash -xv
+#
+# DISTRI_DAYRBT.REBATECONTRACTTOREPORT.DBSEND >>リベート契約⇒商談報告書対象をPostgreSQLに転送
+# Usage : DISTRI_DAYRBT.REBATECONTRACTTOREPORT.DBSEND
+#
+# Written by WenChunYan /Date : 2022/10/09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+rcv=/RCV/GCS/SYUKEI1/DBSEND/REBATEMANAGE
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT01
+
+server=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c3)
+pwd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="REBATEMANAGE"'|selcol -c4)
+db=rebatemanage
+tbl_in_d=wk_trn_business_report_delete
+tbl_in_r=wk_trn_business_report
+tbl_in_p=wk_trn_business_report_department
+tbl_in_s=wk_trn_business_report_store
+tbl_in_v=wk_trn_business_report_vendor
+
+# 引き数の確認
+if [ $# -eq 1 ];then 
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#////////////////////////////////////////////////////////////////////////
+mkdir -p ${rcv}
+
+echo "truncate table public.wk_trn_business_report_delete"       >${tmp}-sqltruncateID
+
+echo "truncate table public.wk_trn_business_report;"             >${tmp}-sqltruncate
+echo "truncate table public.wk_trn_business_report_department;"  >>${tmp}-sqltruncate
+echo "truncate table public.wk_trn_business_report_store;"       >>${tmp}-sqltruncate
+echo "truncate table public.wk_trn_business_report_vendor"       >>${tmp}-sqltruncate
+
+echo "select * from public.proc_inserttrnbusinessreport()"       >${tmp}-sqlupdate
+
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTDETAIL_${sday}.gz ${rcv}/
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ]  || ERROR_EXIT
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTDEPARTMENT_${sday}.gz ${rcv}/
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ]  || ERROR_EXIT
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTSTORE_${sday}.gz ${rcv}/
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ]  || ERROR_EXIT
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTVENDER_${sday}.gz ${rcv}/
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ]  || ERROR_EXIT
+rclone copy -v gs:${gcsd}/DBSEND/REBATEMANAGE/DELETEID_${sday}.gz ${rcv}/
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ]  || ERROR_EXIT
+
+[ -e ${rcv}/REPORTDETAIL_${sday}.gz ]||[ -e ${rcv}/DELETEID_${sday}.gz ] || exit 0
+
+###削除対象があると実行
+if [ -e ${rcv}/DELETEID_${sday}.gz ] ; then
+  zcat ${rcv}/DELETEID_${sday}.gz                                              |
+  #1:商談報告書id
+  fmtfloat -c1                                             > ${tmp}-deleteid
+  #1:商談報告書id
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+  jrun_pg.jar -P -s${server}:${db}:${user}:${pwd} -q${tmp}-sqltruncateID
+  #一時テーブルデータ消す
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ]  || ERROR_EXIT "一時削除対象テーブルデータの削除が失敗した"
+
+  jdfs_pg.jar -P -s${server}:${db}:${tbl_in_d}:${user}:${pwd} -f${tmp}-deleteid
+  #一時データ挿入
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "削除対象データ挿入が失敗しました。"
+
+  rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/DELETEID_${sday}.gz
+   #データ更新
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  rm ${rcv}/DELETEID_${sday}.gz
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+fi
+
+###挿入対象があると実行
+[ -e ${rcv}/REPORTDETAIL_${sday}.gz ] || exit 0
+[ -e ${rcv}/REPORTDEPARTMENT_${sday}.gz ] || exit 0
+[ -e ${rcv}/REPORTSTORE_${sday}.gz ] || exit 0
+[ -e ${rcv}/REPORTVENDER_${sday}.gz ] || exit 0
+
+zcat ${rcv}/REPORTDETAIL_${sday}.gz                                            |
+#1:商談報告書id 2:取引先 3:企画名 4:店振分方法 5:店振分期間（開始日) 6:店振分期間（終了日） 7:処理方法
+#7:処理方法 8:リベート金額 9:税率 10:計上日 11:振込期日 12:計上状態 13:請求書送付先 14:新店リベート 
+#15:年間期限付き 16:種別 17:登録者 18:登録日 19:登録日時 20:更新者ID 21:更新日 22:更新時刻 
+#23:論理削除フラグ 24:TRIAL試算金額
+fmtfloat -c1,2                                           > ${tmp}-reportdetail
+#1:商談報告書id 2:取引先~~
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${rcv}/REPORTDEPARTMENT_${sday}.gz                                        |
+#1:商談報告書id 2:部門CD 3:登録者 4:登録日 5:登録日時 6:更新者ID 7:更新日 8:更新時刻 9:論理削除フラグ
+fmtfloat -c1,2                                           > ${tmp}-reportdepartment
+#1:商談報告書id 2:部門CD~~
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${rcv}/REPORTSTORE_${sday}.gz                                             |
+#1:商談報告書id 2:拠点類型 3:店舗CD 4:除外フラグ 5:登録者 6:登録日 7:登録日時 8:更新者ID 
+#9:更新日 10:更新時刻 11:論理削除フラグ
+fmtfloat -c1,2                                            > ${tmp}-reportstore
+#1:商談報告書id 2:拠点類型~~
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${rcv}/REPORTVENDER_${sday}.gz                                            |
+#1:商談報告書id 2:帳合先CD 3:登録者 4:登録日 5:登録日時 6:更新者ID 7:更新日 8:更新時刻 9:論理削除フラグ
+fmtfloat -c1,2                                          > ${tmp}-reportvender
+#1:商談報告書id 2:帳合先CD~~
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+jrun_pg.jar -P -s${server}:${db}:${user}:${pwd} -q$tmp-sqltruncate
+#一時テーブルデータ消す
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+jdfs_pg.jar -P -s${server}:${db}:${tbl_in_r}:${user}:${pwd} -f${tmp}-reportdetail
+#一時データ挿入
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "商談報告書明細データ挿入が失敗しました。"
+
+jdfs_pg.jar -P -s${server}:${db}:${tbl_in_p}:${user}:${pwd} -f${tmp}-reportdepartment
+#一時データ挿入
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "商談報告部門データ挿入が失敗しました。"
+
+jdfs_pg.jar -P -s${server}:${db}:${tbl_in_s}:${user}:${pwd} -f${tmp}-reportstore
+#一時データ挿入
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "商談報告店舗データ挿入が失敗しました。"
+
+
+jdfs_pg.jar -P -s${server}:${db}:${tbl_in_v}:${user}:${pwd} -f${tmp}-reportvender
+#一時データ挿入
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "商談報告取引先データ挿入が失敗しました。"
+
+jrun_pg.jar -P -s${server}:${db}:${user}:${pwd} -q$tmp-sqlupdate
+#データ更新
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "挿入ストアド起動が失敗しました。"
+
+rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTDETAIL_${sday}.gz
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTDEPARTMENT_${sday}.gz
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTSTORE_${sday}.gz
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+rclone delete -v gs:${gcsd}/DBSEND/REBATEMANAGE/REPORTVENDER_${sday}.gz
+#GCSからデータをもらう
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rm ${rcv}/REPORTDETAIL_${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+rm ${rcv}/REPORTDEPARTMENT_${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+rm ${rcv}/REPORTSTORE_${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+rm ${rcv}/REPORTVENDER_${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

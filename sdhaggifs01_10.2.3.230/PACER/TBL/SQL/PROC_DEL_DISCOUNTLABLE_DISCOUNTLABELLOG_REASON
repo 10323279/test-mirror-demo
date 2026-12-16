@@ -1,0 +1,2 @@
+/*NO LOAD BALANCE*/ delete FROM discountlable.discountlabellog_reason
+ WHERE labelprintdatetime<=to_date(to_char(('${YYYYMMDD}'::timestamp +'-30 days'),'yyyy-mm-dd'),'yyyy-mm-dd');

@@ -1,0 +1,91 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_GCSGET.SYSTEM >> GCSから対象データファイルを取得する
+# Usage : ETLCOMMON_DISTRI_GCSGET.SYSTEM 対象データファイル名 
+#
+# update by lv.xuanxuan /Date : 2022/02/18
+# comment : 集計6クラウド化対応、ETL廃棄分対応
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+para=$1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sday=$(date +%Y%m%d)                                 # 処理日
+hour=$(date +%H%M)                                   # 処理時刻
+tbld=/ETLCOMMON/TBL                                   # 共通テーブルディレクトリ
+ts=$(date +%Y%m%d%H%M%S)
+comtbld=/SYUKEI6/TBL
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${ts}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${ts}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+gcsd=$(awk '$1!~/#/&&$1=="ETLCLOND_SND"' ${comtbld}/GCS_PATH | cln | selcol -c2)
+
+awk '$1!~/#/' ${tbld}/ETLCOMMON_DISTRILIST                                      |
+# 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分:JB：ジョブグループ IP:IPアドレス DB:SQL-DB PR:ストアドの実行 
+# 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ 9：パスワード 10：一時表クリア用SQL文[ストアド] 
+# 11：目的表操作用SQL文[ストアド] 12：フラグ
+sed 's/\t/ /g'                                                                  |
+#TAB転換
+cln                                                                             |
+#標準化
+awk '$12==1 && $1=="'${para}'"'                                                 |
+#指定データファイル
+selcol -c1,3                                                                    > ${tmp}-objList
+# 1：ファイル名 2：転送先ファイル名 3：配信元パス
+# 1:ターゲットファイル名 2:ターゲットデ 3:エンドファイルディレクトリ
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+[ -s ${tmp}-objList ] || ERROR_TOUCH
+
+cat ${tmp}-objList                                                             |
+# 1:ターゲットファイル名 2:ターゲットディレクトリ 3:エンドファイルディレクトリ
+while read sndData sakiFile motoPath ; do
+   #GCSからデータ取得 rclone
+   rclone copy -v  gs:${gcsd}/${sndData}/ ${motoPath}/
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${ts}
+
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

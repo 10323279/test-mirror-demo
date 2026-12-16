@@ -1,0 +1,19 @@
+SELECT id, 
+        branchcd, 
+        ope_cd, 
+        user_cd,
+        prod_cd, 
+        replace(prod_nm,' ','　'),
+        replace(prod_brand,' ','　'),
+        replace(prod_spec,' ','　'),
+        quantity, 
+        varietycd,
+        printflag, 
+        author,
+         to_char(registered, 'yyyymmddHH24MISS') as registered, 
+        maintainer,
+        to_char(modified, 'yyyymmddHH24MISS') as modified, 
+        to_char(printdate, 'yyyymmddHH24MISS') as printdate
+  FROM labeldb.tb_pacer_labelinfo_history
+   where printdate>=to_date(to_char(('${YYYYMMDD}'::timestamp +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')
+ AND 	printdate<to_date(to_char('${YYYYMMDD}'::timestamp,'yyyy-mm-dd'),'yyyy-mm-dd');

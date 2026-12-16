@@ -1,0 +1,25 @@
+#/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#
+# DATKOSIN.DAYSM.SYODANMASTER用 処理マスタリスト
+# 1:受信ファイル名 2:データ名 3:ディレクトリ 4:処理時刻 5:リミット時刻 6:リミット日付 7:～コメント
+# ※受信ファイル名中の処理日は${sday} と記述する
+# ※リミット日付指定は 本日:${sday}  / 明日:${nday} と記述する
+#
+#/////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+BRANCHSALESINFO.${sday}_2030          BRANCHSALESINFO          SYOHINMASTER 2030 2400 ${nday} 販売店別差分情報 
+BRANCHPURCHASEINFO.${sday}_2030       BRANCHPURCHASEINFO       SYOHINMASTER 2030 2400 ${nday} 調達店別差分情報
+PURCHASEGROUPPRODUCTS.${sday}_2030    PURCHASEGROUPPRODUCTS    SYOHINMASTER 2030 2400 ${nday} 調達グループ差分情報
+SALEGROUPPRODUCTS.${sday}_2030        SALEGROUPPRODUCTS        SYOHINMASTER 2030 2400 ${nday} 販売グループ差分情報
+PRODUCTS.${sday}_0130                 PRODUCTS                 SYOHINMASTER 0130 2400 ${nday} 基本差分情報
+PRODUCTS.${sday}_1200                 PRODUCTS                 SYOHINMASTER 1200 2400 ${nday} 基本差分情報
+PRODUCTS.${sday}_1900                 PRODUCTS                 SYOHINMASTER 1900 2400 ${nday} 基本差分情報
+PRODUCTS.${sday}_2030                 PRODUCTS                 SYOHINMASTER 2030 2400 ${nday} 基本差分情報
+JANSUBSEGMENTS.${sday}_0130           JANSUBSEGMENTS           SYOHINMASTER 0130 2400 ${nday} 基本差分情報
+JANSUBSEGMENTS.${sday}_1200           JANSUBSEGMENTS           SYOHINMASTER 1200 2400 ${nday} 基本差分情報
+JANSUBSEGMENTS.${sday}_1900           JANSUBSEGMENTS           SYOHINMASTER 1900 2400 ${nday} 基本差分情報
+JANSUBSEGMENTS.${sday}_2030           JANSUBSEGMENTS           SYOHINMASTER 2030 2400 ${nday} 基本差分情報
+#増税対応（商品税区分LV2作成）追加設置
+PRODUCTSTAXTYPE.${sday}_0130 PRODUCTSTAXTYPE SYOHINMASTER 0130 2400 ${nday} 商品税区分差分情報
+PRODUCTSTAXTYPE.${sday}_1200 PRODUCTSTAXTYPE SYOHINMASTER 1200 2400 ${nday} 商品税区分差分情報
+PRODUCTSTAXTYPE.${sday}_1900 PRODUCTSTAXTYPE SYOHINMASTER 1900 2400 ${nday} 商品税区分差分情報
+PRODUCTSTAXTYPE.${sday}_2030 PRODUCTSTAXTYPE SYOHINMASTER 2030 2400 ${nday} 商品税区分差分情報

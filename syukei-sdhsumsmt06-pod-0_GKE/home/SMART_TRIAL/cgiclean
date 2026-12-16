@@ -1,0 +1,14 @@
+#!/bin/bash -xv
+# cgi 一覧
+
+export PATH=/home/SMART_TRAIL:/home/SMART:$PATH
+dird=/var/tmp/cgi-task
+tmp=/tmp
+
+
+#昨日の出力データを削除する
+rm -rf ${tmp}/*$(date -d"3 days ago" +%Y%m%d)*_task??????
+rm -rf ${tmp}/*$(date -d"3 days ago" +%Y%m%d)*_task??????.STDERR
+
+#CGI実行ログ・エラーログは1日より前のデータを削除する
+rm -rf ${dird}/*$(date -d"3 days ago" +%Y%m%d)*_task??????

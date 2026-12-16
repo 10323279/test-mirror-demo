@@ -1,0 +1,4 @@
+TRUNCATE TABLE [ETL_db].[dbo].[seM_marketprod]
+
+INSERT INTO [seM_marketprod]
+SELECT * FROM [wk_seM_marketprod]

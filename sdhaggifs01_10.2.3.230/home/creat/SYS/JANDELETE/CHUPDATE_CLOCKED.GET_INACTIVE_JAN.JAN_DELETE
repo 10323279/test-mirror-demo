@@ -1,0 +1,108 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.GET_INACTIVE_JAN.JAN_DELETE >>> 削除対象データ抽出
+#
+# Usage : CHUPDATE_CLOCKED.GET_INACTIVE_JAN.JAN_DELETE
+#
+# Written by : chen.baoliang / Date : 2025-09-23
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE      # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+
+#POSGRE　テーブルメンテナンス　⇒　SAMRTへ転送
+cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                         |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-postgre
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+DBserver=$(cat ${tmp}-postgre|selcol -c1)
+port=$(cat ${tmp}-postgre|selcol -c2)
+database=$(cat ${tmp}-postgre|selcol -c3)
+DBusr=$(cat ${tmp}-postgre|selcol -c4)
+DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+
+##特定なJANリストの取得
+cat ${tbld}/SQL_GET/postgre_henimos_get_special_jan                            |
+PGPASSWORD=${DBpsw} psql ${database} -U ${DBusr} -p ${port}  -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' '>${tmp}-get_special_jan
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##特定なJANリストの作成
+cat ${tmp}-get_special_jan                                                     |
+kuniq -k1                                                                      |
+fmtfixed -w20 -c1                                                              |
+ssort -k1                                                                      >${tmp}-special_jan
+# 1.jan
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+touchi "_" ${tmp}-special_jan
+#cat ${tmp}-special_jan
+
+##条件による取得
+cat ${outd}/JAN_DELETE_RESULT                                                  |
+# 1.jan 2.事業部cd 3.区分
+##特定なJANリスト除外
+hejoin -v -k1 ${tmp}-special_jan -                                             |
+selcol -c1                                                                     |
+fmtdecimal -c1                                                                 |
+gzip                                                                           >${outd}/todo.gz
+# 1.jan
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${outd}/todo.gz >$tmp-todo
+if [ -s $tmp-todo ] ; then
+  ##(10.2.2.149)DBサーバにデータの同期(クリア＆挿入)
+  schema=deletedb
+  todoTB=jan_delete_todo
+  cat ${tbld}/SQL_PROC/PROC_PG_SQL_TODO_CLEAR                                  >${tmp}-proc_todo_clear
+  [ $? -eq 0 ] || ERROR_EXIT
+  retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${database}:${DBusr}:${DBpsw} -q${tmp}-proc_todo_clear &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+  retry -r${loopCnt} -w${waitTim} 'jdfs_pg' -P -s${DBserver}:${database}:${schema}.${todoTB}:${DBusr}:${DBpsw} -f${tmp}-todo &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

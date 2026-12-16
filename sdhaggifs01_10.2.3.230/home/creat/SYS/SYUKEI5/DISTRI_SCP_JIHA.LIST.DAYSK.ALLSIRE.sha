@@ -1,0 +1,229 @@
+#!/bin/bash -xv
+#
+# DISTRI_SCP_JIHA.LIST.DAYSK.ALLSIRE >>> 他サーバへデータの同期をとる
+# Usage :DISTRI_SCP_JIHA.LIST.DAYSK.ALLSIRE  <YYYYMMDD>
+#
+# Written  Qin.Qingwei / Date:20151105 日付リストなど送信
+# Alter by : Zhang.Yunfeng Date:20220105 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+#[ $# -ne 1 ] && exit 1
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tblst=LIST.DISTRI_JIHA.LIST.DAYSK.ALLSIRE     # 送信リスト
+jobgroup=SYUKEI5
+shelld=$(cd `dirname $0`; pwd)                # シェルのディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT05/SCPSEND
+rcvd=/RCV/GCS/${jobgroup}
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sda}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動時に既に同一ループシェルが起動している時は起動しない
+if [ -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK ] ; then
+   scriptpid=$(cat ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK)
+   if (ps -e | awk '{print $1}' | grep ^${scriptpid}$ > /dev/null) ; then
+      exit 0
+   fi
+fi
+
+rm -rf ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+# 起動ロックファイルを生成する
+echo $$ > ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+:>${tmp}-FUKYU_DATA
+:>${tmp}-FUKYU_SEM
+shld=LOGIC.DISTRI_SCP_JIHA.LIST.DAYSK.ALLSIRE
+
+#smart-cloud rclone
+rclone copy -v gs:${gcsd}/${tblst} ${rcvd} 
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+awk '$1!~/^#/{print $0}' ${rcvd}/${tblst}|cln          >${tmp}-tbl
+# 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+[ $? -ne 0 ] && ERROR_EXIT
+
+kuniq -k3 ${tmp}-tbl                                  |
+  # 1.配信先JOBGROUP
+while read job ; do
+  svctl   -ctrl C -job ${job} -print host             |
+  awk '{print "'${job}'",$1}'
+: ; done                                              |
+sort -k1                                              |
+crossjoin -k3 - <(sort -k3 ${tmp}-tbl)                             >${tmp}-tbl_list
+# 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:配信先SV 5:データ配信先 6:処理END配信先
+# 7:送信優先FLG
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+cat ${tmp}-tbl_list                                   |
+selcol -c4 -c7                                        |
+# 1.配信先SV 2.送信優先FLG
+kuniq -k1,2                                           |
+fstrow -k1                                            |
+ssort -k2                                             >${tmp}-svgp
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+## メインマシンのみ処理
+#if [ $(svctl   -job ${myjob} -host ${HOSTNAME} -print msflg) == "M" ] ; then
+  selcol -c1 ${tmp}-svgp                                      |
+  awk '{print $1,"'${tmp}'-tbl_list","'${sday}'","'${tmp}'-FUKYU_DATA","'${tmp}'-FUKYU_SEM","'$(basename $0)'"}' |
+  while read sv list sday fukyudata fukyusem name; do
+    ${shelld}/${shld} ${sv} ${list} ${sday} ${fukyudata} ${fukyusem} ${name}
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  : ; done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #リスト一次送信終わったら、RCV　LV3同期など送信開始
+  touch ${semd}/$(basename $0).${HOSTNAME}.END.TEMP.${sday}
+
+  #一次送信失敗すれば、下記の処理で送信
+  while [ -s ${tmp}-FUKYU_DATA -o -s ${tmp}-FUKYU_SEM ] ; do
+    sleep 10s
+    # 日付が変わったら処理を終了する。
+    [ $(date +%Y%m%d) -ne "${sday}" ] && break
+
+    # 緊急終了フラグが存在する場合は停止する
+    if [ -e ${semd}/$(basename $0).${HOSTNAME}.STOP.${sday} ] ; then
+      touch ${semd}/$(basename $0).${HOSTNAME}.STOP_DONE.${sday}_$(date +%H%M%S)
+      break
+    fi
+    rm -f ${semd}/*$(basename $0).${HOSTNAME}_*.ERROR.${sday}
+
+    #データ送信失敗場合、データとセマフォー配信
+    if [ -s ${tmp}-FUKYU_DATA ] ;then
+      kuniq -k1,7 ${tmp}-FUKYU_DATA       >${tmp}-data
+      # 1:送信元job 2:送信元pass 3.送信元 4.配信先sv 5.送信先job 6.送信先 7.配信先セマフォー
+      :>${tmp}-FUKYU_DATA
+
+      selcol -c4 -c7 ${tmp}-data                      |
+       # 1.送信先SV 2.配信先セマフォー
+      kuniq -k1,2                                     |
+      while read host end ; do
+        awk '$4=="'${host}'"{print $0}' ${tmp}-data   |
+        while read myjob dir target host job recv end ; do
+          echo "${job} ${host} ${dir} ${target} ${recv} ${end}"
+          #smart-cloud rclone
+          rclone copy -v gs:${gcsd}/${job}/${target}/${sday}.gz ${recv}/${target} < /dev/null 
+          if [ $? -ne 0 ] ; then
+            echo ${myjob} ${dir} ${target} ${host} ${job} ${recv} ${end} >>${tmp}-FUKYU_DATA
+            # 1:送信元job 2:送信元pass 3.送信元 4.配信先sv 5.送信先job 6.送信先 7.配信先セマフォー
+            touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}
+          else
+            scp ${rcvd}/${target}/${sday}.gz ${host}:/${job}/${recv}/${target} < /dev/null
+            if [ $? -ne 0 ] ; then
+              echo ${myjob} ${dir} ${target} ${host} ${job} ${recv} ${end} >>${tmp}-FUKYU_DATA
+              # 1:送信元job 2:送信元pass 3.送信元 4.配信先sv 5.送信先job 6.送信先 7.配信先セマフォー
+              touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday}
+            fi
+          fi         
+        : ; done
+        # 全て配信したら相手サーバにセマフォを送る
+        touch $tmp-sem
+        if [ ! -e ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday} ] ;then
+          scp $tmp-sem ${host}:${end}/$(basename $0).${host}.END.${sday} < /dev/null
+        fi
+        if [ $? -ne 0 ] ;then
+          echo ${host} ${end} >>${tmp}-FUKYU_SEM
+          # 1.配信先sv 2.配信先セマフォー
+        fi
+      : ; done
+    fi
+
+    touch $tmp-sem
+    #セマフォー送信失敗場合、セマフォーだけ送信
+    if [ -s ${tmp}-FUKYU_SEM ] ;then
+      kuniq -k1,2 ${tmp}-FUKYU_SEM        >${tmp}-fukyu_sem
+      :>${tmp}-FUKYU_SEM
+      cat ${tmp}-fukyu_sem                |
+      while read host end ; do
+        if [ ! -e ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday} ] ;then
+          scp $tmp-sem ${host}:${end}/$(basename $0).${host}.END.${sday} < /dev/null
+        fi
+        if [ $? -ne 0 ] ;then
+          echo ${host} ${end} >>${tmp}-FUKYU_SEM
+          # 1.配信先sv 2.配信先セマフォー
+        fi
+      : ; done
+    fi
+  : ; done
+#fi
+
+#転送後処理
+if [ ! -e ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${sday} ] ;then
+  mkdir -p /RCV/STOCK/GCS/${sday}
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  mv ${rcvd}/${tblst} /RCV/STOCK/GCS/${sday}
+  #転送後、ファイルはSTOCKへ移動
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  rclone delete -v gs:${gcsd}/${tblst}
+  #gcsからファイル削除
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  cat ${tmp}-tbl                                       |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+  ssort -k6                                            |
+  # 1:シリーズ名 2:送信フォルダ名 3:配信先JOBGROUP 4:データ配信先 5:処理END配信先 6:送信優先FLG
+  while read dir target job recv end flg ; do
+    rclone delete -v gs:${gcsd}/${job}/${target}/${sday}.gz
+    #gcsからファイル削除
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    rm -rf ${rcvd}/${target}/${sday}.gz
+    #rcvからファイル削除
+    [ $? -eq 0 ] || ERROR_EXIT
+  : ; done  
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# ロックファイルの削除
+rm -f ${semd}/$(basename $0)_${sday}.${HOSTNAME}.LOCK
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

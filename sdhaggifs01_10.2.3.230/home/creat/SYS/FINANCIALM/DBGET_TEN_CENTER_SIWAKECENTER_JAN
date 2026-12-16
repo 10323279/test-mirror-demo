@@ -1,0 +1,90 @@
+#!/bin/bash -xv
+#
+# DBGET_TEN_CENTER_SIWAKECENTER_JAN >>DBからLV1データ作成
+# Usage : /home/creat/SYS/FINANCIALM/DBGET_TEN_CENTER_SIWAKECENTER_JAN
+#
+# Written by shasha /Date : 2025/07/18
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/MST_TBL_COMMON
+
+mstdir=/tmp/20250718
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    sday=$1
+fi
+
+server=10.2.3.94
+user=manager
+passwd=__REDACTED__
+db=OrderDB
+filename=TEN_CENTER_SIWAKECENTER_JAN
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$(basename $0) exit 1"
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの転送処理
+#/////////////////////////////////////////////////////////////////////////
+
+mkdir -p ${mstdir}/${sday}
+
+echo 'SELECT distinct * FROM OrderDB.dbo.Lmst_TransferGrossBranchesProduct'  >${tmp}-sqlscript
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+jd2s.jar -s${server}:${db}:${user}:${passwd} -q${tmp}-sqlscript     > ${tmp}-sqlresult
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+cat ${tmp}-sqlresult    |
+fmtfixed -w4 -c1,3      |
+fmtfixed -w20 -c4       > TEN_CENTER_SIWAKECENTER_JAN
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+rclone copy -v TEN_CENTER_SIWAKECENTER_JAN gs:${gcsd}/
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+# 転送後削除
+rm -f TEN_CENTER_SIWAKECENTER_JAN
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

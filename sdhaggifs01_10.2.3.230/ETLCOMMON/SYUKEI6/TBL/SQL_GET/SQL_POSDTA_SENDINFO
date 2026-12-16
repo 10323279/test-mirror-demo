@@ -1,0 +1,5 @@
+SELECT 
+    branchcd
+    ,productcd
+    ,datatype
+FROM PriceManage.dbo.posdata_sendinfo;

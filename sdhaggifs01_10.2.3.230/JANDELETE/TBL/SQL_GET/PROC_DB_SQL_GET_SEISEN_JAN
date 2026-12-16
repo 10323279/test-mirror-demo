@@ -1,0 +1,2 @@
+select distinct ProductCD from ProductsDB.dbo.Products WITH (NOLOCK)
+where ProductCD in ({JAN_STR}) and (ProductName not like '%テスト%' or ProductName IS NULL);

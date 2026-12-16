@@ -1,0 +1,31 @@
+DELETE FROM SCHEMA.sn_instruction_cut_pro_info AS bpi                                
+WHERE EXISTS(                           
+             SELECT * 
+             FROM rcv_coresaver.wrk_sn_instruction  wdi
+             WHERE bpi.instruction_id = wdi.instructionid  
+             AND bpi.branch_cd = wdi.branchcd   
+);      
+                                
+INSERT INTO SCHEMA.sn_instruction_cut_pro_info                               
+  SELECT instructionid
+  , branchcd
+  , productcd
+  , productname
+  , specname
+  , brandname
+  , departmentcd
+  , subdeptcd
+  , disposaltypecd
+  , disposalprice
+  , productcount
+  , suppliercd
+  , orderstopdate
+  , labelvarietycd
+  , "comment"
+  , author
+  , maintainer
+  , registered
+  , modified
+FROM rcv_coresaver.wrk_sn_instructioncutproinfo                  
+WHERE                           
+    delflag = 0 ;

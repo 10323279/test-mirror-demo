@@ -1,0 +1,93 @@
+#!/bin/sh -xv
+# DISTRI_SUPPORT.DAYTLS.TOCLOUD_ZAIKO_TEN:DBサーバ(店舗棚卸スケジュール)からCLOUDに転送する
+# Usage :DISTRI_SUPPORT.DAYTLS.TOCLOUD_ZAIKO_TEN <YYYYMMDD>
+# sday: 処理日付
+#
+# Written by WenChunYan /Date : 20250825
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+sqld=/home/DB
+server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c2)
+user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c3)
+pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="TLS_SUPPORT"'|selcol -c4)
+db=dbLogisticsSupport
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT04
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+tanaday=$(sdate ${sday}d/-2)
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  if [ $# -gt 0 ]; then
+     echo "error: $1 failed"
+  fi
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+
+#棚卸スケジュール
+cat <<FIN >${tmp}-sqldata
+SELECT RIGHT('0000'+CAST(StoreCD AS varchar(10)),4) AS StoreCD
+       ,CONVERT(VARCHAR(8),TanaDate,112) AS PLAN_DATE
+FROM dbo.TB_MST_StoreInventory_Delivery
+WHERE CONVERT(VARCHAR(8),TanaDate,112)=${tanaday}
+FIN
+
+:>${tmp}-dbdata
+jd2s.jar -s${server}:${db}:${user}:${pawd} -q ${tmp}-sqldata >${tmp}-storedata 2>${tmp}-error2
+#1:店舗CD 2:棚卸日
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "棚卸スケジュール同期"
+
+rowcount=$(cat ${tmp}-storedata|rowc)
+if [ ${rowcount} -gt 0 ] ;then
+  #smart-cloud rclone
+  rclone copy -v $tmp-storedata gs:${gcsd}/DBRCV/TLS_SUPPORT_S/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#対象店舗
+cat ${tmp}-storedata
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

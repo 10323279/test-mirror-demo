@@ -1,0 +1,91 @@
+#!/bin/bash -xv
+#
+#DISTRI_TOMOBILEAPP.REALSK.SALES >>> SMARTサーバ（リアル売上データ）からMOBILEAPPサーバにデータを転送する
+# Usage : DISTRI_TOMOBILEAPP.REALSK.SALES
+#
+# Author: Sha.Sha /Date : 20211230
+
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI3/LV3
+tbld=/SYUKEI3/TBL
+rdatd=/MOBILEAPP/LV3
+rsemd=/RCV/SEMAPHORE
+file=REAL_DAY_PT
+# iptsv=10.2.12.130
+iptsv=10.100.2.138
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPSEND/MOBILEAPP
+rcvd=/RCV/GCS/SDHSUMSMT03/MOBILEAPP
+
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    echo "$1"
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+   
+rclone copy -v gs:${gcsd}/${file}/ ${rcvd}/${file}/   
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#ファイル配信
+scp -pr ${rcvd}/${file}/${sday} creat@${iptsv}:${rdatd}/${file}/         
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 終了セマフォを配信先サーバへ作成する
+ssh -n creat@${iptsv} touch ${rsemd}/${file}.END.${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#gcsからファイル削除
+rclone delete -v gs:${gcsd}/${file}/${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+#送信ファイル削除
+rm -rf ${rcvd}/${file}/${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

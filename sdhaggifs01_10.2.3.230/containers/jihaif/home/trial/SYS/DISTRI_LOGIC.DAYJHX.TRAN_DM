@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# DISTRI_LOGIC.DAYJH2.TRAN_DM >>> DMへデータ送信
+# Usage : DISTRI_LOGIC.DAYJH2.TRAN_DM <jobgroup> <tblst> <sday> <fukyu_data> 
+#
+# Written by XieXiaoDan / Date : 20180810
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$1.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 4 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+jobgrp=$1
+tblst=$2   # 送信リスト
+sday=$3
+fukyu_data=$4
+yday=$(sdate ${sday}/-1)
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0)_${jobgrp}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${jobgrp}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${jobgrp}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 送信
+awk '$3=="'${jobgrp}'"{print $0}' ${tblst}        |
+sed 's/yday/'${yday}'/g;s/sday/'${sday}'/g'       |
+#1.ファイル 2.ディレクトリ(SND) 3.配信先JOBGROUP 4.配信先サーバー 5.配信データ先 6.SEMファイル 7.店舗区分 8.外部(orSND)ファイル最新日期 
+while read file dir job host dirto endflg tencdflg sndday ; do
+    endflg_NEW=$(echo ${endflg}|sed 's/host/'${host}'/g')
+    ssh creat@${host} rm ${endflg_NEW} < /dev/null
+    ssh creat@${host} "mkdir -p ${dirto}" < /dev/null
+
+
+    dirtoflg=$(echo ${dirto}|grep -q "/RCV/" && echo 1 || echo 0)
+    fileendflg=$(ls ${dir}/${file}*.${sndday}*|grep -q "\.*gz" && echo 1 || echo 0)
+ 
+    if [ ${dirtoflg} -eq 1 ] ; then
+        if [ ${fileendflg} -eq 1 ] ; then
+            scp ${dir}/${file}*.${sndday}.*gz creat@${host}:${dirto}/ </dev/null
+            scp ${dir}/${file}*.${sndday}.*gz.END creat@${host}:${dirto}/ </dev/null
+        else
+            scp ${dir}/${file}*.${sndday} creat@${host}:${dirto}/ </dev/null
+            scp ${dir}/${file}*.${sndday}*END creat@${host}:${dirto}/ </dev/null
+        fi
+    elif [ ${dirtoflg} -eq 0 -a ${tencdflg} -eq 0 ] ; then
+        scp ${dir}/${file}*.${sndday}.gz creat@${host}:${dirto}/${sndday}.gz </dev/null
+    else
+        :>${tmp}-storelist
+        ls ${dir}/${file}*.${sndday}.gz          |
+        sed 's/\.'${sndday}'\.gz//g;s/_/ /g'     |
+        selcol -cNF                              |
+        tee ${tmp}-storelist                     |
+        while read tencd ; do
+            scp ${dir}/${file}*${tencd}.${sndday}.gz creat@${host}:${dirto}/${tencd}.gz  </dev/null 
+        :;done
+    fi
+
+    if [ $(errchk ${PIPESTATUS[@]}) -ne 0 ] ; then
+        echo ${file} ${dir} ${job} ${host} ${dirto} ${endflg} ${tencdflg} ${sndday} >>${fukyu_data}
+        #1.ファイル 2.ディレクトリ(SND) 3.配信先JOBGROUP 4.配信先サーバー 5.配信データ先 6.SEMファイル 7.店舗区分 8.外部(orSND)ファイル最新日期 
+        [ -e ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${host}@ERROR@${sday} ] || touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${host}@ERROR@${sday}
+    else
+        ssh creat@${host} touch ${endflg_NEW} < /dev/null
+        if [ $? -ne 0 ] ; then
+            echo ${file} ${dir} ${job} ${host} ${dirto} ${endflg} ${tencdflg} ${sndday} >>${fukyu_data}
+            #1.ファイル 2.ディレクトリ(SND) 3.配信先JOBGROUP 4.配信先サーバー 5.配信データ先 6.SEMファイル 7.店舗区分 8.外部(orSND)ファイル最新日期 
+            [ -e ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${host}@ERROR@${sday} ] || touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}_${host}@ERROR@${sday}
+        fi
+    fi
+
+:; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${jobgrp}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${jobgrp}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

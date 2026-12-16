@@ -1,0 +1,10 @@
+SELECT
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(ItemCD, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(ItemCD, CHAR(13),''),CHAR(10),''),'	',''),'　','') AS varchar(20)),20) END  AS [品目ＣＤ],
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(ItemNM, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(ItemNM, CHAR(13),''),CHAR(10),''),'	',''),'　','') END  AS [品目名],
+	ISNULL(CAST(CAST(SellPrice  as decimal(18,4)) AS varchar(20)),'_')  AS [売価],
+	ISNULL(RIGHT(REPLICATE('0',2)+CAST(SeasonCD AS varchar(2)),2),'_') AS [季節],
+	ISNULL(RIGHT(REPLICATE('0',2)+CAST(ManageCD AS varchar(2)),2),'_')  AS [管理CD],
+	ISNULL(CAST(SellPlanCD AS varchar(20)),'_') AS [販売予測],
+	CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(Author, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(REPLACE(Author, CHAR(13),''),CHAR(10),''),'	',''),'　','') END  AS [登録者],
+	ISNULL(REPLACE(REPLACE(REPLACE(CONVERT(varchar, Registered, 120 ),'-',''),' ',''),':',''),'_') AS [登録日時]
+FROM TB_MstItems with(nolock)

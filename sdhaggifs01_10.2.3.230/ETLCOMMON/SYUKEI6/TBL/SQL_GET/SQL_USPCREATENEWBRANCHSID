@@ -1,0 +1,16 @@
+SELECT	
+	right(replicate('0',4)+cast(BranchCD as varchar),4) AS BranchCD
+	,right(replicate('0',10)+cast(ProcessID as varchar),10) AS ProcessID
+	,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(ProcessType,''))))=0 THEN '_'                            
+	            ELSE                    
+	       REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(ProcessType, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS ProcessType
+	,right(replicate('0',1)+cast(Status as varchar),1) AS Status
+	,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Author,''))))=0 THEN '_'                            
+	            ELSE                    
+	       REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(Author, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Author
+	,CASE WHEN LEN(RTRIM(LTRIM(ISNULL(Maintainer,''))))=0 THEN '_'                            
+	            ELSE                    
+	       REPLACE(REPLACE(REPLACE(REPLACE(RTRIM(LTRIM(REPLACE(Maintainer, '　',' '))),' ','_'),'　','_'),CHAR(9),''),CHAR(10),'') END AS Maintainer
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Registered,120),' ',''),'-',''),':','')  AS Registered
+	,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,Modified,120),' ',''),'-',''),':','')  AS Modified
+from USPCREATENEWBRANCHSID  WITH(NOLOCK)	

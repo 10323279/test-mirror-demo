@@ -1,0 +1,80 @@
+#!/bin/bash -xv
+#
+# CLEAR_SDHMDIFSV01_TCMD.DAY.FILEDEL 
+#
+# Usage : サーバーデータ保管期間設定
+#
+# CREATE By : JiangLan /Date : 2022/05/18
+
+HOME=/home/tcmd
+# 走行ログの記録
+echo  "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+  sday=$(date +%Y%m%d)
+else
+  sday=$1
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG         # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+# データタイプを定義する
+# 1.データパス 2.データ保存日数
+cat << FIN > ${tmp}-File
+/home/tcmd/LOG/ 15
+/home/tcmd/SEMAPHORE/ 15
+FIN
+
+#まとめ
+cat ${tmp}-File                                            |
+# 1.データパス 2.データ保存日数
+while read fileName Range; do
+        find ${fileName} -mtime +${Range} -type f -exec rm {} \;
+:;done
+[ $? -eq 0 ] || ERROR_EXIT
+
+# データタイプを定義する
+# 1.データパス 2.データ保存日数
+cat << FIN > ${tmp}-Folder
+/share/TCMDshare/RUN01/OSYSIF/SENT 3
+FIN
+
+#まとめ
+cat ${tmp}-Folder                                          |
+# 1.データパス 2.データ保存日数
+while read fileName Range; do
+    find ${fileName} -mindepth 1 -maxdepth 1 -mtime +${Range} -type d -exec rm -r {} \;
+:;done
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

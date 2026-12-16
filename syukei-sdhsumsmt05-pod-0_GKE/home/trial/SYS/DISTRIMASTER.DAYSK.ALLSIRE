@@ -1,0 +1,91 @@
+#!/bin/bash -xv
+#
+# DISTRIMASTER.DAYSK.ALLSIRE >>> データマート:送信分離
+# Usage : DISTRIMASTER.DAYSK.ALLSIRE
+#
+# Written by Xu.kailing / Date :20170622
+# Altered by: Jiang.Lan /Date : 20230221 SEISENPCへ送信処理追加
+
+# 引き数の確認
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)
+else
+   sday=$1
+fi
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS
+errorFlg=0
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+ERROR_EXIT()
+{
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+#####送信並列処理#######
+:>${tmp}-process
+
+#cat << FIN >> ${tmp}-process
+#1 1 /home/creat/SYS/DISTRI_LIST.DAYSK.ALLSIRE ${sday}
+#2 1 /home/creat/SYS/DISTRI_DATA.DAYSK.ALLSIRE ${sday}
+#3 1 /home/creat/SYS/DISTRI_SIRE.DAYSK.WK_T_D_PURCHASEDETAIL_DIFF ${sday}
+#4 1 /home/creat/SYS/DISTRI_SEISEN.DAYSK.ALLSIRE ${sday}
+#5 1 /home/creat/SYS/DISTRI_JIHA.DAYSK.ALLSIRE ${sday}
+#6 1 /home/creat/SYS/DISTRI_SIRE.DAYSK.WRKT_DPURCHASE_DETAILIF ${sday}
+#7 1 /home/creat/SYS/DISTRI_BIRPT.DAYSK.ALLSIRE ${sday}
+#FIN
+cat << FIN >> ${tmp}-process
+1 1 /home/creat/SYS/DISTRI_LIST.DAYSK.ALLSIRE ${sday}
+2 1 /home/creat/SYS/DISTRI_DATA.DAYSK.ALLSIRE ${sday}
+3 1 /home/creat/SYS/DISTRI_SEISEN.DAYSK.ALLSIRE ${sday}
+4 1 /home/creat/SYS/DISTRI_BIRPT.DAYSK.ALLSIRE ${sday}
+5 1 /home/creat/SYS/DISTRI_SEISENPC.DAYSK.ALLSIRE_MEISAI.SMART ${sday}
+6 1 /home/creat/SYS/DISTRI_SYUKEI2.DAYSK.ALLSIRE_MEISAI.SMART ${sday}
+FIN
+ac_process --file=${tmp}-process |
+awk '$1=="1"'                    > ${tmp}-error
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || errorFlg=1
+
+#処理が成功かどうかの判断
+( [ -s ${tmp}-error ] || [ ${errorFlg} -eq 1 ] ) && ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

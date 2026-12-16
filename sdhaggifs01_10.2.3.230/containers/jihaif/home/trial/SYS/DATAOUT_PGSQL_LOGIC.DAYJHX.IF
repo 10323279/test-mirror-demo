@@ -1,0 +1,317 @@
+#! /bin/bash -xv
+#
+# DATAOUT_PGSQL_LOGIC.DAYJHX.IF >> DBOUT
+# Usage : DATAOUT_PGSQL_LOGIC.DAYJHX.IF <転送管理リストtmp> <表示ラベル> <店舗CD> <対象日> <実行状態結果>
+#//例 :DATAOUT_PGSQL_LOGIC.DAYJHX.IF  <tmpファイル> <lable> <XXXX> <YYYYMMDD> <runstatusfile>
+
+#走行ログの記録
+if [ $3 == "_" ];then
+tencdlog=""
+else
+tencdlog="_"$3
+fi
+echo   "${HOME}/LOG/LOG.$(basename $0)_$2${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$2${tencdlog}.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 5 ];then
+filelist=$1
+filename=$2
+tencd=$3
+sday=$4
+runstatusfile=$5
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+if [ ${tencd} == "_" ];then
+tencdstr=""
+tencdpro=0
+else
+tencdstr="_"${tencd}
+tencdpro=${tencd}
+fi
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+# ディレクトリ定義
+stockf=/SND/STOCK/
+snddate=$(date +%Y%m%d_%H%M%S)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+errormail=${lv3d}/ERRORMAIL/${sday}
+#SMART_SVFLG>"KAIHATU":開発機 "KENSYO":検証機 "HONBAN":本番機
+svflg=${SMART_SVFLG}
+#msflg>M正、S副、B分散
+msflg=$(svctl -host ${SMART_HOSTNAME} -print msflg)
+#"開発機""検証機""本番機"の分類名
+if [ ${svflg} == "KAIHATU" ];then
+   Machine_name="開発機"
+elif [ ${svflg} == "KENSYO" ];then
+   Machine_name="検証機"
+elif [ ${svflg} == "HONBAN" ];then
+   Machine_name="本番機"
+else
+   Machine_name="不明機"
+fi
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${filename}${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+ERROR_TOUCH_NG(){
+  touch ${semd}/$(basename $0)_${filename}${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  cat ${tmp}-tensolist-ten|awk '{$NF="NG";print}' >>${runstatusfile}
+  exit 1
+}
+
+# ERROR_MAIL ${mailflg} ${mail_ip} ${from_add} ${tmp}-email.list ${tmp}-tranlog
+ERROR_MAIL(){
+  touch ${semd}/$(basename $0)_${filename}${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  cat ${tmp}-tensolist-ten|awk '{$NF="NG";print}' >>${runstatusfile}
+
+  label_new=${filename}${tencdstr}_${jobgroup}
+
+   #//エラーメールを作成
+      cat <<FIN >${tmp}-email
+      お疲れ様です。
+      自動発注SMARTシステムからの情報です。
+      急いでご確認してよろしくお願いします。
+
+FIN
+   echo $(date +%Y/%m/%d)_$(date +%H:%M:%S) >>${tmp}-email
+   cat ${tmp}-tranlog   >>${tmp}-email
+   cat ${tmp}-email |gzip -f >${errormail}/${label_new}_$(date +%H%M%S).gz
+
+   #//エラーメールを送信する
+   if [ "${mailflg}" == "on" ] ;then
+      cat ${tmp}-email.list                     |
+      while read to_add ;do
+        smail -v ${mail_ip} -f ${from_add} -t ${to_add} -s "【${Machine_name}】 【SMART・PostgreSQL間データ転送障害】" ${tmp}-email
+      :;done
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] ||ERROR_TOUCH_NG
+   else
+      echo "通知メール配信フラグが閉めています"
+   fi
+  exit 1
+}
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}${tencdstr}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+/home/DB/SQLSVR_CONN                DBサーバー管理ファイル
+${tbld}/JIHA.MAIL_FROM.${svflg}     通知メール配信用
+${tbld}/JIHA.MAIL_TO.${svflg}       通知メール配信リスト
+${filelist}                 DBOUTのリスト-----処理後リスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//転送管理ファイルから転送リストを取得
+cat ${filelist}                                         |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+awk '$1!~/^#/&&$14=="'${tencd}'"&&($15=="_"||$15=="NG"){print;}'  |
+head -n1                                                        >${tmp}-tensolist-ten
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ディレクトリの整備
+mkdir -p ${errormail}
+
+#//通知メール配信用
+#//:メールサーバのIPアドレス
+mail_ip=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $1}'|head -n1)
+#//:送信元アドレス
+from_add=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $2}'|head -n1)
+#//:メール送信機能フラグ
+mailflg=$(cat ${tbld}/JIHA.MAIL_FROM.${svflg}|awk '$1!~/^#/&&$4==1{print $3}'|head -n1)
+
+#//通知メール配信リストを取得
+awk '$1!~/^#/&&$2=="1"{print $1}' ${tbld}/JIHA.MAIL_TO.${svflg}         > ${tmp}-email.list
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//DBサーバー管理ファイル
+cat /home/DB/SQLSVR_CONN                |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+cln                                     |
+awk '$1!~/^#/{print $1,$2,$3,$4}'   |
+#1.SV区分 2.IP 3.ユーザ 4.パスワード
+kuniq -k1,4                             >${tmp}-config-dbsv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#臨時エラーファイル
+:>${tmp}-createtable_err
+:>${tmp}-send_err
+:>${tmp}-store_err
+   
+:>${tmp}-tranlog
+cat ${tmp}-tensolist-ten    |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.ストアド 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+hrjoin_default -k9 -i@ -M4 ${tmp}-config-dbsv -                         |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先 10.IP 11.ユーザ 12.パスワード
+#13.データベース 14.臨時表 15.ストアド 16.有効FLG 17.拠点コード 18.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+while read filename timeseries tenflg lv3dir snddir endfile endtime svtype svname dbip user passwd database tmptable execpro runflg tencd runstatus ; do
+   #//変数の実例化
+   lv3dir_true=$(echo ${lv3dir}|sed 's/{tencd}/'${tencd}'/g;s/{snddate}/'${snddate}'/g;')
+   snddir_true=$(echo ${snddir}|sed 's/{tencd}/'${tencd}'/g;s/{snddate}/'${snddate}'/g;')
+   tmptable_true=$(echo ${tmptable}|sed 's/{tencd}/'${tencd}'/g;s/{snddate}/'${snddate}'/g;')
+
+   echo "■${lv3dir_true}から、${svname}_${dbip}_${database}_${tmptable_true}までのデータ転送:開始" >>${tmp}-tranlog
+ if [ "${endfile}" != "_" ];then  
+   #//待ち時間点まで、待ちファイルを待ちます
+   echo ${endfile}|sed 's/[()]//g;s/ //g;s/,/ /g;s/'\''//g;s/[ ][ ]*/ /g;s/^ //g;s/ $//g'|tov|sed '/^$/d' >${tmp}-endfiles
+
+   echo "■SEMファイルの待ち" >>${tmp}-tranlog
+   cat ${tmp}-endfiles   |
+   #1.ENDファイルの名
+   while read endfilepass;do
+      echo "-■${endfilepass}のSEMファイルを待ちます" >>${tmp}-tranlog
+      swait -f ${endfilepass} -T ${endtime} -D ${sday}
+      if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+         echo "-異常なし" >>${tmp}-tranlog
+      else
+         echo "-エラー内容：" >>${tmp}-tranlog
+         echo "-${endtime} まで、${endfilepass}のSEMファイルがありませんので、失敗しました。" >>${tmp}-tranlog
+         exit 1
+      fi
+   :;done
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_MAIL
+ fi
+
+   #//元ファイルの存在かどうか判断する
+   echo "■転送データの存在チェック" >>${tmp}-tranlog
+   if [ -e ${lv3dir_true} ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "${lv3dir_true} が不存在です。" >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+   #//SMARTからDBに転送する
+   #//1.データフィールド編集
+   #//2.空く場合、チェック用データを追加する
+   echo "■転送データのデータ転換" >>${tmp}-tranlog
+   ${sysd}/${filename}_FILED.TENKAN ${tencd} ${sday}      >${tmp}-data
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "${sysd}/${filename}_FILED.TENKAN ${tencd} ${sday} の実行が失敗しました。" >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+   #//転換後データファイルのバックアップ
+   echo "■転換後転送データのバックアップ" >>${tmp}-tranlog
+   [ -e ${stockf} ] || mkdir -p ${stockf}
+   cat ${tmp}-data|gzip -f > ${snddir_true}
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "${snddir_true}のバックアップが失敗しました。" >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+   #//臨時表作成
+   echo "■DB中臨時表作成" >>${tmp}-tranlog
+   #//:例:ETLTMP_RCMDORDER_tencd_jobgroup->:ETLTMP_RCMDORDER_0036_JIHAX201
+   cat ${tbld}/DBOUT_CREATETABLE/${filename}|sed 's/{tmptable_true}/'${tmptable_true}'/g' >${tmp}-createtable-sql
+
+   jrun_pg -P -s${dbip}:${database}:${user}:${passwd} -q ${tmp}-createtable-sql 2>${tmp}-createtable_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "DB中、${tmptable_true}の作成、失敗しました。" >>${tmp}-tranlog
+      cat ${tmp}-createtable_err  >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+   #//臨時表クリア後で、転送始まる
+   echo "■臨時表クリア,DBまでの転送" >>${tmp}-tranlog
+   echo "truncate table ${tmptable_true}"|\
+   jrun_pg -P -s${dbip}:${database}:${user}:${passwd} -q-;\
+   [ $? -eq 0 ]&&cat ${tmp}-data           |\
+   #dbset -C ${svname} -d ${database} -t ${tmptable_true} - ; 2>${tmp}-send_err
+   jdfs_pg -P -s${dbip}:${database}:${tmptable_true}:${user}:${passwd} -f- 2>$tmp-send_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "${lv3dir_true}が${tmptable_true}までの転送、失敗しました。">>${tmp}-tranlog
+      cat ${tmp}-send_err  >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+   #//DBにストアド処理
+   echo "■DB中ストアドの実行" >>${tmp}-tranlog
+   echo "select  ${execpro} ('${tmptable_true}',${tencdpro},'${jobgroup}')"|\
+   jrun_pg -P -s${dbip}:${database}:${user}:${passwd} -q- 2>${tmp}-store_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "DB中、${execpro}のストアドの実行、失敗しました。" >>${tmp}-tranlog
+      cat ${tmp}-store_err  >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+   #//DBに臨時表削除処理
+   echo "■DB中臨時表削除の実行" >>${tmp}-tranlog
+   echo "DROP TABLE IF EXISTS ${tmptable_true}" >${tmp}-droptable-sql
+
+   jrun_pg -P -s${dbip}:${database}:${user}:${passwd} -q ${tmp}-droptable-sql 2>${tmp}-droptable_err
+   if [ $(errchk ${PIPESTATUS[@]}) -eq 0 ];then
+      echo "異常なし" >>${tmp}-tranlog
+   else
+      echo "エラー内容：" >>${tmp}-tranlog
+      echo "DB中、${tmptable_true}の削除、失敗しました。" >>${tmp}-tranlog
+      cat ${tmp}-droptable_err  >>${tmp}-tranlog
+      ERROR_MAIL
+   fi
+
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//DB更新成功後、実行状態結果を記録する
+#echo $filename $timeseries $tenflg $lv3dir $snddir $endfile $endtime $svname $database $tmptable $execpro $runflg $tencd "OK" >>${runstatusfile}
+cat ${tmp}-tensolist-ten|awk '{$NF="OK";print}' >>${runstatusfile}
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了部分
+#/////////////////////////////////////////////////////////////////////////
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}${tencdstr}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}${tencdstr}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

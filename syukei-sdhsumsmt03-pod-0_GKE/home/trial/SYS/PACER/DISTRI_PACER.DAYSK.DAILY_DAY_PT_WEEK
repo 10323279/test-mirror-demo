@@ -1,0 +1,97 @@
+#!/bin/sh -xv
+#
+# DISTRI_PACER.DAYSK.DAILY_DAY_PT_WEEK :集計からPACERサーバーまで週別売上データ転送
+#
+# Usage : DISTRI_PACER.DAYSK.DAILY_DAY_PT_WEEK<YYYYMMDD>
+# sday: 処理日付
+#
+# Author :zhangqiang Date :20180427
+# Author :Sha.Sha Date :20211230 UPDATE
+
+# 引き数の確認
+#当日日付
+sday=$(date +%Y%m%d)
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+#当週
+tweek=$(sdate -w $sday)
+#前周
+yweek=$(sdate ${tweek}w/-1)
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+lv3d=/SYUKEI3/LV3/DAILY_DAY_PT
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#swait  -f ${semd}/DATAMASTER.DAYSK.ALLSIRE.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+
+#前周の日付
+sdate -d ${yweek}w > $tmp-mstdate
+
+echo "truncate table trial_md.sales_w_store" >$tmp-sqlscript
+
+:>$tmp-tmpdata
+cat $tmp-mstdate                  |
+tov                               |
+while read day ; do
+if [ -e ${lv3d}/${day} ] ; then
+ zcat ${lv3d}/${day}/*.gz         |
+  selcol -c2 -c16 -c4 -c5 -c7 -c10|
+  #1:拠点CD 2:ラインCD 3:部門CD 4:JAN 5:売上数量 6:値割数量
+  awk '$2==22||$2==23||$2==24||$2==25||$2==26||$2==47' |
+  fmtfloat -c4                     |
+  #ssort -k1,4                     |
+  #sumup -k1,4 -c5,6               |
+  #1:週　2:拠点CD 3:ラインCD 4:部門CD 5:JAN 6:売上数量 7:値割数量
+  awk '{print "'${yweek}'",$0}' >>$tmp-tmpdata
+fi;done
+
+cat $tmp-tmpdata        |
+#1:週　2:拠点CD 3:ラインCD 4:部門CD 5:JAN 6:売上数量 7:値割数量
+ssort -k1,5             |
+sumup -k1,5 -c6,7       |
+#1:週　2:拠点CD 3:ラインCD 4:部門CD 5:JAN 6:売上数量 7:値割数量 8:更新時間
+awk '{print $0,"'${sday}'000000"}' >$tmp-data
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+if [ -s $tmp-data ];then
+  #smart-cloud rclone
+  rclone copy -v ${tmp}-sqlscript gs:${gcsd}/DBSEND/PG_PACERDB/
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  rclone copy -v $tmp-data gs:${gcsd}/DBSEND/PG_PACERDB/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

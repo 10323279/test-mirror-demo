@@ -1,0 +1,196 @@
+#!/bin/bash -xv
+#
+#//PACERTANP_FILED.TRAN_DM >> PDA_CAODATA&PDA_PILEDATA作成
+#//Usage : PACERTANP_FILED.TRAN_DM <YYYYMMDD>
+#
+#/作成課題：検品と単品実績のシステム既存不具合対応
+#/作成時間：20200110
+#/作成者　：10121841xiexiaodan
+#/作成内容：PDA_CAODATA&PDA_PILEDATA作成
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+[ $# -ne 1 ] && exit 1
+sday=$1
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+y7day=$(sdate ${sday}/-7)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#正サーバー・送信
+if [ $(svctl   -job ${jobgroup} -host ${SMART_HOSTNAME} -print msflg) == "M" ] ; then
+
+endtime=2359
+
+svctl   -ctrl C -print job                   |
+grep JIHAX[1-3]                              |
+grep -v "LAB"                                |
+while read job ; do
+
+    swait -f ${rcvsemd}/TRAN_${job}.${jobgroup}.${SMART_HOSTNAME}.${sday}_0600.gz -T ${endtime} || ERROR_TOUCH
+
+done
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/CAOMASTER/CAOCONFIG/${sday}
+${lv3d}/BASE/ZAIKO_STOCKCALCULATERECORDS_01/${sday}
+${lv3d}/BASE/ZAIKO_STOCKCALCULATERECORDS_02/${sday}
+${lv3d}/BASE/ZAIKO_STOCKCALCULATERECORDS_03/${sday}
+${tbld}/JAN_BUMON
+${tbld}/JIHA.BUMON_ZONE
+${tbld}/JIHA.ZONE_LOGIC
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+mkdir -p ${lv3d}/PDA/PDA_CAODATA
+mkdir -p ${lv3d}/PDA/PDA_PILEDATA
+
+#//在庫
+#//:非日配
+zcat ${lv3d}/BASE/ZAIKO_STOCKCALCULATERECORDS_01/${sday}/*.gz  |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.現在在庫 5.LT期間予測売上 6.納品日予測在庫 7.納品日予測在庫(修正後) 8.仕入漏れFLG 9.趨勢日別平均
+# 10.最低陳列量 11.抑制用適正在庫最小値(上げ前) 12.抑制用適正在庫最小値 13.抑制用適正在庫(上げ前) 14.抑制用適正在庫 15.抑制許容在庫 16.更新日付
+selcol -c1,3                                   |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫
+ssort -k2                                      | 
+rjoin_default -i_ -k2 -M2 -pR ${tbld}/JAN_BUMON -    |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門
+ssort -k4                                      |
+hrjoin_default -i_ -k4 -M2 -pR ${tbld}/JIHA.BUMON_ZONE -  |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門 5.ゾーンCD
+ssort -k5                                      |
+hrjoin_default -i_ -k5 -M2 -pR ${tbld}/JIHA.ZONE_LOGIC - |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門 5.ゾーンCD 6.ロジック(1:非日配 3:生鮮 2:日配)
+awk '$6==1||$6=="_"'                           |
+selcol -c1,3                                   >${tmp}-zaiko_1
+# 1.店舗CD 2.JAN 3.PACER用適正在庫
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//日配
+zcat ${lv3d}/BASE/ZAIKO_STOCKCALCULATERECORDS_02/${sday}/*.gz  |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.現在在庫 5.LT期間予測売上 6.納品日予測在庫 7.納品日予測在庫(修正後) 8.仕入漏れFLG 9.趨勢日別平均
+# 10.最低陳列量 11.抑制用適正在庫最小値(上げ前) 12.抑制用適正在庫最小値 13.抑制用適正在庫(上げ前) 14.抑制用適正在庫 15.抑制許容在庫 16.更新日付
+selcol -c1,3                                   |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫
+ssort -k2                                      |
+rjoin_default -i_ -k2 -M2 -pR ${tbld}/JAN_BUMON -    |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門
+ssort -k4                                      |
+hrjoin_default -i_ -k4 -M2 -pR ${tbld}/JIHA.BUMON_ZONE -  |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門 5.ゾーンCD
+ssort -k5                                      |
+hrjoin_default -i_ -k5 -M2 -pR ${tbld}/JIHA.ZONE_LOGIC - |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門 5.ゾーンCD 6.ロジック(1:非日配 3:生鮮 2:日配)
+awk '$6==2'                                    |
+selcol -c1,3                                   >${tmp}-zaiko_2
+# 1.店舗CD 2.JAN 3.PACER用適正在庫
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//生鮮
+zcat ${lv3d}/BASE/ZAIKO_STOCKCALCULATERECORDS_03/${sday}/*.gz  |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.現在在庫 5.LT期間予測売上 6.納品日予測在庫 7.納品日予測在庫(修正後) 8.仕入漏れFLG 9.趨勢日別平均
+# 10.最低陳列量 11.抑制用適正在庫最小値(上げ前) 12.抑制用適正在庫最小値 13.抑制用適正在庫(上げ前) 14.抑制用適正在庫 15.抑制許容在庫 16.更新日付
+selcol -c1,3                                   |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫
+ssort -k2                                      |
+rjoin_default -i_ -k2 -M2 -pR ${tbld}/JAN_BUMON -    |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門
+ssort -k4                                      |
+hrjoin_default -i_ -k4 -M2 -pR ${tbld}/JIHA.BUMON_ZONE -  |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門 5.ゾーンCD
+ssort -k5                                      |
+hrjoin_default -i_ -k5 -M2 -pR ${tbld}/JIHA.ZONE_LOGIC - |
+# 1.店舗CD 2.JAN 3.PACER用適正在庫 4.部門 5.ゾーンCD 6.ロジック(1:非日配 3:生鮮 2:日配)
+awk '$6==3'                                    |
+selcol -c1,3                                   >${tmp}-zaiko_3
+# 1.店舗CD 2.JAN 3.PACER用適正在庫
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-zaiko_1 ${tmp}-zaiko_2 ${tmp}-zaiko_3   |
+ssort -k1,2                                    >${tmp}-zaiko
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/CAOMASTER/CAOCONFIG/${sday}/*.gz  |
+#1.拠点コード 2.商品コード 3.ゾーンCD 4.自動発注対象FLG(自動あり：04 自動なし：01) 5.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 3週:04 そのた:99)
+#6.発注単位数 7.最大在庫 8.LT更新FLG(0：EOS 1：作業効率化 2：LT1.5) 9.最小発注数 10.売上処理開始日 11.発注開始日
+#12.日曜日 13.月曜日 14.火曜日 15.水曜日 16.木曜日 17.金曜日 18.土曜日 19.休止開始日 20.休止終了日 21.休止フラグ
+awk '$4==4||$4==1'                             |
+selcol -c1,2 -c4,5                             >${tmp}-config
+#1.拠点コード 2.商品コード 3.自動発注対象FLG(自動あり：04 自動なし：01) 4.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 3週:04 >そのた:99)
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//PDA_CAODATA
+cat ${tmp}-config                              |
+#1.拠点コード 2.商品コード 3.自動発注対象FLG(自動あり：04 自動なし：01) 4.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 3週:04 >そのた:99)
+kuniq -k1,3                                    |
+fmtnull -c3 -i04 -s03                          |
+#1.拠点コード 2.商品コード 3.停止FLG(あり：03 なし：01)
+rjoin_default -i_ -k1,2 -M3 -pR ${tmp}-zaiko - >${lv3d}/PDA/PDA_CAODATA/${sday}
+#1.拠点コード 2.商品コード 3.停止FLG(あり：03 なし：01) 4.在庫
+#gzip -f   >${lv3d}/PDA/PDA_CAODATA/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//PDA_PILEDATA
+cat ${tmp}-config                              |
+#1.拠点コード 2.商品コード 3.自動発注対象FLG(自動あり：04 自動なし：01) 4.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 3週:04 >そのた:99)
+kuniq -k1,2@4                                  |
+#1.拠点コード 2.商品コード 3.商品分類ID(定番:01（棚番があり） 山積み：02 季節:03 3週:04 そのた:99)
+awk '$3==2'                                    |
+#1.拠点コード 2.商品コード 3.PILEDATA
+insstr -i_ -c1                                 |
+#1.拠点コード 2.空き 3.商品コード 4.PILEDATA
+insstr -i_ -c3                                 >${lv3d}/PDA/PDA_PILEDATA/${sday}
+#1.拠点コード 2.空き 3.商品コード 4.空き 5.PILEDATA
+#gzip -f  >${lv3d}/PDA/PDA_PILEDATA/${sday}.gz
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+fi
+
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

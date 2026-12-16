@@ -1,0 +1,109 @@
+#!/bin/bash -xv
+
+# IFMAKE.MONTHOTB.SUM_CATEGORY_TANPIN_TCM_MDLINK_THISMONTH >>>SmartかDBへ カテゴリOTBデータ転送
+# Usage : IFMAKE.MONTHOTB.SUM_CATEGORY_TANPIN_TCM_MDLINK_THISMONTH <YYYYMMDD> flgname
+
+# Written by:Liuyanling   /Date: 20220530
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+
+# 引き数の確認
+[ $# -eq 3 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE
+lv3d=/OTB/LV3            # Level3ディレクトリ
+mdlv3=/MDLINK/LV3/UREZAIKO/TEMP
+tbl=/OTB/TBL
+sday=$(date +%Y%m%d)
+smon=${1:0:6} #★★★★★★★会計年月指定
+flgname=$2
+tmpd=$3
+myjob=otb1
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${myjob}/SCPSEND
+rcvd=/RCV/GCS/${myjob}
+
+if [ ${flgname} == "KANGEN" ]; then
+  path="SUM_TCM_CATEGORY_TANPIN"
+  db="TCMOTB"
+  subject="カテゴリ単品OTB(売価還元法版)転送結果"         #タイトル
+elif [ ${flgname} == "HANBAI" ]; then
+  path="SUM_TCM_CATEGORY_TANPIN_HANBAIARARI"
+  db="ManageTCMOTB"
+  subject="カテゴリ単品OTB(販売荒利版)転送結果"         #タイトル
+else
+  { echo "Parameter error:[ ${flgname} ]" ; exit 1 ; }
+fi
+
+smartserver=$(awk '$1=="01"{print $2}' ${tbl}/SERVER)
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部分
+#/////////////////////////////////////////////////////////////////////////
+
+#★★★★★★★★★★TCM_棚_管理会計年月報告書_棚_単品
+
+##GCSからデータを中継サーバーに取得
+rclone copy -v gs:${gcsd}/${path}/${smon}.gz ${rcvd}/${path}/ < /dev/null 
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+#既存ファイル削除
+mkdir -p ${tmp}/${sday}/
+
+zcat ${rcvd}/${path}/${smon}.gz                                       |
+selcol -c1,75 -c77 -c76 -c78,97                                       |
+awk '{for(i=12;i<95;i++){$i=($i=="_")?"_":sprintf("%.4f",$i)};\
+$96=sprintf("%.4f",$96);$97=sprintf("%.4f",$97);print $0}'>${tmp}-category
+ #1:会計年月 2:会社CD 3:店舗CD 4:店舗名 5:部門CD 6:部門名 7:ゾーンCD 8:棚名称CD
+ #9:棚FLG 10:商品CD 11:商品名 12:税抜売上高 13:昨年実績 14:昨年比 15:予算 16:予算比
+ #17:原価仕入合計 18:原価仕入高 19:原価リベート 20:原価返品高 21:原価振替入庫
+ #22:原価振替出庫 23:売価仕入合計 24:売価仕入高 25:売価返品高 26:売価振替入庫
+ #27:売価振替出庫 28:値入高 29:値入率 30:内税額 31:ＰＯＳ売変高 32:値下高 33:値上高
+ #34:売変高 35:売価変更高 36:売変率 37:売変ロス 38:廃棄高 39:廃棄率 40:減損原価
+ #41:減損売価 42:設定ロス高 43:ロス率 44:売上原価 45:リベート高 46:荒利高 47:荒利率
+ #48:期首センター原価 49:期首店舗原価 50:期首店舗売価 51:期首原価率 52:期末センター原価
+ #53:期末店舗原価 54:期末店舗売価 55:期末原価率 56:消化日 57:消化週 58:回転率
+ #59:space1 60:累進リベート 61:ロイヤリティリベート 62:達成リベート 63:販売奨励金
+ #64:感謝ディーリベート 65:残処分リベート 66:単価誤りリベート 67:その他リベート 68:space2
+ #69:売上数 70:仕入数合計 71:仕入数 72:返品数 73:振替入庫数 74:振替出庫数 75:廃棄数
+ #76:POS売変数 77:申請売変数 78:期首在庫数 79:期末在庫数 80:space3 81:仕入合計伝票数
+ #82:仕入伝票数 83:返品伝票数 84:振替入庫伝票数 85:振替出庫伝票数 86:廃棄伝票数  
+ #87:space4 88:直送 89:スルー 90:店間振替 91:店センター振替 92:店内振替 93:返品金額
+ #94:その他 95:更新時刻 96:商品荒利高　97:物流収入
+ #
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+if [ ${flgname} == "HANBAI" ]; then
+    selcol -c1,75 -c78,NF ${tmp}-category                                 |
+    gzip -c                >${tmp}/${sday}/${smon}.gz
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+else
+    echo 0 0 0 0                                                          |
+    gzip -c                >${tmp}/${sday}/${smon}.gz
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+fi
+
+scp -r ${tmp}/${sday}/${smon}.gz creat@${smartserver}:${mdlv3}/SUM_TCM_CATEGORY_TANPIN_${smon}.${sday}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+rm ${rcvd}/${path}/${smon}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+#rclone delete -v gs:${gcsd}/${path}/${smon}.gz
+#[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -r ${tmp}/${sday}
+rm -rf $tmp-*
+exit 0

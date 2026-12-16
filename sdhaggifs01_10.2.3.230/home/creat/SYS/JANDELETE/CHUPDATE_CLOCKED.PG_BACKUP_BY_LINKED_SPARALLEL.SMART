@@ -1,0 +1,187 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.PG_BACKUP_BY_LINKED_SPARALLEL.SMART >>>postgreのバックアップ並行実行
+#
+# Usage : CHUPDATE_CLOCKED.PG_BACKUP_BY_LINKED_SPARALLEL.SMART
+#
+# Written by : chen.baoliang / Date : 2026-01-22
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 2 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=/home/creat/SYS/JANDELETE
+jobgrp=JANDELETE      # ジョブグループ
+#shld=/home/trial/AP/SYUTTEN/SMART
+#jobgrp=SYUTTEN      # ジョブグループ
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+##1.行番号 2.時間帯
+rowNum=$1
+HHmm=$2
+
+confd=/${jobgrp}/CONF
+tbld=/${jobgrp}/TBL
+outd=/${jobgrp}/OUTDATA
+mkdir -p ${tbld}/DISTRI_LIST
+
+zcat ${outd}/backup_info_postgre_${HHmm}.gz                                    |
+#1.行番号 2.時間帯 3.サーバー区分 4.サーバー名 5.サーバーIP 6.DB名 7.スキーマ 8.ユーザ 9.パスワード
+#10.ポート番号(PostgreSQLポート) 11.削除表 12.削除表JAN列 13.バックアップフラグ(1:バックアップ必須) 
+#14.リンクサーバーの名称 15.バックアップスキーマ
+awk '{if($1=="'${rowNum}'"){print $0}}'                                        >${tmp}-backup_info_postgre
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+sakiName=$(cat ${tmp}-backup_info_postgre|selcol -c4)
+sakiSV=$(cat ${tmp}-backup_info_postgre|selcol -c5)
+sakidb=$(cat ${tmp}-backup_info_postgre|selcol -c6)
+sakiSchema=$(cat ${tmp}-backup_info_postgre|selcol -c7)
+sakiusr=$(cat ${tmp}-backup_info_postgre|selcol -c8)
+sakipsw=$(cat ${tmp}-backup_info_postgre|selcol -c9)
+port=$(cat ${tmp}-backup_info_postgre|selcol -c10)
+sakiTable=$(cat ${tmp}-backup_info_postgre|selcol -c11)
+sakiCol=$(cat ${tmp}-backup_info_postgre|selcol -c12)
+bkFlag=$(cat ${tmp}-backup_info_postgre|selcol -c13)
+linkSV=$(cat ${tmp}-backup_info_postgre|selcol -c14)
+backupSchema=$(cat ${tmp}-backup_info_postgre|selcol -c15)
+
+# ([0-9]+) 表名称の取得
+if [ ${bkFlag} == "%" ]; then
+  num_str="${sakiTable##*_}"
+  # 10# 10進数として解析する
+  num_val=$((10#${num_str}))
+
+  # 計算範囲
+  group_index=$(( (${num_val} - 1) / 100 ))
+  start_num=$(( ${group_index} * 100 + 1 ))
+  end_num=$(( (${group_index} + 1) * 100 ))
+
+  # %04d 自動ゼロ化
+  bkname=$(printf "%04d_%04d" ${start_num} ${end_num})
+  prefix="${sakiTable%_*}"
+  new_tablename="${prefix}_${bkname}"
+else
+  new_tablename=${sakiTable}
+fi
+echo ${new_tablename}
+
+#postgre
+cat ${confd}/POSTGRE.DB.CONNECT.CONFIG                                         |
+awk '($1!~/^#/){print $0}'                                                     >${tmp}-postgre
+## 1.サーバーIP 2.ポート番号(PostgreSQLポート) 3.DataBase 4:ユーザ 5:パスワード
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+DBserver=$(cat ${tmp}-postgre|selcol -c1)
+DBport=$(cat ${tmp}-postgre|selcol -c2)
+DBdatabase=$(cat ${tmp}-postgre|selcol -c3)
+DBusr=$(cat ${tmp}-postgre|selcol -c4)
+DBpsw=$(cat ${tmp}-postgre|selcol -c5)
+
+##表存在のチェックと新規
+cat ${tbld}/SQL_PROC/PROC_PG_SQL_BACKUP_TABLE_CHECK_BY_LINKED                  |
+sed 's/{DB_SCHEMA}/'${backupSchema}'/g'                                        |
+sed 's/{BACKUP_SV_NAME}/'${sakiName}'/g'                                       |
+sed 's/{BACKUP_DATABASE}/'${sakidb}'/g'                                        |
+sed 's/{BACKUP_SCHEMA}/'${sakiSchema}'/g'                                      |
+sed 's/{NEW_BACKUP_TABLE}/'${new_tablename}'/g'                                |
+sed 's/{BACKUP_TABLE}/'${sakiTable}'/g'                                        |
+tr 'A-Z' 'a-z'                                                                 |
+PGPASSWORD=${DBpsw} psql ${DBdatabase} -U ${DBusr} -h ${DBserver} -v ON_ERROR_STOP=1 -f - -t -A -F ' '>${tmp}-table_check
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+tablerowc=$(cat ${tmp}-table_check|rowc)
+if [ ${tablerowc} -eq 0 ] ; then
+  cat ${tbld}/SQL_CREATE/PROC_PG_SQL_BACKUP_CREATE_TABLE_BY_LINKED             |
+  sed 's/{DB_SCHEMA}/'${backupSchema}'/g'                                      |
+  sed 's/{BACKUP_SV_NAME}/'${sakiName}'/g'                                     |
+  sed 's/{BACKUP_DATABASE}/'${sakidb}'/g'                                      |
+  sed 's/{BACKUP_SCHEMA}/'${sakiSchema}'/g'                                    |
+  sed 's/{NEW_SCHEMA}/'${sakiName}_${sakiSchema}'/g'                           |
+  sed 's/{NEW_BACKUP_TABLE}/'${new_tablename}'/g'                              |
+  sed 's/{BACKUP_TABLE}/'${sakiTable}'/g'                                      >${tmp}-proc_create_table
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${DBdatabase}:${DBusr}:${DBpsw} -q${tmp}-proc_create_table &> /dev/null
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+zcat ${outd}/todo.gz|fmtdecimal -c1                                            >${tmp}-jan_data
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+split -l 1000 -d -a 4 "${tmp}-jan_data" "${tmp}-jan-part-"
+
+ls "${tmp}-jan-part-"*                                                         |
+tov                                                                            |
+while read tmpFile; do
+  :>${tmp}-jan
+  cat ${tmpFile}                                                               |
+  selcol -c1                                                                   >${tmp}-jan
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  if [ -s ${tmp}-jan ] ; then
+    janStr=$(paste -sd ',' "${tmp}-jan" | sed "s/[^,]*/'&'/g")
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    #　変量の振替
+    cat ${tbld}/SQL_PROC/PROC_PG_BACKUP_SQL_BY_LINKED                          |
+    sed 's/{DB_SCHEMA}/'${backupSchema}'/g'                                    |
+    sed 's/{BACKUP_SV_NAME}/'${sakiName}'/g'                                   |
+    sed 's/{BACKUP_DATABASE}/'${sakidb}'/g'                                    |
+    sed 's/{BACKUP_SCHEMA}/'${sakiSchema}'/g'                                  |
+    sed 's/{NEW_SCHEMA}/'${sakiName}_${sakiSchema}'/g'                         |
+    sed 's/{NEW_BACKUP_TABLE}/'${new_tablename}'/g'                            |
+    sed 's/{BACKUP_TABLE}/'${sakiTable}'/g'                                    |
+    sed 's/{BACKUP_COLUMN}/'${sakiCol}'/g'                                     |
+    sed 's/{JAN_STR}/'${janStr}'/g'                                            >${tmp}-proc_pg_backup
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    # DBのストアド実行してデータバックアップ
+    retry -r${loopCnt} -w${waitTim} 'jrun' -P -s${DBserver}:${DBdatabase}:${DBusr}:${DBpsw} -q${tmp}-proc_pg_backup &> /dev/null
+    [ $? -eq 0 ] || ERROR_EXIT
+  fi
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#成功後ファイル名をリストに追加する
+echo ${sakiSV} ${sakidb} ${sakiSchema} ${sakiTable} ${ts} >> ${tbld}/DISTRI_LIST/"PG".BACKUP_AND_DELETE.${sday}.${HHmm}."LIST"
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

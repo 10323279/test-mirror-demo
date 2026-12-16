@@ -1,0 +1,1 @@
+/*NO LOAD BALANCE*/ drop table public.logoperates_${yyyymm}

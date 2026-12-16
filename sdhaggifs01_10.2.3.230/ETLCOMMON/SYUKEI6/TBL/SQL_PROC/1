@@ -1,0 +1,74 @@
+INSERT INTO RCV_SINMD.dbo.wrk_MST_Shelf 
+(
+	BranchCD
+	,ShelfNO
+	,Stage
+	,[Range]
+	,Face
+	,ProductCD
+	,SaleStart
+	,PileNum
+	,ExposureMaxNum
+	,DuplicationFlag
+	,MaintainerCode
+	,Modified
+	,OrderUserType
+	,NewRange
+	,Stack
+	,Flag
+)
+
+SELECT DISTINCT shel.BranchCD
+	,shel.ShelfNO
+	,shel.Stage
+	,shel.[Range]
+	,shel.Face
+	,shel.ProductCD
+	,shel.SaleStart
+	,shel.PileNum
+	,shel.ExposureMaxNum
+	,shel.DuplicationFlag
+	,shel.MaintainerCode
+	,shel.Modified
+	,shel.OrderUserType
+	,shel.NewRange
+	,shel.Stack
+	,1 AS Flag
+FROM ShelfDB.dbo.MST_Shelf shel WITH(NOLOCK)
+LEFT JOIN ShelfDB.dbo.MST_ShelfName prod WITH(NOLOCK)
+ON shel.BranchCD = prod.BranchCD 
+AND shel.ShelfNO = prod.ShelfNo 
+WHERE prod.ShelfNo IS NULL 
+AND NOT EXISTS (SELECT 1 FROM RCV_SINMD.dbo.wrk_MST_Shelf WITH(NOLOCK) 
+                WHERE BranchCD = shel.BranchCD 
+				AND ProductCD = shel.ProductCD 
+               )
+
+DELETE FROM ShelfDB.dbo.MST_Shelf
+WHERE EXISTS(
+             SELECT *
+             FROM RCV_SINMD.dbo.wrk_MST_Shelf wk WITH(NOLOCK)
+             WHERE MST_Shelf.BranchCD = wk.BranchCD 
+             AND MST_Shelf.ShelfNO = wk.ShelfNO 
+)
+
+INSERT INTO ShelfDB.dbo.MST_Shelf
+SELECT 
+      BranchCD
+      ,ShelfNO
+      ,Stage
+      ,Range
+      ,Face
+      ,ProductCD
+      ,SaleStart
+      ,PileNum
+      ,ExposureMaxNum
+      ,DuplicationFlag
+      ,MaintainerCode
+      ,Modified
+      ,OrderUserType
+      ,NewRange
+      ,Stack
+FROM RCV_SINMD.dbo.wrk_MST_Shelf WITH(NOLOCK)
+WHERE Flag = 0
+

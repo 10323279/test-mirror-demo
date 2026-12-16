@@ -1,0 +1,23 @@
+DELETE FROM SCHEMA.bundles AS bpi
+WHERE EXISTS(
+                      SELECT *
+                      FROM rcv_coresaver.wrk_bundles  wdi
+                      WHERE bpi.bundleid = wdi.bundleid
+                      AND bpi.productcd = wdi.productcd
+);
+
+INSERT INTO SCHEMA.bundles
+SELECT
+        bundleid
+        ,productcd
+        ,bundleqty
+        ,islinked
+        ,janmarking
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_bundles
+WHERE
+    delflag = 0 ;

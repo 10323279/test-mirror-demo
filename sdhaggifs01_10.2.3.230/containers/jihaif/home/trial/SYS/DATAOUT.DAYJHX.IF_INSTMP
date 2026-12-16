@@ -1,0 +1,226 @@
+#! /bin/bash -xv
+#
+# DATAOUT.DAYJHX.IF_INSTMP >> pstgreのTMPに直接挿入して更新します
+# Usage : DATAOUT.DAYJHX.IF <転送管理リストファイル名> <時間点> <表示レベル> (復旧店舗リスト) (強制再転送) (対象日)
+#//例 :DATAOUT.DAYJHX.IF  <LIST.DATAOUT.DAYJHX.IF> <HHMM> <lablename> (4,6,26) (0:不強制1:強制再転送) (YYYYMMDD)
+#/-----------------------------------------------------
+#/作成課題：502670120 TRIALGO_業務APP開発
+#/作成時間：20231221
+#/作成者　：10225132DiaoYanhui
+#/作成内容：pstgreのTMPに直接挿入して更新します
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0)_$3.$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0)_$3.$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 6 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist=$4
+kyoseflg=$5
+sday=$6
+elif [ $# -eq 5 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist=$4
+kyoseflg=$5
+sday=$(date +%Y%m%d)
+elif [ $# -eq 4 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist=$4
+kyoseflg=0
+sday=$(date +%Y%m%d)
+elif [ $# -eq 3 ];then
+filelist=$1
+exectime=$2
+filename=$3
+fukyutenlist="_"
+kyoseflg=0
+sday=$(date +%Y%m%d)
+#elif [ $# -eq 2 ];then
+#filelist=$1
+#exectime=$2
+#filename="_"
+#fukyutenlist="_"
+#kyoseflg=0
+#sday=$(date +%Y%m%d)
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+# ディレクトリ定義
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvd=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+tranlogd=${lv3d}/TRANLOG_DATAOUT
+#SMART_SVFLG>"KAIHATU":開発機 "KENSYO":検証機 "HONBAN":本番機
+svflg=${SMART_SVFLG}
+#msflg>M正、S副、B分散
+msflg=$(svctl -host ${SMART_HOSTNAME} -print msflg)
+#"開発機""検証機""本番機"の分類名
+if [ ${svflg} == "KAIHATU" ];then
+   Machine_name="開発機"
+elif [ ${svflg} == "KENSYO" ];then
+   Machine_name="検証機"
+elif [ ${svflg} == "HONBAN" ];then
+   Machine_name="本番機"
+else
+   Machine_name="不明機"
+fi
+
+# エラー時の終了処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  unlock -f /tmp/lock/$(basename $0)_${sday}_${filename}.${SMART_HOSTNAME}.LOCK
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+# 重複起動防止制御
+#/////////////////////////////////////////////////////////////////////////
+# 起動ロックファイルを生成する
+echo "$(date +%Y%m%d%H%M%S@%N)"
+mkdir -p /tmp/lock/
+lock -f /tmp/lock/$(basename $0)_${sday}_${filename}.${SMART_HOSTNAME}.LOCK -t 1
+lock_status=$?
+if [ ${lock_status} -eq 0 ];then
+   echo "lock is sucess"
+elif [ ${lock_status} -eq 2 ];then
+   echo "locking!quit!"
+   exit 0
+else
+   ERROR_TOUCH
+fi
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//正、副サーバー対応、副サーバーを転送しないように修正する
+if [ ${msflg} == "M" ];then
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/${filelist}                 DBOUTのリスト
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ディレクトリの整備
+mkdir -p ${tranlogd}
+
+#//変数加工処理
+#//:復旧店舗CDのリスト処理
+if [ ${fukyutenlist} == "_" ];then
+    :>${tmp}-tencdlist
+else
+   echo ${fukyutenlist}|sed 's/[()]//g;s/ //g;s/,/ /g;s/'\''//g;s/[ ][ ]*/ /g;s/^ //g;s/ $//g'|tov|sed '/^$/d'|
+   awk '{$1=sprintf("%04d",$1);print $1}'|kuniq -k1  >${tmp}-tencdlist
+fi
+
+#//転送リストの作成と復旧更新前リストの初期化
+${sysd}/DATAOUT_FILELIST.INIT ${filelist} ${exectime} ${filename} ${fukyutenlist} ${kyoseflg} ${sday}
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//最終転送リスト作成
+jzcat -p ${tranlogd}/${filename}/${sday}.gz   |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.削除日付フィールド名 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+if [ -s ${tmp}-tencdlist ];then
+   hejoin -k14 ${tmp}-tencdlist               |
+   awk '$15=="_"||$15=="NG"'
+else
+   awk '$15=="_"||$15=="NG"'
+fi                                            >${tmp}-tensolist-new
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+:>${tmp}-runstatus
+:>${tmp}-subhan
+if [ -s ${tmp}-tensolist-new ];then
+#//データ先類型より、実行LOGICを決定する
+dbtype=$(cat ${tmp}-tensolist-new |kuniq -k8|head -n1)
+if [ ${dbtype} == "PGSQL" ];then
+   logicshell=DATAOUT_PGSQL_INSTMP.DAYJHX.IF
+fi
+
+#//店別で並行実行のため、内容を構築する
+cat ${tmp}-tensolist-new       |
+#1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+#10.データベース 11.臨時表 12.削除日付フィールド名 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+awk '{print "'${tmp}'-tensolist-new","'${filename}'",$14,"'${sday}'","'${tmp}'-runstatus"}' >${tmp}-process
+#1.転送リストtmp 2.表示ラベル 3.拠点コード 4.処理日 5.実行状態結果
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+cat ${tmp}-process                            |
+#1.転送リストtmp 2.表示ラベル 3.拠点コード 4.処理日 5.実行状態結果
+sparallel -n10 ${sysd}/${logicshell}:%1%2%3%4%5 >${tmp}-subhan
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+
+#//並行実行の結果があるとき、転送LOGへ更新。結果がない場合、転送LOGへ更新なし
+if [ -s  ${tmp}-runstatus ];then
+   #//転送リストより、すべて転送の後で、最新の転送状態を転送LOGへ更新する
+   jzcat -p ${tranlogd}/${filename}/${sday}.gz   |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.削除日付フィールド名 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+   ssort -k1,15                                                          >${tmp}-tranlog-old
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   
+   cat ${tmp}-runstatus                                                   |
+   #1.表示ラベル 2.時間点 3.店舗区分 4.データ元(LV3) 5.DATALOG(SND) 6.待ちファイル 7.待ち時間点 8.データ先類型 9.データ先
+   #10.データベース 11.臨時表 12.削除日付フィールド名 13.有効FLG 14.拠点コード 15.転送状態(_:初期化 NG:転送失敗 OK:転送成功)
+   ssort -k1,15                                                           |
+   lstd -k1,14 ${tmp}-tranlog-old -                                       |
+   gzip -f                                     >${tranlogd}/${filename}/${sday}.gz
+   [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   
+   #//すべてOK場合、転送完了ENDを作成する
+   ngflg=$(zcat ${tranlogd}/${filename}/${sday}.gz|awk '$15=="_"||$15=="NG"'|rowc)
+   okflg=$(zcat ${tranlogd}/${filename}/${sday}.gz|awk '$15=="OK"'|rowc)
+   if [ ${okflg} -gt 0  -a ${ngflg} -eq 0 -a ! -e ${tranlogd}/${filename}/${sday}.gz.END ];then
+      touch ${tranlogd}/${filename}/${sday}.gz.END
+   fi
+fi
+
+#//失敗のサーバ処理があれば、全体失敗状態になる
+#//:sparallel  処理のパラメータ個数と関係があります。ERROR列が変更可能です。
+[ $(awk '$6=="ERROR"' ${tmp}-subhan|rowc) -ne 0 ] && ERROR_TOUCH
+else
+  echo "副サーバーを転送しない"
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了部分
+#/////////////////////////////////////////////////////////////////////////
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${filename}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${filename}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+# 終了
+unlock -f /tmp/lock/$(basename $0)_${sday}_${filename}.${SMART_HOSTNAME}.LOCK
+rm -rf ${tmp}-* &>/dev/null
+exit 0

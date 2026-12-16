@@ -1,0 +1,64 @@
+#!/bin/bash -xv
+#
+# DISTRI_PACER.DAYSK.DAILY_DAY_PT_WEEK >>> 週別売上データ転送
+# Usage : DISTRI_PACER.DAYSK.DAILY_DAY_PT_WEEK
+# 
+# Written by Sha.Sha /Date : 20220223
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+keyid=$1
+
+# 変数の定義
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+cloudshld=/home/creat/SYS/PACER           #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+shld=${HOME}/SYS                          #IDC送信シールディレクトリ
+svname=sdhsumsmt03                        #cloudのサーバ名
+sday=$(date +%Y%m%d)
+
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# CLOULDのシール実行
+shl=DISTRI_PACER.DAYSK.DAILY_DAY_PT_WEEK
+${dockershld}/cloudifshell.sh ${svname} ${cloudshld}/${shl}
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+#IDC週別売上データ転送
+shl=DISTRI_SQLSV.DAY.COMMON
+${shld}/COMMON/${shl} 31
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+exit 0

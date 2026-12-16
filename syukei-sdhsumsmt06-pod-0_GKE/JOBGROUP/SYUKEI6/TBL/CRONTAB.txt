@@ -1,0 +1,8 @@
+#FTP定時起動
+45 6 * * * /etc/init.d/vsftpd restart
+#テスト環境でデータ作成
+#15 23 * * * /home/creat/SYS/DATAMASTER.DAYSK.MST.LV3TODATA
+
+#容量対応
+00 10 * * * /home/creat/SYS/CLEAR.DAY.SYSTEMMENTE
+

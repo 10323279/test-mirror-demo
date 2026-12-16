@@ -1,0 +1,153 @@
+#!/bin/bash -xv
+#
+# EDI_YOTAKU_OUTPUT.SEARCH :預託データ
+# sday: 処理日付
+# dateFrom: 开始日付
+# dateTo: 结束日付
+# store: 店舗
+# Author :lin.lefeng Date 20171109
+
+# 引き数の確認
+[ $# -lt 2 ] && exit 1
+
+# 環境変数設定
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#ログディレクトリ定義
+logd=/home/trial/AP/EDISYSTEM/LOG
+
+# 走行ログの記録
+echo   "${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${logd}/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 変数定義
+#tbl_in=WK_PURCHASE_DETAIL
+sday=$(date +%Y%m%d)
+dateFrom=$1
+dateTo=$2
+store=$3
+HOME=/home/trial
+sqld=/home/DB
+server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="EDISYSTEM" {print $1}')
+user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="EDISYSTEM" {print $3}')
+pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="EDISYSTEM" {print $4}')
+db=ODS_db
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+semd=${HOME}/SEMAPHORE
+# layout=/SYUKEI1/TBL/work_layout
+download=${HOME}/AP/EDISYSTEM/DOWNLOAD
+fmt=${HOME}/AP/EDISYSTEM/FMT
+t=$(date +%Y%m%d%H%M%S)
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "error"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} ${dateFrom} ${dateTo} 店舗 ${store}  START $(date +%Y%m%d%H%M%S)" >> ${logd}/YOTAKU.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#swait  -f ${semd}/DATAMASTER.DAYSK.ALLSIRE.${HOSTNAME}.END.${sday} -T 2359 || exit 1
+#echo "select top 10 org_id,vendor_id from WORK.dbo.WK_PURCHASE_DETAIL" >$tmp-sqlscript
+#echo "EXEC dbo.PROC_test" >$tmp-sqlscript
+#データ抽出
+#cat $tmp-sqlscript |
+#dbget -C ${server} -d ${db} -f ${layout} >${tmp}-data
+#cat ${tmp}-data
+
+#データ抽出
+mkdir -p $tmp
+
+#預託出荷
+t1=$(echo "計上日,出荷日,伝票NO,行NO,センターCD,部門CD,JAN,ベンダーCD,出荷数" |nkf -sxLw)
+echo "SELECT  convert(varchar,ACCT_DT,111) AS 計上日, convert(varchar,DELIVERY_DT,111) AS 出荷日, SLIP_NO AS 伝票NO, \
+        LINE_NO AS 行NO, STORE_CD AS センターCD, PROD_LEVEL4_CD AS 部門CD, JAN, \
+        VENDOR_CD AS ベンダーCD, PURCHASE_DETAIL_CNT AS 出荷数 \
+FROM    ODS_db.dbo.VENDORSTOCK_PURCHASE_TRAN \
+WHERE   convert(varchar,ACCT_DT,112) >= '${dateFrom}' \
+        AND convert(varchar,ACCT_DT,112) <= '${dateTo}' \
+        AND (0='${store}' or STORE_CD='${store}') \
+        ORDER BY ACCT_DT,DELIVERY_DT \
+"                           |
+dbget -C EDISYSTEM -d ${db} |
+awk '{$7=gensub(/_/,"","g",$7)"\t";print $0}'  |
+sed 's/ /,/g'               |
+nkf -sxLw                   >${tmp}/預託出荷.csv
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "預託出荷対象テーブルからデータ抽出は失敗した"
+
+if [ ! -s ${tmp}/預託出荷.csv ]; then
+    filename1=""
+else
+    sed -i '1i\'"$t1" ${tmp}/預託出荷.csv
+    filename1=${tmp}/預託出荷.csv
+fi
+
+#預託入荷
+t2=$(echo "計上日,入荷日,センターCD,部門CD,JAN,ベンダーCD,入荷数" |nkf -sxLw)
+echo "SELECT  convert(varchar,ACCT_DT,111) AS 計上日, convert(varchar,WAREHOUSE_SLIP_DT,111) AS 入荷日, STORE_CD AS センターCD, \
+    PROD_LEVEL4_CD AS 部門CD, JAN, VENDOR_CD AS ベンダーCD, \
+    WAREHOUSE_SLIP_CNT AS 入荷数 \
+FROM    ODS_db.dbo.VENDORSTOCK_WAREHOUSE_SLIP_TRAN \
+WHERE   convert(varchar,ACCT_DT,112) >= '${dateFrom}' \
+    AND convert(varchar,ACCT_DT,112) <= '${dateTo}'  \
+    AND (0='${store}' or STORE_CD='${store}') \
+ORDER BY  ACCT_DT,WAREHOUSE_SLIP_DT \
+"                           |
+dbget -C EDISYSTEM -d ${db} |
+awk '{$5=gensub(/_/,"","g",$5)"\t";print $0}'  |
+sed 's/ /,/g'               |
+nkf -sxLw                   >${tmp}/預託入荷.csv
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "預託入荷対象テーブルからデータ抽出は失敗した"
+
+if [ ! -s ${tmp}/預託入荷.csv ]; then
+    filename2=""
+else
+    sed -i '1i\'"$t2" ${tmp}/預託入荷.csv
+    filename2=${tmp}/預託入荷.csv
+fi
+
+#預託返品
+t3=$(echo "計上日,返品日,センターCD,部門CD,JAN,ベンダーCD,返品数" |nkf -sxLw ) 
+echo "SELECT  convert(varchar,ACCT_DT,111) AS 計上日, convert(varchar,INVENTORY_DT,111) AS 返品日, STORE_CD AS センターCD, \
+        PROD_LEVEL4_CD AS 部門CD, JAN, VENDOR_CD AS ベンダーCD, \
+        ADJUSTMENT_QTY AS 返品数 \
+FROM    ODS_db.dbo.VENDORSTOCK_INVENTORY_TRAN \
+WHERE   convert(varchar,ACCT_DT,112) >= '${dateFrom}' \
+    AND convert(varchar,ACCT_DT,112) <= '${dateTo}'  \
+    AND (0='${store}' or STORE_CD='${store}') \
+    ORDER BY  ACCT_DT,INVENTORY_DT
+"                           |
+dbget -C EDISYSTEM -d ${db} |
+awk '{$5=gensub(/_/,"","g",$5)"\t";print $0}'  |
+sed 's/ /,/g'               |
+nkf -sxLw         >${tmp}/預託返品.csv
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT "預託返品対象テーブルからデータ抽出は失敗した"
+
+if [ ! -s ${tmp}/預託返品.csv ]; then
+    filename3=""
+else
+    sed -i '1i\'"$t3" ${tmp}/預託返品.csv
+    filename3=${tmp}/預託返品.csv
+fi
+
+#EXCEL出力↓
+if [ -z "$filename1" -a -z "$filename2" -a -z "$filename3" ]; then
+    echo "nodata"
+else
+    zip -jq ${download}/YOTAKU-$t $filename1 $filename2 $filename3
+    echo "/EDISYSTEM/DOWNLOAD/YOTAKU-$t.zip"
+fi
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} ${dateFrom} ${dateTo} 店舗 ${store} END $(date +%Y%m%d%H%M%S)" >>${logd}/YOTAKU.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+#rm -rf $tmp-*
+exit 0

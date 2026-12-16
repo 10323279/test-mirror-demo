@@ -1,0 +1,7 @@
+# 1.シリーズ区分 2.IP 3.ユーザ 4.パスワード 5.有効FLG 6.備考
+#0101 192.168.1.213 kaisyusiji __REDACTED__ 1 ProductCenterContainer
+#0101 10.100.2.224 mastertest __REDACTED__ 1 BranchPurchase
+#0102 10.100.2.224 mastertest __REDACTED__ 1 PurchaseGroupProducts
+0103 192.168.1.224 mastersupport __REDACTED__ 1 BranchPurchase
+0104 192.168.1.224 mastersupport __REDACTED__ 1 PurchaseGroupProducts
+0105 192.168.1.224 mastersupport __REDACTED__ 1 Products生鮮

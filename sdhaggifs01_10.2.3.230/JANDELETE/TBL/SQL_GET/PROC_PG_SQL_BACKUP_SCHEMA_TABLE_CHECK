@@ -1,0 +1,3 @@
+SELECT 1 FROM information_schema.tables
+WHERE table_schema = '{DB_BK_SCHEMA}' 
+AND table_name = '{DB_SCHEMA}_{DB_TABLE}'

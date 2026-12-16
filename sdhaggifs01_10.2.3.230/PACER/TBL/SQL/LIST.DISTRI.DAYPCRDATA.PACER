@@ -1,0 +1,7 @@
+#///////////////////////////////////////////////////////////////////
+#
+# LIST.DISTRI_SAGYO.DAYPCRDATA.PACER 用配信リスト
+# 1:送信元ファイル名 2:送信元パス 3.配信先ファイル名 4.配信先JOBGROUP 5.配信先データパス 6.配信先ENDファイルパス 
+#///////////////////////////////////////////////////////////////////
+SYOMI_SHELF_OPERATESTIME SEND SYOMI_SHELF_OPERATESTIME CATEPL  LV3 RCV/SEMAPHORE
+KEPIN_TM_LACKSURVEY SEND KEPIN_TM_LACKSURVEY CATEPL  LV3 RCV/SEMAPHORE

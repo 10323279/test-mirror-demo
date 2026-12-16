@@ -1,0 +1,2 @@
+TRUNCATE TABLE RCV_SINMD.dbo.wrk_TB_Mst_Zone
+

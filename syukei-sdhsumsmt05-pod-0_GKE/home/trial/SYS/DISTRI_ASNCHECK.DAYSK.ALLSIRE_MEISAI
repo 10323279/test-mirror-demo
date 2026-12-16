@@ -1,0 +1,163 @@
+#!/bin/bash -xv
+#
+# DISTRI_ASNCHECK.DAYSK.ALLSIRE_MEISAI >> 集計から仕入日々確定サーバーまでASNマスタデータ転送
+# Usage : DISTRI_ASNCHECK.DAYSK.ALLSIRE_MEISAI <YYYYMMDD>
+#
+# Written by 10058798 /Date : 2020.08.07
+# Alter by : Zhang.Yunfeng Date:20211230 集計Serverｸﾗｳﾄﾞ化
+
+HOME=/home/creat
+# 走行ログの記録
+echo "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                            # ログディレクトリ
+semd=${HOME}/SEMAPHORE                                      # セマフォディレクトリ
+lv3d=/SYUKEI5/LV3                                         # 共通テーブルディレクトリ
+tbld=/SYUKEI5/TBL
+snd=/SND/DATA/
+nowdate=$(date "+%Y-%m-%d")
+nowtime=$(date "+%H:%M:%S")
+gcsd=$(selcol -c1 ${tbld}/GCS_PATH)
+
+# 引き数の確認
+if [ $# -eq 1 ];then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# データの処理
+#/////////////////////////////////////////////////////////////////////////
+mkdir -p ${snd}/SIRE_MEISAI
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+zcat ${lv3d}/SIRE/ALLSIRE_DAYLIST/${sday}.gz                                   |
+#1:更新日
+ssort -k1                                                                      |
+while read day;do
+  if [ -e ${lv3d}/SIRE/ALLSIRE_MEISAI/${day}.gz ];then
+    zcat ${lv3d}/SIRE/ALLSIRE_MEISAI/${day}.gz                                 |
+    #1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:更新種別 7:更新日付 8:財務計上日
+    #9:処理日 10:部門CD 11:ミニ部門CD 12:伝票区分 13:データ区分 14:発注日 15:納品予定日
+    #16:入力日 17:担当CD 18:検収区分 19:処理日 20:処理区分 21:発注NO 22:送信区分
+    #23:確定日付 24:予備日付1 25:予備日付2 26:予備FLG 27:買掛確定FLG 28:財務更新FLG
+    #29:TM更新FLG 30:特記事項 31:システム区分 32:検品区分 33:検品場所 34:物流タイプ
+    #35:支払処理フラグ 36:支払ベンダーCD 37:締日 38:支払予定日 39:支払日 40:相手伝票NO
+    #41:JAN 42:発注数 43:納品数 44:原単価 45:売単価 46:原価金額 47:売価金額 48:フィー計上日
+    #49:フィー日々計算FLG 50:伝票ID 51:伝票先頭ID　52.元伝票番号
+    hejoin -k12 <(echo 0010 0011|tov)                                          |
+    #selrow -e '$15>'${startdate}'&&$15<='${enddate}'&&$4==8119'               |
+    selrow -e '$4==8119'                                                       |
+    selcol -c1 -c3 -c5 -c51 -c50 -c4 -c15 -c10 -c12 -c41 -c2 -c7 -c42,47       >>${tmp}-siremeisai
+    #1:伝票NO 2:店CD 3:行NO 4:伝票先頭ID 5:伝票ID 6:ベンダーCD 7:納品予定日 8:部門CD
+    #9:伝票区分 10:JAN 11:納品日 12:更新日時 13:発注数 14:納品数 15:原単価 16:売単価
+    #17:原価金額 18:売価金額
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+:;done
+
+ssort -k1,5 ${tmp}-siremeisai                                                  |
+#1:伝票NO 2:店CD 3:行NO 4:伝票先頭ID 5:伝票ID 6:ベンダーCD 7:納品予定日 8:部門CD
+#9:伝票区分 10:JAN 11:納品日 12:更新日時 13:発注数 14:納品数 15:原単価 16:売単価
+#17:原価金額 18:売価金額
+lstrow -k1,3                                                                   |
+delcol -c4,5                                                                   |
+#1:伝票NO 2:店CD 3:行NO 4:ベンダーCD 5:納品予定日 6:部門CD 7:伝票区分 8:JAN 9:納品日
+#10:更新日時 11:発注数 12:納品数 13:原単価 14:売単価 15:原価金額 16:売価金額
+awk '{print $0,substr($10,0,4)"/"substr($10,5,2)"/"substr($10,7,2),            \
+      substr($10,9,2)":"substr($10,11,2)":"substr($10,13,2),                   \
+      "'${nowdate}'","'${nowtime}'"}'                                          |
+#1:伝票NO 2:店CD 3:行NO 4:ベンダーCD 5:納品予定日 6:部門CD 7:伝票区分 8:JAN 9:納品日
+#10:更新日時 11:発注数 12:納品数 13:原単価 14:売単価 15:原価金額 16:売価金額
+#17:更新日時(年月日) 18:更新日時(字分秒) 19:転送日付(年月日) #20:転送日時(字分秒)
+scalc '$1,$9,$2,$4,$3,$[5:8],$[11:16],$[17:20]'                                |
+#1:伝票NO 2:納品日 3:店CD 4:ベンダーCD 5:行NO 6:納品予定日 7:部門CD 8:伝票区分 9:JAN
+#10:発注数 11:納品数 12:原単価 13:売単価 14:原価金額 15:売価金額 16:更新日時(年月日)
+#17:更新日時(字分秒) 18:転送日付(年月日) #19:転送日時(字分秒)
+#fmtfloat -c1,15                                                                 >${tmp}-result
+fmtfloat -c1,15                                                                 >${tmp}-data
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#gzip -c ${tmp}-result                                                          >${snd}/SIRE_MEISAI/${sday}.gz
+gzip -c ${tmp}-data                                                             >${snd}/SIRE_MEISAI/${sday}.gz
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#1:サーバー 2:DB 3:スキーマ 4:テーブル 5:ユーザー 6:PWD　7:更新Function
+#cat <<EOF |selcol -c1,NF >${tmp}-tbllist
+#10.2.3.16 vendordatacheck calbee wk_trdlvbill postgres __REDACTED__ proc_update_trdlvbill
+#EOF
+
+#cat ${tmp}-tbllist                                                             |
+#while read sv db ski tbl_in user pwd proc_update;do
+  #echo 'truncate table '${ski}'.'${tbl_in}';'                                  >$tmp-sqltruncate
+  #[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # WKテーブルクリア
+  #jrun_pg.jar -P -s${sv}:${db}:${user}:${pwd} -q$tmp-sqltruncate   &> /dev/null
+  #[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+  ##データ挿入
+  #jdfs_pg.jar -P -s${sv}:${db}:${ski}.${tbl_in}:${user}:${pwd} -f${tmp}-result   &> /dev/null
+  #[ $? -eq 0 ]|| ERROR_EXIT "データ挿入が失敗しました。"
+  #[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  #if [ ${proc_update} != "_" ];then
+    #jrun_pg.jar -P -s${sv}:${db}:${user}:${pwd} -q${tbld}/SQL_PROC/${proc_update}  &> /dev/null
+  #[ $? -eq 0 ] || ERROR_EXIT "仕入データの更新が失敗した"
+  #fi
+
+#:;done
+
+cat ${tbld}/SQL_PROC/proc_update_trdlvbill     >$tmp-end
+
+#smart-cloud rclone
+rclone copy -v $tmp-data gs:${gcsd}/DBSEND/PG_VENDORCHECK/
+[ $? -eq 0 ] || ERROR_EXIT
+
+rclone copy -v $tmp-end gs:${gcsd}/DBSEND/PG_VENDORCHECK/
+[ $? -eq 0 ] || ERROR_EXIT
+
+
+#////////////////////////////////////////////////////////////////////
+# 終了処理
+#////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -Rf ${tmp}-* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

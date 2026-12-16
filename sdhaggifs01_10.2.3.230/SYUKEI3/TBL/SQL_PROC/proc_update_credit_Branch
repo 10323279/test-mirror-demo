@@ -1,0 +1,4 @@
+TRUNCATE TABLE [mst_BranchClass]
+
+INSERT INTO [mst_BranchClass]
+SELECT * FROM [wk_mst_BranchClass]

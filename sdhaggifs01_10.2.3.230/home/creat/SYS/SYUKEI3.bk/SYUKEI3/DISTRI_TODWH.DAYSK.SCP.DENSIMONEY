@@ -1,0 +1,83 @@
+#!/bin/bash -xv
+#
+# DISTRI_TODWH.DAYSK.SCP.DENSIMONEY >>DWHへ電子マネーデータ転送
+#
+# Usage :DISTRI_TODWH.DAYSK.SCP.DENSIMONEY  <YYYYMMDD>
+#
+# Author :Sha.Sha Date :20211230 
+														
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+														
+#パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+														
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+shld=${HOME}/SYS/SYUKEI3
+tbld=/SYUKEI3/TBL
+lv3d=/SYUKEI3/LV3
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03
+rcvd=/RCV/GCS/CRM
+shlkey=DISTRI_TODWH.DAYSK.DENSIMONEY
+#daylist=$1
+if [ $# -eq 1 ] ; then
+   sday=$1
+else
+   sday=$(date +%Y%m%d)
+fi
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+												
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#smart-cloud rclone
+rclone copy -v gs:${gcsd}/SCPSEND/CRM/ ${rcvd} 
+[ $? -eq 0 ] || ERROR_EXIT "cloudからデータのコピーが失敗した"
+
+if [ -s ${rcvd}/DENSIMONEY/*${shlkey}*-daylist ];then
+cat ${rcvd}/DENSIMONEY/*${shlkey}*-daylist                    >${tmp}-daylist
+fi
+
+#CRMへ送信追加
+cat ${tmp}-daylist			|
+while read day ; do
+   # scp ${rcvd}/DENSIMONEY/${day}.gz creat@10.2.9.2:/CRM/LV3/DENSIMONEY/${day}.gz
+   scp ${rcvd}/DENSIMONEY/${day}.gz creat@10.100.2.138:/CRM/LV3/DENSIMONEY/${day}.gz
+:;done
+# [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && scp ${tmp}-daylist creat@10.2.9.2:/RCV/SEMAPHORE/DENSIMONEY_${sday}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] && scp ${tmp}-daylist creat@10.100.2.138:/RCV/SEMAPHORE/DENSIMONEY_${sday}
+
+#gcsからファイル削除
+rclone delete -v gs:${gcsd}/SCPSEND/CRM/DENSIMONEY
+[ $? -eq 0 ] || ERROR_EXIT
+
+# 転送データ削除
+rm -rf ${rcvd}/DENSIMONEY/*
+[ $? -eq 0 ] || ERROR_EXIT
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+# 終了
+rm -rf $tmp-*
+exit 0

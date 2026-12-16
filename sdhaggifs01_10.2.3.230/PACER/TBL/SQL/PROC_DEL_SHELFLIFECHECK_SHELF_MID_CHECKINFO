@@ -1,0 +1,36 @@
+/*NO LOAD BALANCE*/ with temp_mid_checkinfo as (
+select mi.branchcd, mi.shelfno, mi.shelfname, mi.zonecd, mi.productcd, mi.checkplanweek, 
+       mi.bestbefore, mi.checkdate, mi.checkweek, mi.operator, mi.nextbestbefore, mi.checkflag, 
+       mi.author, mi.registered, mi.maintainer, mi.modified,now()
+from (
+select branchcd,productcd,checkplanweek,shelfno,Row_Number() OVER (partition by branchcd,productcd,shelfno ORDER BY checkplanweek desc) rank 
+from shelflifecheck.shelf_mid_checkinfo tb
+) a
+inner join
+shelflifecheck.shelf_mid_checkinfo  mi
+on a.branchcd=mi.branchcd
+and a.productcd=mi.productcd
+and a.checkplanweek=mi.checkplanweek
+and a.shelfno=mi.shelfno
+ where a.rank>2
+and mi.modified<to_date(to_char(('${YYYYMMDD}'::timestamp +'-2 years'),'yyyy-mm-dd'),'yyyy-mm-dd')),
+
+temp_nouse as (insert into shelflifecheck.shelf_mid_checkinfo_history2yearago
+(branchcd, shelfno, shelfname, zonecd, productcd, checkplanweek, 
+       bestbefore, checkdate, checkweek, operator, nextbestbefore, checkflag, 
+       author, registered, maintainer, modified, bkdate)
+select mi.branchcd, mi.shelfno, mi.shelfname, mi.zonecd, mi.productcd, mi.checkplanweek, 
+       mi.bestbefore, mi.checkdate, mi.checkweek, mi.operator, mi.nextbestbefore, mi.checkflag, 
+       mi.author, mi.registered, mi.maintainer, mi.modified,now()
+from temp_mid_checkinfo mi) 
+
+delete from shelflifecheck.shelf_mid_checkinfo mi
+where exists (
+select *
+    From temp_mid_checkinfo tmi
+    Where mi.branchcd=tmi.branchcd 
+        And mi.shelfno=tmi.shelfno 
+        And mi.zonecd=tmi.zonecd
+        and  mi.productcd=tmi.productcd
+        and  mi.checkplanweek=tmi.checkplanweek
+);

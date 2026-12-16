@@ -1,0 +1,15 @@
+select 
+	DepartmentCD, 
+	SubDeptCD, 
+	VarietyCD, 
+	ItemCD, 
+	SubSegmentCD, 
+	SubSegmentName, 
+	SubSegmentName_read, 
+	SubSegmentName_abbr, 
+	author, 
+	maintainer, 
+	registered, 
+	modified
+from 
+	MasterUpdate.dbo.SubSegments

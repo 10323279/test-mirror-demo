@@ -1,0 +1,12 @@
+SELECT
+        CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(ProductCD, CHAR(13),''),CHAR(10),''),' ',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(ProductCD, CHAR(13),''),CHAR(10),''),'  ',''),'　','') AS varchar(20)),20) END  AS [JAN],
+        ISNULL(RIGHT(REPLICATE('0',4)+CAST(DepartmentCD AS varchar(4)),4),'_') AS [部門ＣＤ],
+        ISNULL(RIGHT(REPLICATE('0',4)+CAST(SubDeptCD AS varchar(4)),4),'_')  AS [ミニ部門ＣＤ],
+        ISNULL(RIGHT(REPLICATE('0',4)+CAST(VarietyCD AS varchar(4)),4),'_')  AS [品種CD],
+        CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(ItemCD, CHAR(13),''),CHAR(10),''),'    ',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(ItemCD, CHAR(13),''),CHAR(10),''),'     ',''),'　','') AS varchar(20)),20) END  AS [品目ＣＤ],
+        CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(MakerProdCD, CHAR(13),''),CHAR(10),''),'       ',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(MakerProdCD, CHAR(13),''),CHAR(10),''),'        ',''),'　','') AS nvarchar(40)),20) END  AS [メーカー品番],
+        ISNULL(CAST(CAST(SalesPrice  as decimal(18,4)) AS varchar(20)),'_') AS [初期売価],
+        CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(Author, CHAR(13),''),CHAR(10),''),'    ',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(Author, CHAR(13),''),CHAR(10),''),'      ',''),'　',''),'')  AS varchar(20)),20) END  AS [登録者],
+        CASE WHEN ISNULL(Registered,'')='' THEN '_' ELSE REPLACE(REPLACE(REPLACE(CONVERT(varchar, Registered, 120 ),'-',''),' ',''),':','') END AS [登録日時]
+FROM ProductsDB.dbo.Products with(nolock)
+WHERE CAST(modified AS DATE) >= CAST((GETDATE() -1) AS DATE)

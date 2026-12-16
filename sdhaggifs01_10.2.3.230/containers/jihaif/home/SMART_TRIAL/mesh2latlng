@@ -1,0 +1,169 @@
+#!/usr/bin/python
+# # coding: UTF-8
+#
+#  mesh2latlng : メッシュコードから経緯度計算
+#
+#  Usage : mesh2latlng <メッシュコード列番号>
+#
+#  written by : frank.jiao Date : 31 Oct. 2016
+import sys
+import re
+import math
+
+def err_exit(message):
+    print >>sys.stderr, message
+    sys.exit(1)
+
+def tolatlng(mesh):
+    global lat, lon
+    code = re.sub("[^0-9]","", mesh)
+    numDigits = len(code)
+    try:
+	if numDigits < 4 : 
+	    raise MyException(-1)
+	lat = float( code[:2] ) / 1.5
+	lon = float( code[2:4] ) + 100
+	if( lat < -90 or lat > 90 or lon < -180 or lon > 180 ):
+	    raise MyException(-2)
+	if numDigits == 4 : 
+	    raise MyException(1)
+	if numDigits == 5: 
+	    raise MyException(-3)
+	latCode = float( code[4:5] )
+	lonCode = float( code[5:6] )
+	if ( latCode > 7 or lonCode > 7 ) :
+	    raise MyException(-4)
+	lat = lat + latCode * 5.0 / 60
+	lon = lon + lonCode * 7.5 / 60
+	if ( numDigits == 6 ):
+	    raise MyException(2)
+	if ( numDigits == 7 ):
+		num = float( code[6:7] )
+		if ( num < 1 or num > 4 ):
+		    raise MyException(-5)
+		num = num -1
+		latCode = math.floor( num / 2 )
+		lonCode = num - latCode * 2
+		lat = lat + latCode * 5.0 / 2 / 60
+		lon = lon + lonCode * 7.5 / 2 / 60
+		raise MyException(7)
+	latCode = float( code[6:7] )
+	lonCode = float( code[7:8] )
+	lat = lat + latCode * 0.5 / 60
+	lon = lon + lonCode * 0.75 / 60
+	if ( numDigits == 8 ):
+	    raise MyException(3)
+	num = float( code[8:9] )
+	if ( num < 1 or num > 5 ):
+	    raise MyException(-6)
+	if ( num == 5 ):
+	    raise MyException(8)
+	num = num -1
+	latCode = math.floor( num / 2 )
+	lonCode = num - latCode * 2
+	lat = lat + latCode * 0.5 / 2 / 60
+	lon = lon + lonCode * 0.75 / 2 / 60
+	if (numDigits == 9 ):
+	    raise MyException(4)
+	num = float( code[9:10] )
+	if ( num < 1 or num > 4 ):
+	    raise MyException(-7)
+	num = num -1
+	latCode = math.floor( num / 2 )
+	lonCode = num - latCode * 2
+	lat = lat + latCode * 0.5 / 4 / 60
+	lon = lon + lonCode * 0.75 / 4 / 60
+	if (numDigits == 10 ):
+	    raise MyException(5)
+	num = float( code[10:11] )
+	if ( num < 1 or num > 4 ):
+	    raise MyException(-8)
+	num = num -1
+	latCode = math.floor( num / 2 )
+	lonCode = num - latCode * 2
+	lat = lat + latCode * 0.5 / 8 / 60
+	lon = lon + lonCode * 0.75 / 8 / 60
+	raise MyException(6)
+    except Exception as me:
+	e = me.code
+	if ( e > 0 and e < 9 ): 
+	    global mlat,mlon
+	    if( lat > -90 and lat < 90 and lon > -180 and lon < 180 ):
+		lat0 = lat
+		lon0 = lon
+		if e == 1:
+		    mlat = 40.0
+		    mlon = 60.0
+		elif e == 2:
+		    mlat = 5.0
+		    mlon = 7.5
+		elif e == 3:
+		    mlat = 0.5
+		    mlon = 0.75
+		elif e == 4:
+		    mlat = 0.5 / 2
+		    mlon = 0.75 / 2
+		elif e == 5:
+		    mlat = 0.5 / 4
+		    mlon = 0.75 / 4
+		elif e == 6:
+		    mlat = 0.5 / 8
+		    mlon = 0.75 / 8
+		elif e == 7:
+		    mlat = 0.5 * 5
+		    mlon = 0.75 * 5
+		elif e == 8:
+		    mlat = 0.5 * 2
+		    mlon = 0.75 * 2
+		lat1 = lat0 + mlat / 60
+		lon1 = lon0 + mlon / 60
+	    else:
+		return None
+	else: 
+	    return None
+    return [lon0, lat0, lon1, lat1]
+
+
+
+class MyException(Exception):
+    def __init__(self, code):
+	self.code = code
+    
+
+argvs = sys.argv    #引数リスト
+argc  = len(argvs)  #引数個数
+
+#引数個数チェック
+# 1:APP名 2.列
+if(argc != 2):
+        print 'Usage: %s <メッシュコード列番号>' % argvs[0]
+        print 'Version: Mon Oct 31 12:55:52 JST 2016'
+        sys.exit(1)
+#引数チェック
+p = re.compile('^[0-9]+$')
+for arg in argvs[1:]:
+        if(None == p.match(arg)):
+		print 'Usage: %s <メッシュコード列番号>' % argvs[0]
+		print 'Version: Mon Oct 31 12:55:52 JST 2016'
+                sys.exit(1)
+
+#number
+number   = int(argvs[1])
+
+#標準入力からデータ受け取る
+for line in sys.stdin:
+        fieldlist = line[:-1].split(" ")
+        if( len(fieldlist) < number ):
+                print '引数エラー1'
+                sys.exit(1)
+
+	#メッシュコードarray戻す
+        addr = tolatlng(fieldlist[number - 1])
+        #出力
+        try:
+        	#1,緯度2,経度3,一次メッシュ4,二次5,三次6,四次7,五次8,六次
+		print " ".join(fieldlist + [ str(x) for x in addr])
+        except IOError, e:
+        	break
+
+sys.exit(0)

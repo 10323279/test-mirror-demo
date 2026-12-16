@@ -1,0 +1,126 @@
+#!/bin/sh -xv
+#
+# DISTRI_SEISEN.DAYGP.PRC_D_STORE_TRAN :GPから生鮮サーバーまで売変データ転送
+#
+# Usage : DISTRI_SEISEN.DAYGP.PRC_D_STORE_TRAN <YYYYMMDD>
+# sday: 処理日付
+#
+# Author : Chen.Changjie  Date :20121015
+# Alter by Jiaoxiaoli Date :20141217
+# Alter  : Qin.Qingwei Date :20150929 52集計サーバ移行
+# Alter by : Zhang.Yunfeng Date:20211228 集計Serverｸﾗｳﾄﾞ化
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  sday=$1
+else
+  sday=$(date +%Y%m%d)
+fi
+
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+#tbl_in=WK_PRC_D_STORE_TRAN
+#tbl_inflg=wk_txt_Date_Table_Flg
+#sqld=/home/DB
+#server=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="MINICENTRA" {print $2}')
+#user=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="MINICENTRA" {print $3}')
+#pawd=$(cat ${sqld}/SQLSVR_CONN|awk '$1=="MINICENTRA" {print $4}')
+#db=WORK
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI5/TBL
+lv3d=/SYUKEI5/LV3
+file=TANPIN_BAIHEN_MEISAI
+file_key=BAIHEN_MEISAI_KEY
+gcsd=$(selcol -c1 ${tbld}/GCS_PATH)
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+#echo "truncate table WORK.dbo.WK_PRC_D_STORE_TRAN "                       >$tmp-sqlscript
+
+#データ抽出
+zcat ${lv3d}/BAIHEN/MEISAI_KEY_DAYLIST/${sday}.gz       |
+tov                                                     |
+while read day ; do
+  zcat ${lv3d}/BAIHEN/${file_key}/${day}.gz             |
+  #1.売変日 2.店CD 1.JAN 4.更新日付
+  kuniq -k1,3                                           >> ${tmp}-data-master
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+[ -s ${tmp}-data-master ] || ERROR_EXIT
+
+zcat ${lv3d}/BAIHEN/TANPIN_BAIHEN_DAYLIST/${sday}.gz    |
+tov                                                     |
+while read day ; do
+  zcat ${lv3d}/BAIHEN/${file}/${day}.gz                 |
+  #1.JAN2.店CD3.売変日4.伝票NO5.行NO6.更新種別7.更新日付8.財務計上日9.処理日10.ベンダーCD
+  #11.性格区分12.部門CD13.売変数14.当初売単価15.変更売単価16.売変高17.削除FG
+  #18.登録日19.変更日20.担当CD
+  ssort -k1,9                                           |
+  lstrow -k1,8                                          |
+  selcol -c3 -c2 -c1 -c4,8 -c10,20                      |
+  #1.売変日 2.店CD 3.JAN 4.伝票NO 5.行NO 6.更新種別 7.更新日付 8.財務計上日 9.ベンダーCD
+  #10.性格区分 11.部門CD 12.売変数 13.当初売単価 14.変更売単価 15.売変高 16.削除FG
+  #17.登録日 18.変更日 19.担当CD
+  ssort -k1,3                                           |
+  ejoin -k1,3 ${tmp}-data-master                        |
+  #1.売変日 2.店CD 3.JAN 4.伝票NO 5.行NO 6.更新種別 7.更新日付 8.財務計上日 9.ベンダーCD
+  #10.性格区分 11.部門CD 12.売変数 13.当初売単価 14.変更売単価 15.売変高 16.削除FG
+  #17.登録日 18.変更日 19.担当CD
+  fmtfloat -c3,5 -c9 -c11 -c19                          |
+  round -tA -c12.0                                      >> ${tmp}-data
+  [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+: ; done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 終了FLGテーブル更新
+echo ${sday} WK\\_PRC\\_D\\_STORE\\_TRAN 1         > ${tmp}-end
+
+if [ -s ${tmp}-data ];then
+#SQLへ
+  #一時テーブルデータ消す
+  #jrun.jar -s${server}:${db}:${user}:${pawd} -q${tmp}-sqlscript
+  #[ $? -eq 0 ] || ERROR_EXIT "一時テーブルデータの削除が失敗した"
+
+  #データ挿入
+  #dbset -C MINICENTRA -d ${db} -t ${tbl_in} ${tmp}-data
+  #[ $? -eq 0 ] || ERROR_EXIT "対象テーブルへデータ挿入は失敗した"
+
+  #smart-cloud rclone
+  rclone copy -v $tmp-data gs:${gcsd}/DBSEND/MINICENTRA/
+  [ $? -eq 0 ] || ERROR_EXIT
+
+fi
+#///////////////////////////////////////////////////////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+rm -rf $tmp-*
+exit 0

@@ -1,0 +1,26 @@
+SELECT SIC.InstructionID
+      ,SIC.BranchCD
+      ,SIC.ProductCD
+      ,SIC.ProductName
+      ,SIC.SpecName
+      ,SIC.BrandName
+      ,SIC.DepartmentCD
+      ,SIC.SubDeptCD
+      ,SIC.DisposalTypeCD
+      ,SIC.DisposalPrice
+      ,SIC.ProductCount
+      ,SIC.SupplierCD
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.OrderStopDate,120),' ',''),'-',''),':','') OrderStopDate 
+      ,SIC.LabelVarietyCD
+      ,SIC.Comment
+      ,SIC.Author
+      ,SIC.Maintainer
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.Registered,120),' ',''),'-',''),':','') Registered
+      ,REPLACE(REPLACE(REPLACE(CONVERT(VARCHAR,SIC.Modified,120),' ',''),'-',''),':','') Modified
+      ,0 as delFlag 
+FROM ShelfDB.dbo.SN_InstructionCutProInfo SIC WITH(NOLOCK)                                  
+INNER JOIN ShelfDB.dbo.SN_Instruction SIT WITH(NOLOCK)                                        
+ON SIC.InstructionID = SIT.InstructionID  
+and SIC.BranchCD = SIT.BranchCD
+where DayStart >=convert(varchar,dateadd(day,-14,'${YYYYMMDD}'),111) 
+OR CONVERT(varchar,SIT.Modified,111) >= convert(varchar,dateadd(day,-14,'${YYYYMMDD}'),111)

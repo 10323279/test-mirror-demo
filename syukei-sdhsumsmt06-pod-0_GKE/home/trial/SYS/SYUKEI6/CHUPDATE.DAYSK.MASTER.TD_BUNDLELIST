@@ -1,0 +1,140 @@
+#!/bin/bash -xv
+#
+# PJ    : 飲料バンドル商品マスタ新規
+# SHELL : CHUPDATE.DAYSK.MASTER.TD_BUNDLELIST >>> 飲料バンドル商品マスタLV3作成_日次
+# Usage : CHUPDATE.DAYSK.MASTER.TD_BUNDLELIST
+#
+# Written by lv.xuanxuan /Date : 2019-12-04
+# Comment  : SMART規約により書式修正(走行ログ、SEMAPHOREなど)
+
+#走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 1 ] && exit 1
+
+if [ $# -eq 0 ] ; then
+   smin=$(date +%Y%m%d%H%M%S)
+else
+   smin=$1
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+yday=$(sdate ${sday}/-1)
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG
+semd=/home/creat/SEMAPHORE
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+tbld=/SYUKEI6/TBL
+
+# 簡易YYYYMMDD日付チェック
+date +%Y%m%d -d "${sday}" >/dev/null
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+#/////////////////////////////////////////////////////////////////////////
+# 処理の起動
+#/////////////////////////////////////////////////////////////////////////
+
+### フォルダ確保
+[ ! -e ${lv3d}/MST/TD_BUNDLELIST/SABUN ] && mkdir -p ${lv3d}/MST/TD_BUNDLELIST/SABUN
+[ ! -e ${lv3d}/MST/TD_BUNDLELIST/VALID ] && mkdir -p ${lv3d}/MST/TD_BUNDLELIST/VALID
+[ ! -e ${lv3d}/MST/TD_BUNDLELIST/RIREKI ] && mkdir -p ${lv3d}/MST/TD_BUNDLELIST/RIREKI
+
+### データ確保
+touchg ${lv3d}/MST/TD_BUNDLELIST/VALID/${yday}.gz
+touchg ${lv3d}/MST/TD_BUNDLELIST/RIREKI/${yday}.gz
+
+### LV3データ作成
+# 全件
+zcat ${lv2d}/MST/MST_TD_BUNDLELIST/${sday}/${smind}.gz                  |
+# 1.単品JAN 2.バンドル区分CD 3.ケースJAN 4.商品名称 5.規格分量 6.規格単位CD
+# 7.規格個数 8.入数 9.メーカーCD 10.採用エリア区分CD 11.メーカー発売日 12.メーカー終売日
+# 13.高さ（単品） 14.幅（単品） 15.奥行（単品） 16.高さ（ケース） 17.幅（ケース）18.奥行（ケース）
+# 19.マスタ反映フラグ 20.マスタ削除フラグ 21.備考 22.旧単品JAN 23.旧単品JANバンドル区分CD
+# 24.作成者CD 25.作成日時 26.更新者CD 27.更新日時
+fmtfixed -w20 -c1 -c3 -c22                                              |
+fmtfixed -w4 -c2 -c6 -c10 -c23                                          |
+fmtfixed -w8 -c9                                                        |
+ssort -k1,3                                                             |
+awk '{print $0,"0"}'                                                    |
+tee ${tmp}-tvalid                                                       |
+gzip -cf                                                                > ${lv3d}/MST/TD_BUNDLELIST/VALID/${sday}.gz
+# 1.単品JAN 2.バンドル区分CD 3.ケースJAN 4.商品名称 5.規格分量 6.規格単位CD
+# 7.規格個数 8.入数 9.メーカーCD 10.採用エリア区分CD 11.メーカー発売日 12.メーカー終売日
+# 13.高さ（単品） 14.幅（単品） 15.奥行（単品） 16.高さ（ケース） 17.幅（ケース）18.奥行（ケース）
+# 19.マスタ反映フラグ 20.マスタ削除フラグ 21.備考 22.旧単品JAN 23.旧単品JANバンドル区分CD
+# 24.作成者CD 25.作成日時 26.更新者CD 27.更新日時 28.削除フラグ
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 差分
+zcat ${lv3d}/MST/TD_BUNDLELIST/VALID/${yday}.gz                         |
+tee ${tmp}-yvalid                                                       |
+diff - ${tmp}-tvalid                                                    |
+selrow -e '$1==">"'                                                     |
+delcol -c1                                                              |
+ejoin -k1,3 - ${tmp}-tvalid                                             > ${tmp}-tsabun_update
+# 1.単品JAN 2.バンドル区分CD 3.ケースJAN 4.商品名称 5.規格分量 6.規格単位CD
+# 7.規格個数 8.入数 9.メーカーCD 10.採用エリア区分CD 11.メーカー発売日 12.メーカー終売日
+# 13.高さ（単品） 14.幅（単品） 15.奥行（単品） 16.高さ（ケース） 17.幅（ケース）18.奥行（ケース）
+# 19.マスタ反映フラグ 20.マスタ削除フラグ 21.備考 22.旧単品JAN 23.旧単品JANバンドル区分CD
+# 24.作成者CD 25.作成日時 26.更新者CD 27.更新日時 28.削除フラグ
+
+ejoin -v -k1,3 ${tmp}-tvalid ${tmp}-yvalid                              |
+awk '{$28=1;print $0}'                                                  |
+cat - ${tmp}-tsabun_update                                              |
+ssort -k1,3                                                             |
+gzip -cf                                                                > ${lv3d}/MST/TD_BUNDLELIST/SABUN/${sday}.gz
+# 1.単品JAN 2.バンドル区分CD 3.ケースJAN 4.商品名称 5.規格分量 6.規格単位CD
+# 7.規格個数 8.入数 9.メーカーCD 10.採用エリア区分CD 11.メーカー発売日 12.メーカー終売日
+# 13.高さ（単品） 14.幅（単品） 15.奥行（単品） 16.高さ（ケース） 17.幅（ケース）18.奥行（ケース）
+# 19.マスタ反映フラグ 20.マスタ削除フラグ 21.備考 22.旧単品JAN 23.旧単品JANバンドル区分CD
+# 24.作成者CD 25.作成日時 26.更新者CD 27.更新日時 28.削除フラグ
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+# 履歴
+zcat ${lv3d}/MST/TD_BUNDLELIST/SABUN/${sday}.gz                         |
+awk '{print $0,"'$(date +%Y%m%d%H%M%S)'"}'                              |
+cat <(zcat ${lv3d}/MST/TD_BUNDLELIST/RIREKI/${yday}.gz) -               |
+gzip -cf                                                                > ${lv3d}/MST/TD_BUNDLELIST/RIREKI/${sday}.gz
+# 1.単品JAN 2.バンドル区分CD 3.ケースJAN 4.商品名称 5.規格分量 6.規格単位CD
+# 7.規格個数 8.入数 9.メーカーCD 10.採用エリア区分CD 11.メーカー発売日 12.メーカー終売日
+# 13.高さ（単品） 14.幅（単品） 15.奥行（単品） 16.高さ（ケース） 17.幅（ケース）18.奥行（ケース）
+# 19.マスタ反映フラグ 20.マスタ削除フラグ 21.備考 22.旧単品JAN 23.旧単品JANバンドル区分CD
+# 24.作成者CD 25.作成日時 26.更新者CD 27.更新日時 28.削除フラグ 29.履歴記録日時
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) ${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

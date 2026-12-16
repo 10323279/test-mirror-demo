@@ -1,0 +1,2 @@
+select exec_date, start_date, end_date 
+from deletedb.deletedaterage;

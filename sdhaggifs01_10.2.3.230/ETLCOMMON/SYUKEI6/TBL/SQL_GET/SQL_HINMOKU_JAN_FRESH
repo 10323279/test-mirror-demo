@@ -1,0 +1,10 @@
+SELECT
+CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(RelationCD, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(RelationCD, CHAR(13),''),CHAR(10),''),'	',''),'　','') AS varchar(20)),20) END  AS [品目ＣＤ],
+CASE WHEN ISNULL(REPLACE(REPLACE(REPLACE(REPLACE(JAN, CHAR(13),''),CHAR(10),''),'	',''),'　',''),'')='' THEN '_' ELSE RIGHT(REPLICATE('0',20)+CAST(REPLACE(REPLACE(REPLACE(REPLACE(JAN, CHAR(13),''),CHAR(10),''),'	',''),'　','') AS varchar(20)),20) END  AS [JAN],
+RIGHT(REPLICATE('0',2)+CAST(JANFlag AS varchar(2)),2) AS [JANフラグ],
+RIGHT(REPLICATE('0',2)+CAST(IsActive AS varchar(2)),2) AS [有効FLG],
+'0000009999' AS [登録者],
+REPLACE(REPLACE(REPLACE(CONVERT(varchar, UpdateDate, 120 ),'-',''),' ',''),':','') AS [登録日時],
+'0000009999' AS [更新者],
+REPLACE(REPLACE(REPLACE(CONVERT(varchar, UpdateDate, 120 ),'-',''),' ',''),':','') AS [更新日時]
+FROM dbo.Fresh_Setted_RelationJAN with(nolock)

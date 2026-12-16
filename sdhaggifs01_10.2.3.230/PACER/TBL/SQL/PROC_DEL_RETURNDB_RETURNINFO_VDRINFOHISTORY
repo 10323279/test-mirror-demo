@@ -1,0 +1,2 @@
+/*NO LOAD BALANCE*/ delete FROM returndb.returninfo_vdrinfohistory30dayago
+ WHERE modified<=to_date(to_char(('${YYYYMMDD}'::timestamp +'-180 days'),'yyyy-mm-dd'),'yyyy-mm-dd');

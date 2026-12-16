@@ -1,0 +1,40 @@
+#//////////////////////////////////////////////////////////////////////////////////////////
+# 転送用配信リスト
+# 1.ファイル名 2.配信元パス 3.配信先区分（JB：ジョブグループ IP:IPアドレス DB:SQL-DB) 
+# 4.配信先JobGP/IP/SV  5.配信先パス/DB 6.配信先TB 7.ユーザ 8.パスワード 
+# 09.proc_clear(目的表更新する前の一時表クリア用SQL文[ストアド])
+# 10.proc_update(目的表へデータ更新、挿入、削除操作用SQL文[ストアド])
+# 11.フラグ（0：無効 1:有効)
+# ※ 09 & 10 指定のストアドは /JobGP/TBL/SQL_PROC/下に置くこと必要です。
+#//////////////////////////////////////////////////////////////////////////////////////////
+BRANCH          /SYUKEI3/TBL JB SYUKEI1       /UREFTP/TBL  _                     trial   _      _                         _                          0
+BRANCH_PERIOD   /SYUKEI3/TBL JB SYUKEI1       /UREFTP/TBL  _                     trial   _      _                         _                          0
+BRANCH_FC       /SYUKEI3/TBL JB SYUKEI1       /UREFTP/TBL  _                     trial   _      _                         _                          0
+BRANCH_TECDAYFN /SYUKEI3/TBL JB SYUKEI1       /UREFTP/TBL  _                     trial   _      _                         _                          0
+BRANCH          /SYUKEI3/TBL JB SYUKEI1       /home/sales/SALES/TBL  _           sales   _      _                         _                          0
+BRANCH_PERIOD   /SYUKEI3/TBL JB SYUKEI1       /home/sales/SALES/TBL  _           sales   _      _                         _                          0
+BRANCH_FC       /SYUKEI3/TBL JB SYUKEI1       /home/sales/SALES/TBL  _           sales   _      _                         _                          0
+BRANCH_TECDAYFN /SYUKEI3/TBL JB SYUKEI1       /home/sales/SALES/TBL  _           sales   _      _                         _                          0
+BRANCH          /SYUKEI3/TBL JB UREFTP        /home/sales/SALES/TBL  _           sales   _      _                         _                          1
+BRANCH_PERIOD   /SYUKEI3/TBL JB UREFTP        /home/sales/SALES/TBL  _           sales   _      _                         _                          1
+BRANCH_FC       /SYUKEI3/TBL JB UREFTP        /home/sales/SALES/TBL  _           sales   _      _                         _                          1
+BRANCH_TECDAYFN /SYUKEI3/TBL JB UREFTP        /home/sales/SALES/TBL  _           sales   _      _                         _                          1
+COMPANYCNV      /SYUKEI3/TBL JB DWH           /DWH/TBL     _                     trial   _      _                         _                          0
+COMPANYCNV      /SYUKEI3/TBL JB BIRPT05       /BIRPT05/TBL -                     creat   _      _                         _                          0
+COMPANYCNV      /SYUKEI3/TBL JB OTB           /OTB/LV3/MST _                     trial   _      _                         _                          0
+BRANCH          /SYUKEI3/TBL JB SYUKEI1       /SYUKEI1/TBL _                     trial   _      _                         _                          0
+BRANCH_PERIOD   /SYUKEI3/TBL JB SYUKEI1       /SYUKEI1/TBL _                     trial   _      _                         _                          0
+BRANCH_FC       /SYUKEI3/TBL JB SYUKEI1       /SYUKEI1/TBL _                     trial   _      _                         _                          0
+COMPANYCNV      /SYUKEI3/TBL JB SYUKEI1       /SYUKEI1/TBL _                     trial   _      _                         _                          0
+BRANCH_CREDIT   /SYUKEI3/TBL DB 10.2.8.16     CreditDB     wk_mst_BranchClass    sales   __REDACTED__  proc_clear_credit_Branch  proc_update_credit_Branch  1
+COMPANYCNV      /SYUKEI3/TBL DB 192.168.1.169 TRIAL_DWH    WK_mst_CompanyCnv_DM  dwh     __REDACTED__ proc_clear_dwh_CompanyCnv proc_update_dwh_CompanyCnv 1
+DAILY_DAY_FLG   /SYUKEI3/TBL DB 10.2.9.18     SalesDB      wk_mst_DataControlFlg manager __REDACTED__ proc_clear_ure_DayFlg     proc_update_ure_DayFlg     1
+#BRANCH_IPADDR   /SYUKEI3/TBL DB 10.2.9.5      dbPPM        T_W_SCIPAddress       PMapi   __REDACTED__  proc_clear_crm_IpAddress  proc_update_crm_IpAddress  1
+#BRANCH_PERIOD   /SYUKEI3/TBL DB 10.2.9.5      dbPPM        T_W_BranchPeriod      PMapi   __REDACTED__  proc_clear_crm_BranchPeriod proc_update_crm_BranchPeriod 1
+BRANCH_IPADDR   /SYUKEI3/TBL DB 172.28.4.7      dbPPM        T_W_SCIPAddress       PMapi   __REDACTED__  proc_clear_crm_IpAddress  proc_update_crm_IpAddress  1
+BRANCH_PERIOD   /SYUKEI3/TBL DB 172.28.4.7      dbPPM        T_W_BranchPeriod      PMapi   __REDACTED__  proc_clear_crm_BranchPeriod proc_update_crm_BranchPeriod 1
+#BRANCH_CREDIT   /SYUKEI3/TBL DB 10.100.1.238  CreditDB     wk_mst_BranchClass    sa   __REDACTED__  proc_clear_credit_Branch  proc_update_credit_Branch  1
+#COMPANYCNV      /SYUKEI3/TBL DB 10.100.1.238  TRIAL_DWH    WK_mst_CompanyCnv_DM  sa   __REDACTED__  proc_clear_dwh_CompanyCnv proc_update_dwh_CompanyCnv 1
+#DAILY_DAY_FLG   /SYUKEI3/TBL DB 10.100.1.238  SalesDB      wk_mst_DataControlFlg sa   __REDACTED__  proc_clear_ure_DayFlg     proc_update_ure_DayFlg     1
+#BRANCH_IPADDR   /SYUKEI3/TBL DB 10.100.1.238  dbPPM        T_W_SCIPAddress       sa   __REDACTED__  proc_clear_crm_IpAddress  proc_update_crm_IpAddress  1
+#BRANCH_PERIOD   /SYUKEI3/TBL DB 10.100.1.238  dbPPM        T_W_BranchPeriod      sa   __REDACTED__  proc_clear_crm_BranchPeriod proc_update_crm_BranchPeriod 1

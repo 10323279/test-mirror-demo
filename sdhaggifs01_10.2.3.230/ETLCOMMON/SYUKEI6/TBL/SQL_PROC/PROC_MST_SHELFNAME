@@ -1,0 +1,35 @@
+DELETE FROM ShelfDB.dbo.MST_ShelfName
+
+INSERT INTO ShelfDB.dbo.MST_ShelfName
+SELECT 
+      BranchCD
+      ,ShelfNo
+      ,ShelfName
+      ,CatCode
+      ,ShelfClassCD
+      ,PatternStandardCD
+      ,ShelfSequenceCD
+      ,Steps
+      ,ShelfGaugeCD
+      ,Width
+      ,Height
+      ,Depth
+      ,ShelfTypeCD
+      ,ShelfStatus
+      ,SetDate
+      ,DisusedDate
+      ,Author
+      ,Registered
+      ,MaintainerCode
+      ,Modified
+      ,DeepLow
+      ,WayNo
+      ,DBFlag
+      ,PropertyCD
+      ,PatternCD
+      ,SpecialCD
+      ,ReDisplay
+      ,ShelfChangeDate
+      ,ShelfChangeFlag
+FROM RCV_SINMD.dbo.wrk_MST_ShelfName WITH(NOLOCK)
+

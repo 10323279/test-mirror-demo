@@ -1,0 +1,4 @@
+#1.稟議タイプ 2.ファイル名 3.DBタイプ(PG/MS) 4.IP         5.PORT  6.データベース名 7.ユーザー 8.パスワード 9.SQL文名 10.挿入データベース11.挿入テーブル
+PRODREALLIST PRODREALLIST MS                SDHDBSMST03 0000    BuyingDB         mastersupport    __REDACTED__      SQL_TEST  BuyingDB  MD_SendProducts
+TB_MDPRODUCTSPOSDELI_EAI MD_COMPLETEPOS PG  10.2.2.141 5432    pricealterdb     postgres __REDACTED__             _ pricealter_pre tb_mdprodutsposdeli_eai
+TB_SEND_POSDATA  TB_SEND_POSDATA PG  10.2.2.141 5432    pricealterdb     postgres __REDACTED__             SQL_PG_TB_SEND_POSDATA rcv_coresaver wrk_tb_send_posdata

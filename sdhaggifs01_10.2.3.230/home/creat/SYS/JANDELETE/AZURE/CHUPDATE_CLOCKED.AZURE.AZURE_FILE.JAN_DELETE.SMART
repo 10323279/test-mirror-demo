@@ -1,0 +1,115 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.AZURE.AZURE_FILE.JAN_DELETE.SMART >>> FTPファイルの作成
+#
+# Usage : CHUPDATE_CLOCKED.AZURE.AZURE_FILE.JAN_DELETE.SMART
+#
+# Written by : chen.baoliang / Date : 2026-03-10
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 1 ] || exit 1
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE
+sday=$(date +%Y%m%d)  #対象日
+loopCnt=4             # 失敗の最大Loop回数（４だけど、実は3回）
+waitTim=20            # 指定時間(秒)待って、次の実行開始する
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+file=$1
+outd=/${jobgrp}/OUTDATA
+ftpd=/${jobgrp}/FTP
+
+head1=128
+data1=478
+##店舗
+sotreCode=$(cat ${file}|kuniq -k1)
+sotreCodeLen=$(echo $sotreCode|fmtdecimal -c1|fmtfixed -w4 -c1)
+sotreCodeLen5=$(echo $sotreCode|fmtdecimal -c1|fmtfixed -w5 -c1)
+##行
+rowNum=$(cat ${file}|rowc)
+rowNumLen=$(echo $rowNum|fmtfixed -w7 -c1)
+##バイトの合計
+dataAll=$(echo ${head1} ${data1} ${rowNum}|scalc '$1+$2*$3')
+[ $? -eq 0 ] || ERROR_EXIT
+dataAllLen=$(echo $dataAll|fmtfixed -w12 -c1)
+##日付　時分 sleep 1
+nowYear=$(date +%Y)
+nowMonth=$(date +%m)
+nowDay=$(date +%d)
+nowHour=$(date +%H)
+nowMinute=$(date +%M)
+nowSecond=$(date +%S)
+nowdayformat=${nowYear}/${nowMonth}/${nowDay}
+##ファイル名称
+fileName=${sotreCodeLen}${sday}${nowHour}${nowMinute}${nowSecond}01WBMN6201.TXT
+
+##表ヘッダー
+cat ${ftpd}/ftp/ftp_head                                                       |
+sed 's/YY/'${nowYear}'/g'                                                      |
+sed 's/mm/'${nowMonth}'/g'                                                     |
+sed 's/dd/'${nowDay}'/g'                                                       |
+sed 's/HH:MM/'${nowHour}':'${nowMinute}'/g'                                    |
+sed 's/ffffffffffff/'${dataAllLen}'/g'                                         |
+sed 's/sssss/'${sotreCodeLen5}'/g'                                             |
+sed 's/rrrrrrr/'${rowNumLen}'/g'                                               >$tmp-file_data
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##データ内容の格式化
+cat ${file}                                                                    |
+#1.店舗 2.区分 3.jan
+selcol -c3                                                                     |
+# 1.jan
+fmtdecimal -c1|fmtfixed -w14 -c1                                               |
+awk '{print "1",$1}'                                                           |
+# 1.関連キー 2.jan
+hrjoin_default -k1 -M2 -i"_" <(cat ${ftpd}/ftp/ftp_data)                       |
+# 1.関連キー 2.など 3.jan
+awk '{print "20","00","'${nowdayformat}'",$3,$3,$2}'                           |
+# 1.データ種別 2.実行種別 3.実行日付 4.単品コード 5.自社コード 6.など
+sed 's/ /,/g'                                                                  >>$tmp-file_data
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##結果
+cat $tmp-file_data                                                             |
+nkf -sxLw                                                                      >${ftpd}/result_ftp/${fileName}
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

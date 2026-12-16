@@ -1,0 +1,5 @@
+select
+	productcd,
+	departmentcd
+from
+	masterdb.products

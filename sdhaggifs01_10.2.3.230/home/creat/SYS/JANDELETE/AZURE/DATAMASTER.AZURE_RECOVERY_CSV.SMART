@@ -1,0 +1,131 @@
+#!/bin/bash -xv
+#
+# DATAMASTER.AZURE_RECOVERY_CSV.SMART >>> AZUREのリカバリー
+#
+# Usage : DATAMASTER.AZURE_RECOVERY_CSV.SMART
+#
+# Written by : chen.baoliang / Date : 2026-03-10
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+ 
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+jobgrp=JANDELETE
+shld=${HOME}/SYS/JANDELETE/AZURE
+sday=$(date +%Y%m%d)  #対象日
+ts=$(date +%Y%m%d%H%M%S)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+outd=/${jobgrp}/OUTDATA
+ftpd=/${jobgrp}/FTP
+rm -rf ${ftpd}/azure_reset_csv
+rm -rf ${ftpd}/azure_reset_txt
+mkdir -p ${ftpd}/azure_reset_csv
+mkdir -p ${ftpd}/azure_reset_txt
+
+zcat ${outd}/todo.gz                                                           >${tmp}-jan
+# 1.jan                                                             
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ -s ${tmp}-jan ] ; then
+  #アクセスコードAccessCode  Trialテスト：181023  FCテスト：181023
+  #azureDomainName="testtrialappgw.posaas.net"
+  azureDomainName="trialvenusv2.posaas.net"
+  ##APIからAZURE店舗確定
+  store_input_json="{}"
+  store_url="https://${azureDomainName}/POSLogicWebService.svc/GetStoreListInfo"
+  store_response=$(curl -s -X POST "$store_url" \
+    -H "Content-Type: application/json" \
+    -d "$store_input_json")
+
+  store_isSuccess=$(echo "$store_response" | jq -e '.IsSuccess')
+  [ "$store_isSuccess" = "true" ] || ERROR_EXIT
+  #企業コードCompanyCode  Trialテスト：1 FCテスト：201
+  echo "$store_response"                                                       |
+  jq -r '.StoreInfo[].StoreCode'                                               >${tmp}-apistore
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  touchi '00000' ${tmp}-apistore
+  #cat ${tmp}-apistore >${shld}/apistore
+
+  #FC店舗対象外
+  cat ${tmp}-apistore                                                          |
+  hejoin -v -k1 <(cat ${ftpd}/ftp/fc_store|fmtfixed -w5 -c1|ssort -k1)         >${tmp}-store
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  #cat ${tmp}-store >${shld}/store
+
+  ##ファイルの作成
+  :>${tmp}-store_jan
+  if [ -s ${tmp}-store ] ; then
+    cat ${tmp}-store                                                           |
+    #1.店舗
+    while read storeCd; do
+      cat ${tmp}-jan                                                           |
+      # 1.jan 
+      awk '{print "'${storeCd}'",$1}'                                          |
+      # 1.店舗 2.jan 
+      fmtdecimal -c1                                                           |
+      fmtdecimal -c2                                                           >>${tmp}-store_jan
+    : ; done
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  fi
+
+  split -l 5000 -d -a 5 "${tmp}-store_jan" "${tmp}-store-jan-part-"
+  [ $? -eq 0 ] || ERROR_EXIT
+
+  ls "${tmp}-store-jan-part-"*                                                 |
+  tov                                                                          |
+  while read tmpFile; do
+    cat ${tmpFile}                                                             >${tmp}-part
+    [ $? -eq 0 ] || ERROR_EXIT
+
+    ##待ち
+    sleep 1s
+
+    nts=$(date +%Y%m%d%H%M%S)
+    fileName=TMMSO0340List13_${nts}.CSV
+    cat ${tmp}-part                                                            |
+    sed 's/ /,/g'                                                              |
+    nkf -sxLw                                                                  >${ftpd}/azure_reset_csv/${fileName}
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+    touch ${ftpd}/azure_reset_csv/${fileName}.END
+    [ $? -eq 0 ] || ERROR_EXIT
+  : ; done
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+fi
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-*
+echo "$(basename $0) exit 0"
+exit 0

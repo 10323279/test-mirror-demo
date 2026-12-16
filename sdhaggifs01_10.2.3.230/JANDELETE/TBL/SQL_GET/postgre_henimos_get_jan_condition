@@ -1,0 +1,2 @@
+select exec_date,year_type,type,value 
+from deletedb.db_schconfig_list;

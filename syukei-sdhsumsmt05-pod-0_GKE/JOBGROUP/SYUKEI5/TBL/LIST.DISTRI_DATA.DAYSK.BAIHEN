@@ -1,0 +1,8 @@
+#///////////////////////////////////////////////////////////////////
+#
+# 1:シリーズ名 2:送信データ 3送信リスト4:配信先JOBGROUP
+# 5:データ配信先 6:処理終了セマフォー配信先 7:バッチセマフォー配信先 8:送信優先FLG(数字が小さければ小さいほど、優先度が高い)
+#///////////////////////////////////////////////////////////////////
+LV3/BAIHEN    MEISAI_KEY_DAYLIST      BAIHEN_MEISAI_KEY       DM     LV3/BAIHEN    /RCV/SEMAPHORE /home/creat/SEMAPHORE 1
+LV3_TENSOU/BAIHEN    TANPIN_BAIHEN_DAYLIST   TANPIN_BAIHEN_MEISAI    DM     LV3/BAIHEN    /RCV/SEMAPHORE /home/creat/SEMAPHORE 1
+LV3/BAIHEN    TANPIN_BAIHEN_DAYLIST   TANPIN_BAIHEN           DM     LV3/BAIHEN    /RCV/SEMAPHORE /home/creat/SEMAPHORE 1i

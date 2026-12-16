@@ -1,0 +1,82 @@
+#!/bin/bash -xv
+#
+# DISTRI.DAYSK.MASTER.RCV_TENSO_PREFECTURES  >>> 新都道府県マスタの同期/配信
+# Usage : DISTRI.DAYSK.MASTER.RCV_TENSO_PREFECTURES <YYYYMMDD> <HHMM>
+#
+# Written by lv.xuanxuan / Date :2022-02-21
+# Comment : 集計６クラウド化対応
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+if [ $# -eq 2 ] ; then
+    sday=$1   #処理日付
+    hour=$2   #送信時刻
+else
+    # 引数で日付指定時は処理日付に引数の日付をセット
+    sday=$(date +%Y%m%d) #処理日付
+    hour=$(date +%H)     #処理時刻
+    if [ ${hour} -lt 20 ] ; then
+        hour=1200        #送信時刻
+    else
+        hour=2000        #送信時刻
+    fi
+fi
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=/home/creat/LOG                # ログディレクトリ
+semd=/home/creat/SEMAPHORE          # セマフォディレクトリ
+cloudshld=${HOME}/SYS/SYUKEI6             #cloudのシールディレクトリ
+dockershld=${HOME}/smart-cloud/gcloud-sdk #dockerのシールディレクトリ
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+    echo "Parameter DATE error:[${sday}]"
+    exit 1
+fi
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+    exit 1
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}  \
+       ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}    \
+       ${semd}/$(basename $0)_${hour}.${HOSTNAME}.ERROR.${sday}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.START.${sday}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+#1.クラウドの処理起動
+shl=DISTRI.DAYSK.MASTER.RCV_TENSO_PREFECTURES
+${dockershld}/cloudifshell.sh sdhsumsmt06 ${cloudshld}/${shl} "${sday}" "${hour}"
+[ $? -ne 0 ] && ERROR_EXIT
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${hour}_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0)_${hour}.${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

@@ -1,0 +1,164 @@
+#!/bin/bash -xv
+#
+#//CHUPDATE_CLOSEDATE.DAYJHX.CLOSESTORE >>> 閉店日付情報まとめ
+#//Usage : CHUPDATE_CLOSEDATE.DAYJHX.CLOSESTORE  <YYYYMMDD>
+#
+#/作成課題：50501003.新店閉店作業改善
+#/作成時間：20200518
+#/作成者　：liuyanling
+#/作成内容：閉店日付情報まとめ
+#/-----------------------------------------------------
+
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#-----------------------------------------------------
+#初期設定
+#-----------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 1 ] ; then
+    sday=$1
+elif [ $# -eq 0 ] ; then
+    sday=$(date +%Y%m%d)
+else
+    exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG
+sysd=${HOME}/SYS
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+tbld=/${jobcon}/TBL
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+closefile=LIST.DATADELETE.DAYJHX.CLOSESTORE
+nday=$(sdate ${sday}/+1)
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+   touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+   exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+#RVC→LV2LV3データコピー
+${sysd}/FUN.DATKOSIN_RCVLV2LV3 LIST.DATKOSIN_RCVLV2LV3 2100 _ ${sday}
+
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${lv3d}/SETMASTER/STD_CLOSESTORESET/${sday}.gz
+${lv3d}/SETMASTER/STD_CLOSESTOREDAY/${sday}.gz
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#閉店情報取得
+zcat ${lv3d}/SETMASTER/STD_CLOSESTORESET/${sday}.gz           |
+#1.店舗CD 2.閉店日付
+#awk '$2=="'${sday}'"    '                                    |
+ssort -k1                                                    >${tmp}-closesotre_list
+#1.店舗CD 2.閉店日付
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/SETMASTER/STD_CLOSESTOREDAY/${sday}.gz          |
+#1.店舗CD 2.画面ID 3.閉店前日数
+awk '$1!="0000"{print $0}'                                   |
+hijoin -k1 ${tmp}-closesotre_list -                          |
+#1.店舗CD 2.閉店日付 3.画面ID 3.閉店前日数
+ssort -k1,3                                                  >${tmp}-closesotre_days
+#1.店舗CD 2.閉店日付 3.画面ID 3.閉店前日数
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+zcat ${lv3d}/SETMASTER/STD_CLOSESTOREDAY/${sday}.gz          |
+#1.店舗CD 2.画面ID 3.閉店前日数
+awk '$1=="0000"{print $2,$3}'                                |
+kuniq -k1,2                                                  |
+#1.画面ID 2.閉店前日数
+crossjoin <(cat ${tmp}-closesotre_list) -                    |
+#1.店舗CD 2.閉店日付 3.画面ID 3.閉店前日数
+ssort -k1,3                                                  |
+lstd -k1,3 - ${tmp}-closesotre_days                          |
+#1.店舗CD 2.閉店日付 3.画面ID 3.閉店前日数
+sdate 2d +4                                                  |
+#1.店舗CD 2.閉店日付 3.画面ID 4.閉店前日数 5.処理日付
+#awk '{print $2,$3,$1 }'                       |
+awk '$5=="'${nday}'"{print $5,$3,$1 }'                   |
+#1.処理日付 2.画面ID 3.店舗CD
+ssort -k1,3                                                  |
+fmtfloat -c3                                                 |
+toh -k1,2                                                    |
+sed 's/ /_/g'                                                |
+awk '{print substr($1,1,8),substr($1,10,2),substr($1,13,length($1)-12)}' >${tmp}-closesotre_date
+#1.処理日付 2.画面ID 3.店舗list
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+gcount=$(cat ${tmp}-closesotre_date|rowc)
+
+if [ ${gcount} -gt 0  ] ;then
+    cat ${tmp}-closesotre_date                               |
+    #1.処理日付 2.画面ID 3.店舗list
+    while read deletedate pageid tenlist ;do
+       
+        if [ ${pageid} == "00" ] ; then
+            pagename="SETMASTER"
+            flg=0 
+        elif [ ${pageid} == "05" ] ; then
+            pagename="PROMOTION"
+            flg=1
+        elif [ ${pageid} == "02" ] ; then
+            pagename="EXCHANGE"
+            flg=2
+        elif [ ${pageid} == "03" ] ; then 
+            pagename="EXCHANGE"
+            flg=3
+        elif [ ${pageid} == "99" ] ; then
+            pagename="SETMASTER"
+            flg=99
+        else
+            pagename="なし"
+            flg=-1
+        fi                                                  
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+        if [ ${flg} -ne -1 ] ;then 
+            ${sysd}/DATADELETE_PGSQL.DAYJHX.CLOSESTORE ${closefile} ${pagename} ${tenlist} ${flg} ${deletedate} ${sday}
+        else
+            echo "なし"
+        fi
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+    :;done
+    [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    echo "なし"
+fi
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

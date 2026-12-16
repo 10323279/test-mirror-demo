@@ -1,0 +1,30 @@
+DELETE FROM masterdb.branchformat AS bfi
+WHERE EXISTS(
+    SELECT *
+    FROM rcv_coresaver.wrk_branchformat wdf
+    WHERE bfi.branchformatcd = wdf.branchformatcd
+);
+
+INSERT INTO masterdb.branchformat (
+    branchformatcd,
+    branchformatname,
+    branchformatname_read,
+    branchformatname_abbr,
+    author,
+    maintainer,
+    registered,
+    modified
+)
+SELECT
+    branchformatcd,
+    branchformatname,
+    branchformatname_read,
+    branchformatname_abbr,
+    author,
+    maintainer,
+    registered,
+    modified
+FROM
+    rcv_coresaver.wrk_branchformat
+WHERE
+    delflag = 0;

@@ -1,0 +1,4 @@
+TRUNCATE TABLE [ETL_db].[dbo].[InventoryCountDetails]               
+                
+INSERT INTO [InventoryCountDetails]             
+SELECT * FROM [wk_InventoryCountDetails]

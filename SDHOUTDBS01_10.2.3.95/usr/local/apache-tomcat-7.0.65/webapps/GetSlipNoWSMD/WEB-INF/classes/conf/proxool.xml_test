@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- the proxool configuration can be embedded within your own application's. 
+	Anything outside the "proxool" tag is ignored. -->
+<something-else-entirely>
+	<proxool>
+		<alias>postgres</alias>
+		<driver-url>jdbc:postgresql://172.17.254.210:9999/dbcyber</driver-url> 
+		<driver-class>org.postgresql.Driver</driver-class>
+		<driver-properties>
+			
+			 <property name="user" value="postgres" />
+			  <property name="password" value="__REDACTED__" /> 
+			<!--<property name="user" value="pacer" />
+			<property name="password" value="__REDACTED__" />
+			-->
+		</driver-properties>
+		<maximum-connection-count>100</maximum-connection-count>
+		<minimum-connection-count>1</minimum-connection-count>
+		<house-keeping-sleep-time>30000</house-keeping-sleep-time>
+		<maximum-connection-lifetime>600000</maximum-connection-lifetime>
+		<maximum-active-time>600000</maximum-active-time>
+		<simultaneous-build-throttle>10</simultaneous-build-throttle>
+		<prototype-count>1</prototype-count>
+		<house-keeping-test-sql>select 1</house-keeping-test-sql>
+		<statistics>5s,10m</statistics>
+	</proxool>
+
+	<proxool>
+		<alias>pacer</alias>
+		 <driver-url>jdbc:postgresql://172.17.254.210:9999/pacer</driver-url> 
+		<!--<driver-url>jdbc:postgresql://10.2.4.89:5432/PDA</driver-url>-->
+		<driver-class>org.postgresql.Driver</driver-class>
+		<driver-properties>
+
+			 <property name="user" value="postgres" />
+			 <property name="password" value="__REDACTED__" /> 
+			<!--<property name="user" value="pacer" />
+			<property name="password" value="__REDACTED__" />-->
+		</driver-properties>
+		<maximum-connection-count>100</maximum-connection-count>
+		<minimum-connection-count>1</minimum-connection-count>
+		<house-keeping-sleep-time>30000</house-keeping-sleep-time>
+		<maximum-connection-lifetime>600000</maximum-connection-lifetime>
+		<maximum-active-time>600000</maximum-active-time>
+		<simultaneous-build-throttle>10</simultaneous-build-throttle>
+		<prototype-count>1</prototype-count>
+		<house-keeping-test-sql>select 1</house-keeping-test-sql>
+		<statistics>5s,10m</statistics>
+	</proxool>
+	<proxool>
+		<alias>dbOrder</alias>
+		<driver-url>jdbc:jtds:sqlserver://172.17.254.33:1433/dbOrder</driver-url>
+		<driver-class>net.sourceforge.jtds.jdbc.Driver</driver-class>
+		<driver-properties>
+
+			<property name="user" value="test" />
+			<property name="password" value="__REDACTED__" />
+		</driver-properties>
+		<maximum-connection-count>100</maximum-connection-count>
+		<minimum-connection-count>1</minimum-connection-count>
+		<house-keeping-sleep-time>30000</house-keeping-sleep-time>
+		<maximum-connection-lifetime>600000</maximum-connection-lifetime>
+		<maximum-active-time>600000</maximum-active-time>
+		<simultaneous-build-throttle>10</simultaneous-build-throttle>
+		<prototype-count>1</prototype-count>
+		<house-keeping-test-sql>select 1</house-keeping-test-sql>
+		<statistics>5s,10m</statistics>
+	</proxool>
+	<proxool>
+		<alias>PrintDB</alias>
+		<!--<driver-url>jdbc:postgresql://10.2.4.89:5432/PrintDB</driver-url>-->
+		<driver-url>jdbc:postgresql://172.17.254.210:9999/PrintDB</driver-url>
+		<driver-class>org.postgresql.Driver</driver-class>
+		<driver-properties>		
+            <!--<property name="user" value="pacer" />
+            <property name="password" value="__REDACTED__" />-->
+            <property name="user" value="postgres" />
+            <property name="password" value="__REDACTED__" />
+		</driver-properties>
+		<maximum-connection-count>100</maximum-connection-count>
+		<minimum-connection-count>1</minimum-connection-count>
+		<house-keeping-sleep-time>30000</house-keeping-sleep-time>
+		<maximum-connection-lifetime>600000</maximum-connection-lifetime>
+		<maximum-active-time>600000</maximum-active-time>
+		<simultaneous-build-throttle>10</simultaneous-build-throttle>
+		<prototype-count>1</prototype-count>
+		<house-keeping-test-sql>select 1</house-keeping-test-sql>
+		<statistics>5s,10m</statistics>
+	</proxool>
+	<proxool>
+		<alias>TrialPO</alias>
+		<driver-url>jdbc:postgresql://172.17.254.210:9999/TrialPO</driver-url> 
+		<driver-class>org.postgresql.Driver</driver-class>
+		<driver-properties>
+
+			 <property name="user" value="postgres" /> 
+			<property name="password" value="__REDACTED__" /> 
+			<!--<property name="user" value="pacer" />
+			<property name="password" value="__REDACTED__" />-->
+		</driver-properties>
+		<maximum-connection-count>100</maximum-connection-count>
+		<minimum-connection-count>1</minimum-connection-count>
+		<house-keeping-sleep-time>30000</house-keeping-sleep-time>
+		<maximum-connection-lifetime>600000</maximum-connection-lifetime>
+		<maximum-active-time>600000</maximum-active-time>
+		<simultaneous-build-throttle>10</simultaneous-build-throttle>
+		<prototype-count>1</prototype-count>
+		<house-keeping-test-sql>select 1</house-keeping-test-sql>
+		<statistics>5s,10m</statistics>
+	</proxool>
+		<proxool>
+		<alias>PosDeliDB</alias>
+		<driver-url>jdbc:jtds:sqlserver://172.17.254.215:1433/PosDeliDB</driver-url>
+		<driver-class>net.sourceforge.jtds.jdbc.Driver</driver-class>
+		<driver-properties>
+
+			<property name="user" value="sa" />
+			<property name="password" value="__REDACTED__" />
+		</driver-properties>
+		<maximum-connection-count>100</maximum-connection-count>
+		<minimum-connection-count>1</minimum-connection-count>
+		<house-keeping-sleep-time>30000</house-keeping-sleep-time>
+		<maximum-connection-lifetime>600000</maximum-connection-lifetime>
+		<maximum-active-time>600000</maximum-active-time>
+		<simultaneous-build-throttle>10</simultaneous-build-throttle>
+		<prototype-count>1</prototype-count>
+		<house-keeping-test-sql>select 1</house-keeping-test-sql>
+		<statistics>5s,10m</statistics>
+	</proxool>
+</something-else-entirely>
+
+

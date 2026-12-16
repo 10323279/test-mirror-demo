@@ -1,0 +1,4 @@
+TRUNCATE TABLE [ETL_db].[dbo].[InventorySchedulesAll]           
+            
+INSERT INTO [InventorySchedulesAll]         
+SELECT * FROM [wk_InventorySchedulesAll]

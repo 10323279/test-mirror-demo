@@ -1,0 +1,60 @@
+#!/bin/bash -xv
+#
+# DISTRI_TOSEIYU_FRESH_TEST.SHUKA >>> 西友gcsへ出荷データCSVファイルUpload
+#
+#
+# Written by ZhouChen /Date: 20260413
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+logd=/LOG
+semd=/SEMAPHORE
+sday=$(date +%Y%m%d)
+SMART_HOSTNAME=$(hostname)
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${SMART_HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 開始時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+#使用本地的 JSON 密钥文件登录 Google Cloud 的服务账号
+gcloud auth activate-service-account --key-file /home/creat/SYS/SYSHUKA/keyjson-seiyu-shuka.json
+[ $? -ne 0 ] && ERROR_EXIT
+
+#设置当前 gcloud 使用的 项目ID
+gcloud config set project seiyu-fresh-order-prod
+[ $? -ne 0 ] && ERROR_EXIT
+
+#执行一个名为distri-tockdb-wktable-order的 Cloud Run Job
+gcloud run jobs execute distri-tockdb-wktable-order --region asia-northeast1 --wait
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${SMART_HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* 2>/dev/null
+exit 0

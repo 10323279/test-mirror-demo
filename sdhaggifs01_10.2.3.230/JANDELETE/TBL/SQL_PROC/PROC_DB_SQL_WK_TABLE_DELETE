@@ -1,0 +1,4 @@
+IF EXISTS (SELECT * FROM sys.tables WHERE name = 'wk_jan_delete')
+BEGIN
+    drop table {DB_SV}.dbo.wk_jan_delete;
+END;

@@ -1,0 +1,152 @@
+#!/bin/bash -xv
+#
+# TBLKOSIN_SABUN_USP.DAY.TYOTATUHANBAIYAKAN >>> テーブルの夜間差分更新(全ＪＯＢ共通）
+# Usage : TBLKOSIN_SABUN_USP.DAY.TYOTATUHANBAIYAKAN <YYYYMMDD> <HHMMSS>
+# 
+# Written by S.Yoshimura(usp-lab.com) /Date : 25 Dec. 2011
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/UTL:/home/TOOL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 2 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+sday=$1                           # 処理日
+sndtime=$2                        # 送信時分秒
+today=$(date +%Y%m%d)             # 実受信日
+yday=$(mdate-trial ${sday}/-1)    # 昨日
+logd=${HOME}/LOG                  # ログディレクトリ
+semd=${HOME}/SEMAPHORE            # セマフォディレクトリ
+rcvd=/RCV/DATA                    # 受信ディレクトリ
+rsemd=/RCV/SEMAPHORE              # 受信セマフォディレクトリ
+ctbld=/COMMON/TBL                 # JOB共通テーブルディレクトリ
+ctmpd=/COMMON/TMP                 # JOB共通一時ファイルディレクトリ
+waitday=$(mdate-trial $(date +%Y%m%d)/+1) # 終了待ち期限日
+waittime=2359                     # 終了待ち期限時刻
+
+# 簡易YYYYMMDD日付チェック
+if ! isdate ${sday} ; then
+   echo "Parameter DATE error:[${sday}]"
+   exit 1
+fi
+
+# エラー時のセマフォ処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 前回セマフォの消去
+rm ${semd}/$(basename $0).${HOSTNAME}.START.${sday}  \
+   ${semd}/$(basename $0).${HOSTNAME}.END.${sday}    \
+   ${semd}/$(basename $0)*.${HOSTNAME}.ERROR.${sday}
+
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 自サーバのＪＯＢグループリストを作成
+msctrl -ctrl C -host ${HOSTNAME} -print job      |
+LANG=C sort                                      |
+uniq                                             > $tmp-jobgrps
+[ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:JOBグループ
+
+
+# 差分更新テーブルリスト作成 (マスタサーバから配信)
+cat ${ctbld}/LIST.TBLKOSIN_SABUN.DAY.TYOTATUHANBAIYAKAN |
+# 1:テーブル名 2:配信先JOBGRP名 3:キーフィールド数 4:ソート順 5:全グループ生成フラグ
+awk '$1!~/^#/'                                   |
+# 自サーバのＪＯＢグループを抽出
+cjoin0 key=2 $tmp-jobgrps                        |
+self 1 4 5                                       |
+LANG=C sort                                      |
+getlast 1 1                                      > $tmp-list_tbl
+[ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+# 1:テーブル名 2:ソート順 3:全グループ生成フラグ
+
+
+#//////////////////////////////////////////////////////////////////////
+# テーブル差分更新
+#//////////////////////////////////////////////////////////////////////
+cat $tmp-list_tbl                                    |
+LANG=C sort                                          |
+# 1:テーブル名 2:ソート順 3:全グループ生成フラグ
+while read tbl sortjun allflg ; do
+
+   # セマフォ待ち
+   semwait ${rsemd}/${tbl}.SABUN.${sday}.YAKAN_${sday}_${sndtime}.tgz ${waittime} ${waitday} || ERROR_EXIT
+
+   # 受信ファイルの解凍
+   mkdir -p ${ctmpd}/${tbl}.SABUN
+   cd ${ctmpd}/${tbl}.SABUN
+   tar xvfpz - < ${rcvd}/${tbl}.SABUN.${sday}.YAKAN_${sday}_${sndtime}.tgz
+   [ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+   # 解凍ファイルの店別リスト作成
+   touch 0000.SABUN.00000000.YAKAN
+   ls [0-9][0-9][0-9][0-9].SABUN.${sday}.YAKAN                    |
+   awk '$1!="0000.SABUN.00000000.YAKAN"{print substr($1,1,4),"'${ctmpd}'/'${tbl}'.SABUN/"$1}' |
+   LANG=C sort                                    > $tmp-tenfilelist.${tbl}
+   [ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+   # 解凍した差分とリアルテーブルをマージして、最新分をリアルテーブルに更新
+   mkdir -p ${ctbld}/${tbl}
+   for ten in $(self 1 $tmp-tenfilelist.${tbl} | uniq) ; do
+      touch ${ctbld}/${tbl}/${ten}
+
+      # 差分ファイルをキーと更新日時のソート順でマージする
+      delf NF ${ctmpd}/${tbl}.SABUN/${ten}.SABUN.${sday}.YAKAN    |
+      # 既存のテーブルにラストマージして最新のテーブル作成
+      upl key=${sortjun} ${ctbld}/${tbl}/${ten} - > ${ctbld}/${tbl}/${ten}.new
+      [ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+      flock ${ctbld}/${tbl}/${ten}.LOCK
+         mv ${ctbld}/${tbl}/${ten}.new ${ctbld}/${tbl}/${ten}
+      rm ${ctbld}/${tbl}/${ten}.LOCK
+      [ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+   : ; done
+   [ $? -eq 0 ] || ERROR_EXIT
+
+
+   # 全グループテーブル作成
+   if [ "${allflg}" == "2" ] ; then
+      cd ${ctbld}/${tbl}
+      dmerge key=${sortjun} $(ls [0-9][0-9][0-9][0-9]) > ${ctbld}/${tbl}_ALL
+      [ $(plus ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   fi
+
+
+   # 一時ディレクトリ削除
+   rm -r ${ctmpd}/${tbl}.SABUN &
+
+: ; done
+[ $? -eq 0 ] || ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+#rm -f $tmp-*
+exit 0

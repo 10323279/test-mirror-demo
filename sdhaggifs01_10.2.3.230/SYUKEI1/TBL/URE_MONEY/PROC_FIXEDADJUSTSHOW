@@ -1,0 +1,41 @@
+SELECT BusinessDay 
+,BranchCode 
+,RegiNO 
+,SUM([現金売上(金額)]) AS '現金管理_現金売上'
+,SUM([クレジット(金額)]) AS '現金管理_クレジット'
+,SUM([売掛金(金額)]) AS '現金管理_売掛金'
+,SUM([商品券(金額)]) AS '現金管理_トライアル商品券'
+,SUM([その他商品券(金額)]) AS '現金管理_その他商品券'
+,0 AS '現金管理_電子マネー'
+FROM (
+	SELECT BusinessDay
+		,BranchCode
+		,RegiNO
+		,CASE DivisionCode WHEN 304 THEN FixedCost ELSE 0 END AS '現金売上(金額)'
+		,CASE DivisionCode WHEN 317 THEN FixedCost ELSE 0 END AS 'クレジット(金額)'
+		,CASE DivisionCode WHEN 320 THEN FixedCost ELSE 0 END AS '売掛金(金額)'
+		,CASE DivisionCode WHEN 323 THEN FixedCost ELSE 0 END AS '商品券(金額)'
+		,CASE DivisionCode WHEN 327 THEN FixedCost ELSE 0 END AS 'その他商品券(金額)'
+		,CASE DivisionCode WHEN 1001 THEN FixedCost ELSE 0 END AS 'ビール券1額面'
+		,CASE DivisionCode WHEN 1002 THEN FixedCost ELSE 0 END AS 'ビール券2額面'
+		,CASE DivisionCode WHEN 1003 THEN FixedCost ELSE 0 END AS 'ビール券3額面'
+		,CASE DivisionCode WHEN 1004 THEN FixedCost ELSE 0 END AS 'ビール券4額面'
+		,CASE DivisionCode WHEN 1005 THEN FixedCost ELSE 0 END AS 'ビール券5額面'
+		,CASE DivisionCode WHEN 1006 THEN FixedCost ELSE 0 END AS 'ビール券6額面'
+		,CASE DivisionCode WHEN 1007 THEN FixedCost ELSE 0 END AS 'ビール券7額面'
+		,CASE DivisionCode WHEN 1101 THEN FixedCost ELSE 0 END AS 'ビール券1枚数'
+		,CASE DivisionCode WHEN 1102 THEN FixedCost ELSE 0 END AS 'ビール券2枚数'
+		,CASE DivisionCode WHEN 1103 THEN FixedCost ELSE 0 END AS 'ビール券3枚数'
+		,CASE DivisionCode WHEN 1104 THEN FixedCost ELSE 0 END AS 'ビール券4枚数'
+		,CASE DivisionCode WHEN 1105 THEN FixedCost ELSE 0 END AS 'ビール券5枚数'
+		,CASE DivisionCode WHEN 1106 THEN FixedCost ELSE 0 END AS 'ビール券6枚数'
+		,CASE DivisionCode WHEN 1107 THEN FixedCost ELSE 0 END AS 'ビール券7枚数'	
+	FROM MoneyManageSecondPlus.dbo.T_D_FixedAdjustShow
+	WHERE 
+	BusinessDay = dateadd(d,-1,convert(char(10),getdate(),120))
+	AND CompanyCode = 1
+	AND FreshFlg = 1
+	AND DeleteFlg = 1
+	AND EXISTS ( SELECT 1 FROM MoneyManageSecondPlus.dbo.T_M_BranchSecond WHERE Postype=1)
+) AS TDFAS
+GROUP BY BusinessDay,BranchCode,RegiNO

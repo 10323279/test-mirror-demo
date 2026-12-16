@@ -1,0 +1,126 @@
+#!/bin/bash -xv
+#
+# LOGIC.DISTRI_SCP_JIHA.HOURSK.ZAIKORIARU >>> 自動発注サーバーへリアル在庫データ転送
+# Usage : LOGIC.DISTRI_SCP_JIHA.HOURSK.ZAIKORIARU <sv> <tblst> <smin> <fukyu_data> <fukyu_sem> <bash>
+#
+# Written by Zhang.Chuanhua / Date : 20151222
+# Updated by Song.Yingying /Date: 2017/08/07
+# Updated by : Zhang.Yunfeng Date:20220117 集計Serverｸﾗｳﾄﾞ化
+#　重複送信なくす
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+#
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 引き数の確認
+[ $# -ne 6 ] && exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+rdatd=/RCV/DATA
+rsemd=/RCV/SEMAPHORE
+tbld=/SYUKEI4/TBL                         # 共通テーブルディレクトリ
+lv2d=/SYUKEI4/LV2                         # Level2ディレクトリ
+lv3d=/SYUKEI4/LV3                         # Level3ディレクトリ
+myjob=SYUKEI4
+snsemd=/SND/SEMAPHORE                    # snd semaphoreディレクトリ
+jobgrp=$1
+tblst=$2   # 送信リスト
+smin=$3
+fukyu_data=$4
+fukyu_sem=$5
+bash=$6
+sday=${smin:0:8}                         # 日付
+shhmm=03
+#shhmm=${smin:8:2}                        # 時分
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/SDHSUMSMT04/SCPSEND
+rcvd=/RCV/GCS/${myjob}
+
+# 簡易YYYYMMDDHHMM日付チェック
+isdate ${smin:0:8}
+[ $? -ne 0 ] && { echo "Parameter DATE error:[${smin}]" ; exit 1 ; }
+[ ${#smin} -eq 12 ] || { echo "Parameter DATE error:[${smin}]" ; exit 1 ; }
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${smin}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${smin}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+# 送信
+awk '$4=="'${jobgrp}'"{print $1,$2,$3,$5,$6,$7,$8,$4,$9}' ${tblst} |
+#1.番号 2.ディレクトリ 3.データ名 4.配信先サーバー 5.配信データ先
+#6.配信処理END先 7.配信優先FLG 8.配信先JOBGROUP 9.配信FLG
+ssort -k1                                         |
+#番号によってソート
+while read number dir target host recv semf yusenflg job flg; do
+  # 配信
+  ssh ${host} "mkdir -p ${recv}/${sday}" < /dev/null
+  #scp ${dir}/${target}/${sday}/*.gz ${host}:${recv}/${sday} </dev/null
+
+  #smart-cloud rclone
+  rclone copy -v gs:${gcsd}/${job}/${target}/${sday} ${rcvd}/${target}/${sday} < /dev/null 
+
+  if [ $? -ne 0 ] ; then
+    # echo ${number} ${sndfile} ${host} ${recv} ${dir} ${job} ${end} ${flg}   >>${fukyu_data}
+    echo ${myjob} ${dir} ${target} "list" ${host} ${job} ${recv} ${semf} >>${fukyu_data}
+    #1.番号 2.ファイル名 3.配信先サーバー 4.配信データ先 5.ディレクトリ
+    #6.配信先JOBGROUP 7.配信処理END先 8.配信FLG
+    touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${smin}
+    echo 1 > ${tmp}-err
+  else
+    scp ${rcvd}/${target}/${sday}/*.gz ${host}:${recv}/${sday} < /dev/null
+    if [ $? -ne 0 ];then
+      echo ${myjob} ${dir} ${target} "list" ${host} ${job} ${recv} ${semf} >>${fukyu_data}
+      #1.番号 2.ファイル名 3.配信先サーバー 4.配信データ先 5.ディレクトリ
+      #6.配信先JOBGROUP 7.配信処理END先 8.配信FLG
+      touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${smin}
+      echo 1 > ${tmp}-err
+    fi
+  fi
+  # 全て配信したら相手サーバにセマフォを送る
+  if [ ! -s ${tmp}-err ] ;then
+    #scp ${snsemd}/${target}_*.${sday} ${host}:${semf} < /dev/null
+    scp ${rcvd}/HOURSK_SNSEMF/${target}_*.${sday} ${host}:${semf} < /dev/null
+    if [ $? -ne 0 ] ;then
+      echo 0 ${host} ${semf} ${target} >>${fukyu_sem}
+      # echo 1 ${end} ${host}  >>${fukyu_sem}
+      touch ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${smin}
+    fi
+  fi
+: ; done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#エラーファイル削除
+rm -rf ${semd}/$(basename $0).${HOSTNAME}_${host}.ERROR.${smin}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${smin}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

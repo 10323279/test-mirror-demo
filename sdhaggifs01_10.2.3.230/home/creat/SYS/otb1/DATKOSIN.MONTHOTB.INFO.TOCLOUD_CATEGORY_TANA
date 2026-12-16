@@ -1,0 +1,203 @@
+#!/bin/bash -xv
+#
+# DATKOSIN.MONTHOTB.INFO_CATEGORY_TANA >>> 棚OTBのため、LVデータ
+
+# Usage : DATKOSIN.MONTHOTB.INFO_CATEGORY_TANA <YYYYMMDD><YYYYMMDD>
+#
+# Written by liujianfen /Date: 20141215
+# Alter by liujianfen    /Date : 2015/09/21 ファインラインマスタ統合改善
+# Modified by JiangLan /Date: 20210326 決算期変更対応
+# Modified by WenChunYan /Date: 20220222 クラウド対応
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+# 初期設定
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbl=/OTB/TBL
+tbld=/OTBRPT/TBL
+lv2=/OTB/LV2
+lv3=/OTB/LV3
+send=/SND/SCP/OTB
+smon=${1:0:6}
+sday=$2
+typeflg=$3
+premon=$(sdate ${smon}m/-1)
+myjob=otb1
+confd=/home/config
+gcsd=$(selcol -c1 ${confd}/GCS_PATH)/${myjob}/DBRCV
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+dbservername="SDHWINTMP" #本番
+
+dbserver=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c2)
+user=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c3)
+pawd=$(cat /home/DB/SQLSVR_CONN|awk '$1=="'${dbservername}'"'|selcol -c4)
+db=TCMOTB
+
+con=${dbserver}:${db}:${user}:${pawd}
+#con=$(awk '$1=="sdhtcmdbs01_tcmotb"{print $2}' ${tbl}/con_jd2s)
+
+
+if [ ${typeflg} == "1" ] ; then
+  #1:カテゴリーOTB作成用
+  # ファインライン ===================================================================
+  echo "select ZoneCD,ZoneName,ShelfNameCD,ShelfNameName,SubCategoryCD,SubCategoryName,\
+        SegmentCD,SegmentName,SubSegmentCD,SubSegmentName,ProductCD,ProductName, \
+        SpecName,MakerName,BrandName from MDL_FINELINE with (nolock)"              |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$1=sprintf("%04d",$1);$3=sprintf("%07d",$3);$5=sprintf("%04d",$5);       \
+       $7=sprintf("%04d",$7);$9=sprintf("%04d",$9);$11=sprintf("%020d",$11);print }'|
+  #ssort -k1,12                                 >${lv3}/MST/MST_MDL_FINELINE/${smon}
+  ssort -k1,12                                 >${send}/MST_MDL_FINELINE/${smon}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 積むべきリスト ==================================================================
+  echo "select YearMonth,CompanyCD,BranchCD,JAN,DepartmentCD FROM CategoryRatio_jan\
+        where YearMonth='"${smon}"'"                                               |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$2=sprintf("%04d",$2);$3=sprintf("%04d",$3);$4=sprintf("%020d",$4);      \
+        $5=sprintf("%04d",$5);print}'                                              |
+  ssort -k1,5                                                                      |
+  #1:会計年月 2:会社CD 3:店舗番号 4:JAN 5:部門CD
+  #gzip -c                                     >${lv2}/CATEGORYRATIO_JAN/${smon}.gz
+  gzip -c                                      >${send}/CATEGORYRATIO_JAN/${smon}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 定番比率 ====================================================================
+  echo "select YearMonth,CompanyCD,BranchCD,DepartmentCD,StandardRatio from      \
+        CategoryRatio_depart where YearMonth='"${smon}"'"                          |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$2=sprintf("%04d",$2);$3=sprintf("%04d",$3);$4=sprintf("%04d",$4);print}'  |
+  ssort -k1,4                                                                      |
+  #1:会計年月 2:会社CD 3:店舗CD 4:部門CD 5:定番比率
+  #
+  #gzip -c                                  >${lv2}/CATEGORYRATIO_DEPART/${smon}.gz
+  gzip -c                                   >${send}/CATEGORYRATIO_DEPART/${smon}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 部門ゾーニング =================================================================
+  echo "select BranchCD,DepartmentCD,CategoryCD,ShelfVarietyCD from End_departs"   |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$1=sprintf("%04d",$1);$2=sprintf("%04d",$2);$3=sprintf("%04d",$3);       \
+        $4=sprintf("%07d",$4);print}'                                              |
+  # 1:店舗CD 2:部門CD 3:カテゴリCD 4:標準棚CD
+  #
+  #ssort -k1,4                                   >${lv3}/MST/BUMON_CATEGORY/${smon}
+  ssort -k1,4                                   >${send}/BUMON_CATEGORY/${smon}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 棚割り =======================================================================
+  ##修正
+  db=TCM
+  con=${dbserver}:${db}:${user}:${pawd}
+  #con=$(awk '$1=="sdhtcmdbs01_tcm"{print $2}' ${tbl}/con_jd2s)
+  sd=$(sdate -d $(sdate ${smon}m/-1)m|tov|tail -n1)
+
+  #決算期変更で202104月度特殊対応
+  if [ ${smon} == 202104 ];then
+      sd=20210320
+  fi
+
+  ed=$(sdate -d ${smon}m|tov|tail -n1)
+
+  swk=$(sdate -w ${sd})
+  [ $(sdate -y ${sd}) -le 3 ] && swk=$( sdate $(sdate -w ${sd})w/-1)
+
+  swk=$(sdate ${swk}w/+1)
+
+  ewk=$(sdate -w ${ed})
+  [ $(sdate -y ${ed}) -le 3 ] && ewk=$( sdate $(sdate -w ${ed})w/-1)
+
+
+  sdate -e ${swk}w ${ewk}w                                                         |
+  tov                                                                              |
+  while read week ;do
+  echo "select BranchCD,ProductCD,ShelfNO,ZoneCD,CategoryCD from Mst_Shelf"${week} |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$1=sprintf("%04d",$1);$2=sprintf("%020d",$2);$3=sprintf("%010d",$3);     \
+        $4=sprintf("%04d",$4);$5=sprintf("%04d",$5);print}'     >>${tmp}-category
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+  :;done
+  ssort -k1,5 ${tmp}-category                                                      |
+  #1:店舗CD 2:商品CD 3:棚番号 4:ゾーニングCD 5:カテゴリCD
+  #
+  #gzip -c                                              >${lv2}/CATEGORY/${smon}.gz
+  gzip -c                                              >${send}/CATEGORY/${smon}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  ##GCSへ転送
+  rclone copy -v ${send}/MST_MDL_FINELINE/${smon} gs:${gcsd}/MST_MDL_FINELINE/
+  rclone copy -v ${send}/CATEGORYRATIO_JAN/${smon}.gz gs:${gcsd}/CATEGORYRATIO_JAN/
+  rclone copy -v ${send}/CATEGORYRATIO_DEPART/${smon}.gz gs:${gcsd}/CATEGORYRATIO_DEPART/
+  rclone copy -v ${send}/BUMON_CATEGORY/${smon} gs:${gcsd}/BUMON_CATEGORY/
+  rclone copy -v ${send}/CATEGORY/${smon}.gz gs:${gcsd}/CATEGORY/
+else
+  #1:カテゴリーOTB洗替用
+  # ファインライン ===================================================================
+  echo "select ZoneCD,ZoneName,ShelfNameCD,ShelfNameName,SubCategoryCD,SubCategoryName,\
+        SegmentCD,SegmentName,SubSegmentCD,SubSegmentName,ProductCD,ProductName, \
+        SpecName,MakerName,BrandName from MDL_FINELINE with (nolock)"              |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$1=sprintf("%04d",$1);$3=sprintf("%07d",$3);$5=sprintf("%04d",$5);       \
+       $7=sprintf("%04d",$7);$9=sprintf("%04d",$9);$11=sprintf("%020d",$11);print }'|
+  #ssort -k1,12                                 >${lv3}/MST/MST_MDL_FINELINE/${smon}
+  ssort -k1,12                                 >${send}/MST_MDL_FINELINE/${smon}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 定番比率 ====================================================================
+  echo "select YearMonth,CompanyCD,BranchCD,DepartmentCD,StandardRatio from      \
+        CategoryRatio_depart where YearMonth='"${smon}"'"                          |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$2=sprintf("%04d",$2);$3=sprintf("%04d",$3);$4=sprintf("%04d",$4);print}'  |
+  ssort -k1,4                                                                      |
+  #1:会計年月 2:会社CD 3:店舗CD 4:部門CD 5:定番比率
+  #
+  #gzip -c                                  >${lv2}/CATEGORYRATIO_DEPART/${smon}.gz
+  gzip -c                                   >${send}/CATEGORYRATIO_DEPART/${smon}.gz
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  # 部門ゾーニング =================================================================
+  echo "select BranchCD,DepartmentCD,CategoryCD,ShelfVarietyCD from End_departs"   |
+  jd2s.jar -s${con} -q-                                                            |
+  awk '{$1=sprintf("%04d",$1);$2=sprintf("%04d",$2);$3=sprintf("%04d",$3);       \
+        $4=sprintf("%07d",$4);print}'                                              |
+  # 1:店舗CD 2:部門CD 3:カテゴリCD 4:標準棚CD
+  #
+  #ssort -k1,4                                   >${lv3}/MST/BUMON_CATEGORY/${smon}
+  ssort -k1,4                                   >${send}/BUMON_CATEGORY/${smon}
+  [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+  ##GCSへ転送
+  rclone copy -v ${send}/MST_MDL_FINELINE/${smon} gs:${gcsd}/MST_MDL_FINELINE/
+  rclone copy -v ${send}/CATEGORYRATIO_DEPART/${smon}.gz gs:${gcsd}/CATEGORYRATIO_DEPART/
+  rclone copy -v ${send}/BUMON_CATEGORY/${smon} gs:${gcsd}/BUMON_CATEGORY/
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf $tmp-*
+exit 0

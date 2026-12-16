@@ -1,0 +1,112 @@
+#!/bin/bash -xv
+#
+# CHUPDATE_CLOCKED.GET_ACTIVE_JAN.TOGCS.SMART >>> 削除商品転送GCS
+#
+# Usage : CHUPDATE_CLOCKED.GET_ACTIVE_JAN.TOGCS.SMART
+#
+# Written by : chen.baoliang / Date : 2025-10-09
+
+HOME=/home/creat
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+[ $# -eq 4 ] || exit 1
+
+# 変数の定義
+tmp=/tmp/$$-$_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                          #ログディレクトリ
+semd=${HOME}/SEMAPHORE                    #セマフォディレクトリ
+cloudshld=${HOME}/SYS                     #cloudのシールディレクトリ
+sday=$(date +%Y%m%d)
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+           touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+           rm -rf ${tmp}-*
+           rm -rf ${tmp}* &>/dev/null
+           exit 1
+           }
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+code=$1
+calname=$2
+syukei=$3
+smin=$4
+
+tbld=/${syukei}/TBL
+outd=/${syukei}/LV3/JANDELETE/OUTDATA
+data=JAN_DELETE_OUTDATA
+
+#送信対象データmat準備
+rm -rf ${tmp}/${data}/${calname}
+[ $? -ne 0 ] && ERROR_EXIT
+mkdir -p ${tmp}/${data}/${calname}
+[ $? -ne 0 ] && ERROR_EXIT
+
+if [ ${code} -eq 1 ];then
+  cp ${outd}/JAN_URE_OK_${smin}.gz ${tmp}/${data}/${calname}
+  [ $? -ne 0 ] && ERROR_EXIT
+fi
+
+if [ ${code} -eq 2 ];then
+  cp ${outd}/JAN_HACHU_OK_${smin}.gz ${tmp}/${data}/${calname}
+  [ $? -ne 0 ] && ERROR_EXIT
+fi
+
+if [ ${code} -eq 3 ];then
+  cp ${outd}/JAN_TANAOROSI_OK_${smin}.gz ${tmp}/${data}/${calname}
+  [ $? -ne 0 ] && ERROR_EXIT
+fi
+
+if [ ${code} -eq 4 ];then
+  cp ${outd}/JAN_SIRE_OK_${smin}.gz ${tmp}/${data}/${calname}
+  [ $? -ne 0 ] && ERROR_EXIT
+fi
+
+if [ ${code} -eq 5 ];then
+  cp ${outd}/JAN_ZAIKO_OK_${smin}.gz ${tmp}/${data}/${calname}
+  [ $? -ne 0 ] && ERROR_EXIT
+fi
+
+if [ ${code} -eq 6 ];then
+  cp ${outd}/JAN_STORE_${smin}/*.gz ${tmp}/${data}/${calname}
+  [ $? -ne 0 ] && ERROR_EXIT
+fi
+
+#GCS受信場所取得
+gcsd=$(awk '$1!~/#/' ${tbld}/GCS_PATH | cln | selcol -c1)
+if [ ${code} -eq 6 ];then
+  gcsd=$(awk '$1!~/#/&&$1=="TOCLOND"' ${tbld}/GCS_PATH | cln | selcol -c2)
+fi
+#転送前、GCS前回転送対象削除する
+rclone delete -v gs:${gcsd}/${data}/${calname}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#GCSへ対象データ転送
+rclone copy -v ${tmp}/${data}/${calname} gs:${gcsd}/${data}/${calname}
+[ $? -ne 0 ] && ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}* &>/dev/null
+echo "$(basename $0) exit 0"
+exit 0

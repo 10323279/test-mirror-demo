@@ -1,0 +1,178 @@
+#!/usr/bin/python
+# # coding: UTF-8
+#
+#  latlng2mesh : 緯度・経度よりメッシュコード計算
+#
+#  Usage : kyori <ido_num> <keido_num>
+#
+#  written by : shou.kokuhou Date : 25 Aug. 2011
+import sys
+import re
+
+def format0(num):
+    if num==0:
+        return "00";
+    if num<10:
+        return "0"+str(int(num));
+    return str(int(num));
+def tomesh(lat,lon):
+	lat=float(lat);
+	lon=float(lon);
+	MINIMUM = 0.0000000001;
+    	ret=[];
+    	MINDEG=0.00000000001;
+    	e=0;
+	if lat<0 or lon<0 or lat>90 or lon>180:
+        	e=-1;
+    	lat15m=lat*1.5//1;
+    	mesh1=lat15m*100 + lon//1 -100;
+	mesh1=str(int(mesh1));
+    	latResidue=lat - lat15m/1.5;
+    	lonResidue=lon - lon//1;
+    	if -MINIMUM<latResidue and latResidue < MINIMUM:
+        	latResidue=0
+    	if -MINIMUM<lonResidue and lonResidue < MINIMUM:
+        	lonResidue=0
+    	lat2=(latResidue/5.0*60+MINDEG)//1;
+    	if lat2>7:
+        	e=-2;
+    	lon2=(lonResidue/7.5*60+MINDEG)//1;
+    	if lon2>7:
+        	e=-3;
+    	mesh2=lat2*10+lon2;
+    	if mesh2<10:
+        	mesh2=format0(mesh2);
+	else:
+		mesh2=str(int(mesh2));
+    	latResidue -=lat2*5.0/60;
+    	lonResidue -=lon2*7.5/60;
+    	if -MINIMUM<latResidue and latResidue<MINIMUM:
+        	latResidue=0;
+    	if -MINIMUM<lonResidue and lonResidue<MINIMUM:
+        	lonResidue=0;
+    	lat3=(latResidue/0.5*60+MINDEG)//1;
+    	if lat3>9:
+        	e=-4
+    	lon3=(lonResidue/0.75*60+MINDEG)//1;
+    	if lon3>9:
+        	e=-5;
+    	mesh3=lat3*10 + lon3;
+	if mesh3<10:
+        	mesh3=format0(mesh3);
+	else:
+                mesh3=str(int(mesh3));
+    	latResidue -=lat3*0.5/60;
+    	lonResidue -=lon3*0.75/60;
+    	if -MINIMUM<latResidue and latResidue<MINIMUM:
+        	latResidue=0;
+    	if -MINIMUM<lonResidue and lonResidue<MINIMUM:
+        	lonResidue=0;
+    	mesh5X =((lat3/5+MINDEG)//1)*2+((lon3/5+MINDEG)//1)+1;
+    	mesh2X=((lat3/2+MINDEG)//1)*20+((lon3/2+MINDEG)//1)*2;
+    	if mesh2X<10:
+        	mesh2X=format0(mesh2X);
+	else:
+                mesh2X=str(int(mesh2X));
+    	lat4=(latResidue/(0.5/2)*60+MINDEG)//1;
+    	if lat4>1:
+        	e=-6;
+    	lon4=(lonResidue/(0.75/2)*60+MINDEG)//1;
+    	if lon4>1:
+        	e=-7;
+    	mesh4=lat4*2+lon4+1;
+	mesh4=str(int(mesh4));
+    	latResidue-=lat4*(0.5/2)/60;
+    	lonResidue-=lon4*(0.75/2)/60;
+    	if -MINIMUM<latResidue and latResidue<MINIMUM:
+        	latResidue=0;
+    	if -MINIMUM<lonResidue and lonResidue<MINIMUM:
+        	lonResidue=0;
+    	lat5=(latResidue/(0.5/4)*60+MINDEG)//1;
+    	if lat5>1:
+        	e=-8;
+    	lon5=(lonResidue/(0.75/4)*60+MINDEG)//1;
+    	if lon5>1:
+        	e=-9;
+    	mesh5 = lat5*2+lon5+1;
+	mesh5=str(int(mesh5));
+    	latResidue-=lat5*(0.5/4)/60;
+    	lonResidue-=lon5*(0.75/4)/60;
+    	if -MINIMUM<latResidue and latResidue<MINIMUM:
+        	latResidue=0;
+    	if -MINIMUM<lonResidue and lonResidue<MINIMUM:
+        	lonResidue=0;
+    	lat6=(latResidue/(0.5/8)*60+MINDEG)//1;
+    	lon6=(lonResidue/(0.75/8)*60+MINDEG)//1;
+    	if lon6>1:
+        	e=-11;
+    	mesh6=lat6*2+lon6+1;
+	mesh6=str(int(mesh6));
+    	if e != 0:
+		ret.insert(1,"9999");
+		ret.insert(2,"99");
+		ret.insert(3,"99");
+		ret.insert(4,"9");
+		ret.insert(5,"9");
+		ret.insert(6,"9");
+	else:
+		if int(mesh1) < 1000 or int(mesh1) >= 10000:
+			ret.insert(1,"9999");
+                	ret.insert(2,"99");
+                	ret.insert(3,"99");
+                	ret.insert(4,"9");
+                	ret.insert(5,"9");
+                	ret.insert(6,"9");
+		else:
+			ret.insert(1,mesh1);
+    			ret.insert(2,mesh2);
+    			ret.insert(3,mesh3);
+    			ret.insert(4,mesh4);
+    			ret.insert(5,mesh5);
+    			ret.insert(6,mesh6);
+    	return ret;
+argvs = sys.argv    #引数リスト
+argc  = len(argvs)  #引数個数
+
+#引数個数チェック
+# 1:APP名 2.緯度の列 3.経度の列
+if(argc != 3):
+        print 'Usage: %s <ido_num> <keido_num>' % argvs[0]
+        print 'Version: Thu Jun 23 15:15:52 JST 2011'
+        sys.exit(1)
+
+#引数チェック
+p = re.compile('^[0-9]+$')
+for arg in argvs[1:]:
+        if(None == p.match(arg)):
+        	print 'Usage: %s <ido_num> <keido_num>' % argvs[0]
+                print 'Version: Thu Jun 23 15:15:52 JST 2011'
+                sys.exit(1)
+
+#number
+ido   = int(argvs[1])
+keido = int(argvs[2])
+
+#標準入力からデータ受け取る
+for line in sys.stdin:
+        fieldlist = line[:-1].split(" ")
+        if( len(fieldlist) < ido ):
+                print '引数エラー1'
+                sys.exit(1)
+        if( len(fieldlist) < keido ):
+                print '引数エラー2'
+                sys.exit(1)
+
+	#メッシュコードarray戻す
+        mesharr = tomesh(fieldlist[ido-1],fieldlist[keido-1])
+        #出力
+        try:
+        	#1,緯度2,経度3,一次メッシュ4,二次5,三次6,四次7,五次8,六次
+		print " ".join(fieldlist) +" " + mesharr[0]+" "+mesharr[0]+"-"+mesharr[1]+" "\
+		+mesharr[0]+"-"+mesharr[1]+mesharr[2]+" "\
+		+mesharr[0]+"-"+mesharr[1]+mesharr[2]+"-"+mesharr[3]+" "\
+		+mesharr[0]+"-"+mesharr[1]+mesharr[2]+"-"+mesharr[3]+"-"+mesharr[4]+" "\
+		+mesharr[0]+"-"+mesharr[1]+mesharr[2]+"-"+mesharr[3]+"-"+mesharr[4]+"-"+mesharr[5]
+        except IOError, e:
+        	break
+
+sys.exit(0)

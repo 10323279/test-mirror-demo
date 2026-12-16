@@ -1,0 +1,112 @@
+#!/bin/bash -xv
+#
+# ETLCOMMON_DISTRI_SCP.SYSTEM >>> 集計サーバーから送信
+# Usage : ETLCOMMON_DISTRI_SCP.SYSTEM
+#
+# Written by sha.sha /Date : 2022/02/08
+
+# 走行ログの記録
+echo   "/home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> /home/creat/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:/${PATH}
+export LANG=ja_JP.UTF-8
+export HOME=/home/creat
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+tbld=/ETLCOMMON/TBL
+ts=$(date +%Y%m%d%H%M%S)
+sday=$(date +%Y%m%d)
+logday=$(date  +"%Y%m%d" -d  "-7 days" )
+gcs=$(selcol -c1 /SYUKEI3/TBL/GCS_PATH)
+gcsd=${gcs}/SDHSUMSMT03/SCPRCV/ETLCOMMON
+
+if [ $# -eq 0 ] ; then
+   para="ALL"
+else
+   para=$1
+fi
+
+# エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${ts}
+    exit 1
+}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${ts}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+
+[ -e ${tbld}/ETLCOMMON_DISTRILIST ] || ERROR_TOUCH
+
+if [ ${para} == "ALL" ]; then
+    awk '$1!~/^#/' ${tbld}/ETLCOMMON_DISTRILIST                                     |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    cln                                                                             |
+    awk '$12==1'                                                                    |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+else
+    awk '$1!~/^#/' ${tbld}/ETLCOMMON_DISTRILIST                                     |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+    sed 's/\t/ /g'                                                                  |
+    cln                                                                             |
+    #grep ${para}                                                                   |
+    awk '$12==1 && $1=="'${para}'"'                                                 |
+    delcol -c12                                                                     > ${tmp}-objList
+    [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+fi
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド] 12：フラグ
+[ -s ${tmp}-objList ] || ERROR_TOUCH
+
+### 送信処理開始
+cat ${tmp}-objList                                                              |
+    # 1：ファイル名 2：転送先ファイル名 3：配信元パス 4：配信先区分
+    # 5：配信先JobGP/IP/SV 6：.配信先パス/DB 7：配信先TB 8：ユーザ
+    # 9：パスワード 10：一時表クリア用SQL文[ストアド]
+    # 11：目的表操作用SQL文[ストアド]
+while read sndData sndFile motoPath sakiType sakiSV sakiPath sakiTB usr psw proc_clear proc_update; do
+    # タイプにより転送
+    if [ ${sakiType} == "JB" ]; then
+        svctl -ctrl C -job ${sakiSV} -print host 2>/dev/null                    |
+        while read subSV; do
+
+            rclone move -v  gs:${gcsd}/TBL/${filename} ${motoPath}/
+            [ $? -eq 0 ] || ERROR_TOUCH
+
+        : ; done
+        [ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    fi
+:;done
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${ts} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${ts}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

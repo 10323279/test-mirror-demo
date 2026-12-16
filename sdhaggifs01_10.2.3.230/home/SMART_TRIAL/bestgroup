@@ -1,0 +1,60 @@
+#!/bin/bash 
+#
+# bestgroup : 月単位で処理する際の日,週グループ作成する
+#
+# Usage :    bestgroup <年月>
+#
+# Author: Frank Jiao Date: 26 Oct. 2018
+
+#引数判断
+if [ $# -ne 1 ]; then
+	echo "Usage: bestgroup <年月>" >&2
+	echo "     指定年月の最小週/最大週の計算" >&2
+	exit 1
+fi
+
+startmonth=$1
+if [ -z $startmonth ]; then 
+    echo "Usage: bestgroup <年月>" >&2
+    exit 1
+fi
+
+month=$startmonth
+sdate -d ${month}m 		|
+tov                         	|
+insstr -i${month} -c1       	|
+gdate_toweek -c1		|
+#1.DAY 2.WEEK 3.MONTH
+selcol -c3 -c1,2                |
+#1.年月 2.日 3.週
+ssort -k1,3                                     |
+groupby -k1 -c2.MIN -c2.MAX -c3.MIN -c3.MAX     |
+#1.年月 2.最小日 3.最大日 4.最小週 5.最大週
+insweek -c3					|
+#1.年月 2.最小日 3.最大日 4.最大日(曜日) 5.最小週 6.最大週
+delcol -c2					|
+#1.年月 2.最大日 3.最大日(曜日) 4.最小週 5.最大週
+sdate -d 4w                                     |
+#1.年月 2.最大日 3.最大日(曜日) 4.最小週 5.日付x7 12.最大週
+selcol -c1,5 -cNF				|
+#1.年月 2.最大日 3.最大日(曜日) 4.最小週 5.最小日 6.最大週
+sdate 6w/-1					|
+#1.年月 2.最大日 3.最大日(曜日) 4.最小週 5.最小日 6.最大週 7.最大週-1
+awk '$3!=7{$6=$7}{print}'			|
+selcol -c1 -c5 -c2 -c4 -c6 			|
+#1.年月 2.最小日 3.最大日 4.最小週 5.最大週
+sdate 1m/+1					|
+selcol -c1 -c3,NF -c2				|
+#1.年月 2.最小日 3.最大日 4.最小週 5.最大週 6.次の年月
+awk '{$NF=$NF"01";print}'			|
+#1.年月 2.最小日 3.最大日 4.最小週 5.最大週 6.次の年月の初日	
+sdate 6d/-1					|
+delcol -c6					|
+#1.年月 2.最小日 3.最大日 4.最小週 5.最大週 6.自然月の最終日	
+awk '{print $1,$2,$3,$4,$5,$1"01", $6}'
+#1.年月 2.最小日 3.最大日 4.最小週 5.最大週 6.自然月の最初日 7.自然月の最終日	
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || exit 1
+
+exit 0
+
+

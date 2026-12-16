@@ -1,0 +1,3 @@
+SELECT branchcd
+       ,productcd
+FROM pricealter_pre.prodreallist;

@@ -1,0 +1,51 @@
+#!/bin/bash
+# cgi 一覧
+
+export PATH=/home/SMART_TRAIL:/home/SMART:$PATH
+
+usage_exit(){
+    echo "Usage: pstats groupid" 1>&2
+    exit 1
+}
+kill_process(){
+    processId=$1
+    kill -9 -$processId
+}
+# get option
+#while getopts p: OPT
+#do
+#    case $OPT in
+#	p) PGID=$OPTARG
+#	;;
+#	\?) usage_exit
+#	;;
+#    esac
+#done
+
+[ $# == 0 ] && usage_exit
+pgid=$1
+#fi
+clear
+while true; do
+    rc=$(ps -A -o pgid,%cpu,%mem,rss | awk '$1=="'$pgid'"' | rowc)
+    if [ $rc -eq 0 ];then
+	break;
+    fi
+    clear
+    cat <(ps -A -o pgid,pid,%cpu,%mem,rss,command              	|
+    awk '$1=="'$pgid'"'                         		|
+    awk '{print $1,$2,$3,$4,sprintf("%.3f", $5/1024/1024),$6}' 	|
+    ssort -k1                                           	|
+    sumup -k1 -c2,5						|
+    awk '{print $1,"-",$3,$4,$5,"-"}') <(ps -A -o pgid,pid,%cpu,%mem,rss,command                      |
+    awk '$1=="'$pgid'"'                                         |
+    awk '{print $1,$2,$3,$4,sprintf("%.3f", $5/1024/1024),$6}'  |
+    sort -nrk5)							|
+    awk 'BEGIN{print "PGID","PID", "%CPU","%MEM","RSS(GB)", "SHELL"}{print $0}'	|
+    column -t							|
+    awk '{if(NR==1){print $0;print "================================================================"}
+	else if(NR==2){print $0;print "----------------------------------------------------------------"}else{print $0}}'
+    sleep 1
+done
+
+exit 0

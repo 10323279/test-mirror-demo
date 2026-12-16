@@ -1,0 +1,18 @@
+SELECT			
+	storecode AS storecode,		
+	suppliercode AS suppliercode,		
+	level1 AS level1,		
+	buydate AS buydate,		
+	orderkindcode AS orderkindcode,		
+	SEQ AS SEQ,		
+	shortcode AS shortcode,		
+	recquantity AS recquantity,		
+	planquantity AS planquantity,		
+	stockquantity AS stockquantity,		
+	orderquantity AS orderquantity,		
+	buyquantity AS buyquantity,		
+	realconfirmdate AS realconfirmdate,		
+	entrydate AS entrydate,		
+	updatedate AS updatedate,		
+	usercode AS usercode		
+FROM dbo.seT_orderbuynumber

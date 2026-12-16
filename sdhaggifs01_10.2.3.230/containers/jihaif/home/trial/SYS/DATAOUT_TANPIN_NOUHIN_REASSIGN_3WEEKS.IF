@@ -1,0 +1,119 @@
+#!/bin/bash -xv
+#
+#//DATAOUT_TANPIN_NOUHIN_REASSIGN_3WEEKS.IF >>> 3週TANPIN_NOUHIN_REASSIGNデータ転送
+#//Usage : DATAOUT_TANPIN_NOUHIN_REASSIGN_3WEEKS.IF
+#
+#/作成課題：106000201:(CPFR_ﾒｰｶｰ在庫最適化(日本ﾊﾑ・P&G))CPFR_P&G_補助ﾂｰﾙ&定期帳票提供
+#/作成時間：20200901
+#/作成者　：10121841xiexiaodan
+#/作成内容：3週TANPIN_NOUHIN_REASSIGNデータ転送
+#/-----------------------------------------------------
+
+#/走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#------------------------------------------------------------------------
+#初期設定
+#------------------------------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 1 ];then
+sday=$1
+elif [ $# -eq 0 ];then
+sday=$(date +%Y%m%d)
+else
+exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG                  # ログディレクトリ
+sysd=${HOME}/SYS
+tbld=/${jobcon}/TBL              # 共通テーブルディレクトリ
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  exit 1
+}
+
+END_TOUCH(){
+  echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+  touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+  exit 0
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+#//ファイルチェック
+cat << FIN | awk '$1!~/^#/{print $1}'|chkexists
+${tbld}/LIST.DATAOUT.DAYJHX.IF
+FIN
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+mkdir -p ${lv3d}/HACHU/TANPIN_NOUHIN_REASSIGN_3WEEKS
+mkdir -p ${lv3d}/TRANLOG_DATAOUT/TANPIN_NOUHIN_REASSIGN_3WEEKS
+
+[ -e ${lv3d}/TRANLOG_DATAOUT/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz.END ] && END_TOUCH
+
+waitflg=1
+while [ ${waitflg} -eq 1 ] ; do
+    :>${tmp}-semd
+    ssh -n creat@10.2.7.163 ls -trlc /SEMAPHORE/DATAMASTER.DAYJHX.DATAPROCESS_3WEEKS_JIHAX801@jihapre@END@${sday} >${tmp}-semd
+
+    if [ -s ${tmp}-semd ] ; then
+
+        scp creat@10.2.7.163:/JIHAX801/LV3/HACHU/TANPIN_NOUHIN_REASSIGN/${sday}.gz ${lv3d}/HACHU/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+    
+        touch ${rcvsemd}/TANPIN_NOUHIN_REASSIGN_3WEEKS.${sday}.gz
+
+        :>${tmp}-ressign
+        zcat ${lv3d}/HACHU/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz >${tmp}-ressign
+    
+        if [ -s ${tmp}-ressign ] ; then
+            /home/trial/SYS/DATAOUT.DAYJHX.IF LIST.DATAOUT.DAYJHX.IF 0400 TANPIN_NOUHIN_REASSIGN_3WEEKS
+        else
+            touchg ${lv3d}/TRANLOG_DATAOUT/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz
+            touchg ${lv3d}/TRANLOG_DATAOUT/TANPIN_NOUHIN_REASSIGN_3WEEKS/${sday}.gz.END
+        fi
+        [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+        waitflg=0
+        break
+    else
+        sleep 60 
+        [ $(date +%H%M) -gt 1200 ] && ERROR_TOUCH
+        waitflg=1
+    fi
+done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#//-----------------------------------------------------
+#//終了処理
+#//-----------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

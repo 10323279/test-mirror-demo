@@ -1,0 +1,21 @@
+DELETE FROM SCHEMA.seasontypes AS bpi
+WHERE EXISTS(
+             SELECT *
+             FROM rcv_coresaver.wrk_seasontypes wdi
+             WHERE bpi.seasontype = wdi.seasontype
+);
+
+INSERT INTO SCHEMA.seasontypes
+SELECT
+        seasontype
+	,seasontypename
+	,seasontypename_read
+	,seasontypename_abbr
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_seasontypes
+WHERE
+    delflag = 0 ;

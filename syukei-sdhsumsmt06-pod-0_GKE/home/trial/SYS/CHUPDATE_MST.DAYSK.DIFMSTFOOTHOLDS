@@ -1,0 +1,69 @@
+#!/bin/sh -xv
+#
+# CHUPDATE_MST.DAYSK.DIFMSTCATANDDEPT:集計からlv3カテゴリー部門データ作成
+#
+# Usage :CHUPDATE_MST.DAYSK.DIFMSTCATANDDEPT  <YYYYMMDD>
+# sday: 処理日付
+#
+# Author :yuali  Date :20161129
+
+
+# 引き数の確認
+if [ $# -eq 1 ] ; then
+  smin=$1
+else
+  smin=$(date +%Y%m%d%H%M)
+fi
+sday=${smin:0:8}
+smind=${smin:8:4}
+HOME=/home/creat
+#走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$.${sday}
+
+#パスの定義
+export PATH=/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+tbld=/SYUKEI6/TBL
+lv2d=/SYUKEI6/LV2
+lv3d=/SYUKEI6/LV3
+file=MST_DIFORGANIZATION
+
+ERROR_EXIT(){
+  touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+  echo "$1"
+  exit 1
+}
+
+#SEMAPHORE削除
+rm -rf ${semd}/$(basename $0)*${sday}
+
+#起動時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+
+#/////////////////////////////////////////処理部/////////////////////////////////////////////
+#///////////////////////////////////////////////////////////////////////////////////////////
+mkdir -p ${lv3d}/MST
+
+#個店販売マスタデータ作成
+cp ${lv2d}/MST/${file}/${sday}/${smind}.gz  ${lv3d}/MST/${file}.gz
+# 1.有効開始日 2.有効終了日 3.組織ID 4.組織コード 5.組織名称 6.組織名称カナ
+# 7.組織略称 8.組織区分 9.GLN 10.削除フラグ 11.組織体系コード 12.子組織階層番号
+# 13.上位組織コード１ 14.上位組織コード２ 15.上位組織コード３ 16.上位組織コード４ 17.上位組織コード５ 18.上位組織コード６
+# 19.上位組織コード７ 20.上位組織コード８ 21.上位組織コード９ 22.上位組織コード１０
+[ $? -eq 0 ] || ERROR_EXIT
+
+#///////////////////////////////////////////////////////////////////////////////////////////////
+
+#終了時刻の記録
+echo "${HOSTNAME} $(basename $0) 処理日 ${sday} END $(date +%Y%m%d%H%M%S)" >>${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+rm -rf $tmp-*
+exit 0

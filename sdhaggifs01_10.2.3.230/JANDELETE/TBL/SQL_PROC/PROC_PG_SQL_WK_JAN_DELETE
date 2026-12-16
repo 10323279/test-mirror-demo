@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS {DB_SV}.wk_jan_delete;
+
+CREATE TABLE {DB_SV}.wk_jan_delete (
+        jan varchar(20) not null
+);
+

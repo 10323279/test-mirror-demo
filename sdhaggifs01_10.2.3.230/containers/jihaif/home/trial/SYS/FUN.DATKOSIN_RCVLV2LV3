@@ -1,0 +1,177 @@
+#!/bin/bash -xv
+#
+#//FUN.DATKOSIN_RCVLV2LV3 >>> RCV->LV2->LV3データ転送、階層展開
+#//Usage : FUN.DATKOSIN_RCVLV2LV3 <転送管理リストファイル名> <時間点> (表示レベル) (YYYYMMDD)
+#  
+#/作成課題：390010_自動発注新基盤構築_集計SV分
+#/作成時間：20180922
+#/作成者　：10004415Shaojiancheng
+#/作成内容：RCV->LV2->LV3データ転送
+#/-----------------------------------------------------
+#/作成課題：400004_自動発注自動復旧
+#/作成時間：20190906
+#/作成者　：10004415Shaojiancheng
+#/作成内容：RCV->LV2代替データ使用
+#/-----------------------------------------------------
+
+#   ./FUN.DATKOSIN_RCVLV2LV3 LIST.DATKOSIN_RCVLV2LV3 0100
+
+#/走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#------------------------------------------------------------------------
+#初期設定
+#------------------------------------------------------------------------
+#パスの定義
+export PATH=/home/SMART_TRIAL:/home/SMART:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+#引き数の確認
+if [ $# -eq 4 ] ; then
+   tbllist=$1
+   jikan=$2
+   file=$3
+   sday=$4
+elif [ $# -eq 3 ] ; then
+   tbllist=$1
+   jikan=$2
+   file=$3
+   sday=$(date +%Y%m%d)
+elif [ $# -eq 2 ] ; then
+   tbllist=$1
+   jikan=$2
+   file="_"
+   sday=$(date +%Y%m%d)
+else
+   exit 1
+fi
+! isdate ${sday} && { echo "Parameter DATE error:[${sday}]" ; exit 1 ; }
+
+#日付変数
+yday=$(sdate ${sday}/-1)
+nday=$(sdate ${sday}/+1)
+
+#変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+jobgroup=${SMART_JOBGROUP}
+jobcon=${SMART_JOBCON}
+rcvsemd=/RCV/SEMAPHORE
+rcvdata=/RCV/DATA
+semd=${HOME}/SEMAPHORE
+logd=${HOME}/LOG                  # ログディレクトリ
+sysd=${HOME}/SYS
+tbld=/${jobcon}/TBL              # 共通テーブルディレクトリ
+lv2d=/${jobcon}/LV2
+lv3d=/${jobcon}/LV3
+
+#エラー時のセマフォ処理定義
+ERROR_TOUCH(){
+  touch ${semd}/$(basename $0)_${jikan}_${jobgroup}@${SMART_HOSTNAME}@ERROR@${sday}
+  rm -rf ${tmp}-* &>/dev/null
+  exit 1
+}
+
+#起動時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jikan}_${jobgroup} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jikan}_${jobgroup}@${SMART_HOSTNAME}@START@${sday}
+
+#//-----------------------------------------------------
+#//開始処理
+#//-----------------------------------------------------
+
+#//ディレクトリの整備
+mkdir ${lv3d}/UPDATEFLAG
+
+#//LV3まで処理のファイルリストを取得
+cat ${tbld}/${tbllist}                                           |
+#1.表示ラベル 2.時間点 3.待ち終了時点 4.LV3へ保存FLG 5.RCVパス 6.RCVファイル 7.SEMパス 8.SEMファイル 9.LV2保存フォルダ 10.LV3保存フォルダ
+#11.代替FLG(1:代替データ有り0:代替データ無し) 12.代替データパス
+cln                                                              |
+awk '$1!~/^#/&&$2=="'${jikan}'"'                                 |
+if [ ${file} != "_" ] ; then
+   awk '$1=="'${file}'"'
+else
+   cat -
+fi                                                               |
+sed 's/${sday}/'${sday}'/g;s/${yday}/'${yday}'/g;s/${nday}/'${nday}'/g;s/${filename}//g'  >${tmp}-filelist
+#1.表示ラベル 2.時間点 3.待ち終了時点 4.LV3へ保存FLG 5.RCVパス 6.RCVファイル 7.SEMパス 8.SEMファイル 9.LV2保存フォルダ 10.LV3保存フォルダ
+#11.代替FLG(1:代替データ有り0:代替データ無し) 12.代替データパス
+[ $(errchk ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+
+#//--------------------------仕入データ新:旧LOG作成 20180822 start-----------------------------
+cat ${tmp}-filelist                                              |
+#1.表示ラベル 2.時間点 3.待ち終了時点 4.LV3へ保存FLG 5.RCVパス 6.RCVファイル 7.SEMパス 8.SEMファイル 9.LV2保存フォルダ 10.LV3保存フォルダ
+#11.代替FLG(1:代替データ有り0:代替データ無し) 12.代替データパス
+delcol -c12   |
+#1.表示ラベル 2.時間点 3.待ち終了時点 4.LV3へ保存FLG 5.RCVパス 6.RCVファイル 7.SEMパス 8.SEMファイル 9.LV2保存フォルダ 10.LV3保存フォルダ
+#11.代替FLG(1:代替データ有り0:代替データ無し) 
+while read filename startjikan endjikan lv3flg rcvpass rcvfile sempass semfile lv2dir lv3dir repflg;do
+   waitflg=0
+
+   #//SEMファイルの到着を待つ
+   swait -f ${sempass}/${filename}${semfile} -T ${endjikan} || waitflg=1
+
+   #//LV2のディレクトリの整備
+   mkdir -p ${lv2d}/${lv2dir}/${sday}
+
+   if [ ${waitflg} -eq 0 -a ${repflg} -eq 1 ];then
+      cat ${tbld}/JIHA.DATA_MINIDATA_LOGIC                           |
+      # 1.ラベル 2.データ大分類CD 3.データ大分類 4.データ小分類CD 5.データ小分類 6.業務分類CD 7.業務分類 8.備考
+      awk '{if($1=="'${filename}'"){print "'${yday}'","_",$2,$4,0,$5,"〇","_","_","'$(date +%Y%m%d%H%M%S)'"};}' | gzip -f >>${lv3d}/UPDATEFLAG/${sday}.gz
+      # 1.対象日 2.拠点コード 3.データ対象番号(1:売上,2:仕入,3:在庫,4:マスタ,5:その他) 4.ミニデータ対象番号(1,2,3,4) 5.採用結果の番号(0:全店仕入データ;1:全店>仕入データ欠落）
+      # 6.採用結果の意味(0:全店仕入データ;1:全店仕入データ欠落） 7.イレギュラー結果（○,×） 8.要復旧(要;_) 9.イレギュラー情報（_,仕入欠落） 10.更新日時
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      #//RCV->LV2 丸コピー
+      cp ${rcvpass}/${filename}${rcvfile} ${lv2d}/${lv2dir}/${sday}/${filename}${rcvfile}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   elif [ ${waitflg} -eq 1 -a ${repflg} -eq 1 ];then
+      cat ${tbld}/JIHA.DATA_MINIDATA_LOGIC                           |
+      # 1.ラベル 2.データ大分類CD 3.データ大分類 4.データ小分類CD 5.データ小分類 6.業務分類CD 7.業務分類 8.備考
+      awk '{if($1=="'${filename}'"){print "'${yday}'","_",$2,$4,1,$5,"×","要","仕入欠落","'$(date +%Y%m%d%H%M%S)'"};}' | gzip -f >>${lv3d}/UPDATEFLAG/${sday}.gz
+      # 1.対象日 2.拠点コード 3.データ対象番号(1:売上,2:仕入,3:在庫,4:マスタ,5:その他) 4.ミニデータ対象番号(1,2,3,4) 5.採用結果の番号(0:全店仕入データ;1:全店>仕入データ欠落）
+      # 6.採用結果の意味(0:全店仕入データ;1:全店仕入データ欠落） 7.イレギュラー結果（○,×） 8.要復旧(要;_) 9.イレギュラー情報（_,仕入欠落） 10.更新日時
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+      #//LV2YDAY->LV2 丸コピー
+      [ -e ${lv2d}/${lv2dir}/${yday}/${filename}.${yday}.gz ] || ERROR_TOUCH
+      cp ${lv2d}/${lv2dir}/${yday}/${filename}.${yday}.gz ${lv2d}/${lv2dir}/${sday}/${filename}${rcvfile}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+   elif [ ${waitflg} -eq 0 -a ${repflg} -eq 0 ];then
+      cp ${rcvpass}/${filename}${rcvfile} ${lv2d}/${lv2dir}/${sday}/${filename}${rcvfile}
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+   else
+      ERROR_TOUCH
+   fi
+   [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+#//--------------------------仕入データ新:旧LOG作成 20180822 end-----------------------------
+
+   if [ ${lv3flg} -ne 0 ];then
+      #//LV3のディレクトリの整備
+      mkdir -p ${lv3d}/${lv3dir}/${filename}
+
+      #//LV2->LV3 丸コピー
+      cp ${lv2d}/${lv2dir}/${sday}/${filename}${rcvfile} ${lv3d}/${lv3dir}/${filename}/${sday}.gz
+      [ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+      echo ${filename}" : LV2へコピー済、LV3へコピー済"
+   else
+      #echo "LV2へコピー、LV3作成なし" >${tmp}-mess-info
+      echo ${filename}" : LV2へコピー済、LV3作成なし"
+   fi
+:;done
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_TOUCH
+
+#//------------------------------------------------------------------------
+#//終了処理
+#//------------------------------------------------------------------------
+#終了時刻の記録
+echo "${SMART_HOSTNAME} $(basename $0)_${sday}_${jikan}_${jobgroup} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT.${sday}
+touch ${semd}/$(basename $0)_${jikan}_${jobgroup}@${SMART_HOSTNAME}@END@${sday}
+
+#終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

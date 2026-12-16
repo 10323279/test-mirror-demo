@@ -1,0 +1,85 @@
+#!/bin/bash -xv
+#
+# job_MDREADERROR >> MD取込エラーファイル転送
+# Usage : job_MDREADERROR [<YYYYMMDD>]
+#
+# Written by luhuabin /Date : 20180315
+
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+sname=$(basename $0)
+errdir=/opt/TCMD/osysif/error
+#ftpip=10.100.2.138  #10.2.7.181
+#ftpuser=sks_tmd     #pcr_tmd
+#ftppwd=__REDACTED__ #pcr_tmd@2015
+ftpdir=MDREADERROR
+svname=sdhsumsmt01
+gcsdir=gs:snd-trc-dwh-prd/SDHSUMSMT01/RCV/FTP/MDREADERROR
+
+# 起動引数チェック
+# ディフォルト日付：当日
+if [ $# -eq 0 ];then
+  sday=$(date +%Y%m%d)
+elif [ $# -eq 1 ]; then
+  sday=$1
+else
+  echo "Usage: ${sname} [<YYYYMMDD>]"
+  exit 1
+fi;
+#sday=20180314
+
+sshpass -p __REDACTED__ scp -pr tcmd@10.2.3.170:${errdir}/${sday} ${errdir}/
+
+# エラーファイルリスト取得
+find ${errdir}/${sday} -type f -size +10c                       >${tmp}-filelist
+if [ ! -s ${tmp}-filelist ]; then
+  echo "エラーファイルがありません。"
+  rm -rf ${tmp}*
+  exit 0
+fi
+
+# 一時ディレクトリ作成
+mkdir -p ${tmp}
+
+# エラーファイルコピー、名前変更
+cat ${tmp}-filelist                                                            |
+#ファイルパス
+xargs stat -c '%n %y'                                                          |
+#ファイルパス　更新日時　更新時刻　UTCタイムゾーン
+awk '{print $1,substr(gensub(/-/,"","g",$2)gensub(/:/,"","g",$3),1,14)}'       |
+#ファイルパス　更新時間(YYYYMMDDHHMMSS)
+while read fpath mtime; do
+  cp ${fpath} ${tmp}/${mtime}-$(basename ${fpath})
+: ; done
+
+
+# FTP転送用スクリプト
+#cat << EOF > $tmp-ftpcmd
+#user ${ftpuser} ${ftppwd}
+#cd ${ftpdir}
+#lcd ${tmp}
+#bin
+#mput *
+#quit
+#EOF
+
+# FTP転送
+#ftp -i -n -v ${ftpip} < $tmp-ftpcmd > ${tmp}-ftpret 2>${tmp}-ftperr
+
+# FTP転送エラーチェック
+#if [ -s ${tmp}-ftperr ]; then
+#  cat ${tmp}-ftperr
+#  exit 1
+#fi
+
+#GCSへ転送
+rclone copy -v ${tmp} ${gcsdir}/
+[ $? -eq 0 ] || { touch $tmp-ERROR ; echo "[ERROR]:送信失敗した"  ;continue ; }
+
+docker exec -i cloud-syukei /bin/bash -c 'cd /usr/local/gcscopy && ./startup.sh "'${gcsdir}'" "'${svname}'" "'${ftpdir}'"' < /dev/null
+[ $? -eq 0 ] || { touch $tmp-ERROR ; echo "[ERROR]:送信失敗した"  ;continue ; }
+
+# 転送結果出力
+rm -rf ${tmp}*
+
+exit 0
+

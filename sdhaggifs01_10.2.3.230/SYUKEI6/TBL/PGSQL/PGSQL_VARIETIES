@@ -1,0 +1,31 @@
+DELETE FROM SCHEMA.varieties AS bpi
+WHERE EXISTS(
+             SELECT *
+             FROM rcv_coresaver.wrk_varieties  wdi
+             WHERE bpi.departmentcd = wdi.departmentcd
+             AND bpi.subdeptcd = wdi.subdeptcd
+             AND bpi.varietycd = wdi.varietycd
+);
+
+INSERT INTO SCHEMA.varieties
+SELECT
+        departmentcd
+        ,subdeptcd
+        ,varietycd
+	,varietyname
+	,varietyname_read
+	,varietyname_abbr
+	,isstockcontrolled
+	,attrgroupcd
+	,maxmarkuprate
+	,minmarkuprate
+	,innerqtyalerttype
+	,maxorderqty
+        ,author
+        ,maintainer
+        ,registered
+        ,modified
+FROM
+    rcv_coresaver.wrk_varieties
+WHERE
+    delflag = 0 ;

@@ -1,0 +1,209 @@
+#!/bin/bash -xv
+#
+# POMPAMAKE.DAY.CHARGLIST.GET >>> チャージデータリスト取得
+#
+# Usage : POMPAMAKE.DAY.CHARGLIST.GET [YYYYMMDD]
+#
+# Written by : 10058798 / Date : 2020/12/24
+# Modified by : 2200837 / Date : 2025/10/31  10.100.0.149から集計3へ移行対応
+
+HOME=/home/trial
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d)_$(date +%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG
+semd=${HOME}/SEMAPHORE
+excelpath=${HOME}/AP/CHARGEDATA/XML
+lv3d=/SYUKEI3/LV3
+rcv=/RCV/DATA
+tbld=/SYUKEI3/TBL
+shld=$(cd `dirname $0`; pwd)
+
+#引数チェック
+if [ $# -eq 0 ] ; then
+   sday=$(date +%Y%m%d)                     #当日
+else
+   sday=$1
+fi
+
+# 開始時刻の記録
+echo "${HOSTNAME} $(basename $0) START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+    touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}
+    #rm -rf ${tmp}-*
+    exit 1
+}
+
+#/////////////////////////////////////////////////////////////////////////
+# 処理部
+#/////////////////////////////////////////////////////////////////////////
+ureday=$(sdate ${sday}/-1)
+mkdir -p ${tmp}-JNL
+
+##電子マネーファイルチェック
+[ -e ${lv3d}/DENSIMONEY/${ureday}.gz ] || ERROR_EXIT
+[ -e ${rcv}/DEBIT_${sday} ] || ERROR_EXIT
+[ -e ${rcv}/DEBITSIMETIME_${sday} ] || ERROR_EXIT
+
+cat ${rcv}/DEBITSIMETIME_${ureday}                                             |
+#:店コード 2:レジNo. 3:取引日付 4:取引日付+1 5:取引時刻
+awk '{print $1,$2,$3=="'${sday}'"?$3:$4,$4,$5}'                                |
+#:店コード 2:レジNo. 3:取引日付 4:取引日付+1 5:取引時刻
+cat - ${rcv}/DEBITSIMETIME_${sday}                                             |
+#:店コード 2:レジNo. 3:取引日付 4:取引日付+1 5:取引時刻
+awk '{print $1,$2,$3,$4,substr($5,0,2)":"substr($5,3,2)}'                       >${tmp}-simeTime
+#:店コード 2:レジNo. 3:取引日付 4:取引日付+1 5:取引時刻
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+##レジ〆時点がないと、デフォルト設定
+touchi '0 0 0 0 _' ${tmp}-simeTime
+#:店コード 2:レジNo. 3:取引日付 4:営業日 5:取引時刻
+
+##デビット金額
+cat ${rcv}/DEBIT_${sday}                                                       |
+#1.店CD 2.レジNo 3.取引No 4.取引日付 5.時刻 6.営業日 7.金額
+delcol -c5                                                                     |
+#1:店コード 2:レジNo. 3:取引一連No. 4:取引日付 5:営業日 6:金額
+sdate 4d/+1                                                                    |
+#1:店コード 2:レジNo. 3:取引一連No. 4:取引日付 5:取引日付+1 6:営業日 7:金額
+awk '{print $1,$2,$3,$4=="'${ureday}'"?$4:$5,$6,$7}'                            >${tmp}-debitoCharg
+#1:店コード 2:レジNo. 3:取引一連No. 4:取引日付 5:営業日 6:金額
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+touchi '0 0 0 0 0 0' ${tmp}-debitoCharg
+#1:店コード 2:レジNo. 3:取引一連No. 4:取引日付 5:営業日 6:金額
+
+##電子マネー取得
+zcat ${lv3d}/DENSIMONEY/${ureday}.gz                                           |
+#1:売上日付 2:店舗コード 3:レジ番号 4:レシートNO 5:レシートID 6:履歴先頭ID 7:売上時刻
+#8:取消フラグ(ヘッダ) 9:返品フラグ(ヘッダ) 10:取引結果 11:顧客コード 12:担当者コード 13:営業日
+#14:チャージ金額 15:削除フラグ 16:登録日 17:登録時分秒 18:登録者コード 19:登録機能コード
+#20:登録操作コード 21:財務計上日
+selcol -c2,3 -c1 -c13 -c4 -c7 -c11 -c14                                        |
+#1:店コード 2:レジNo. 3:売上日付 4:営業日 5:レシートNO 6:売上時刻 7:顧客コード 8:チャージ金額
+substr -c7.4                                                                   |
+ssort -k1,5                                                                    |
+hrjoin_default -k1,4 -i_ -M5 <(ssort -k1,4 ${tmp}-simeTime) -                  |
+#1:店コード 2:レジNo. 3:売上日付 4:営業日 5:取引時刻 6:レシートNO 7:売上時刻 8:顧客コード
+#9:チャージ金額
+selcol -c1,2 -c6 -c3,5 -c7,9                                                   |
+#1:店コード 2:レジNo. 3:レシートNO 4:売上日付 5:営業日 6:取引時刻 7:売上時刻 8:顧客コード
+#9:チャージ金額
+hrjoin_default -k1,5 -i0 -M6 <(ssort -k1,5 ${tmp}-debitoCharg) -               |
+#1:店コード 2:レジNo. 3:レシートNO. 4:売上日付 5:営業日 6:金額(デビット) 7:取引時刻
+#8:売上時刻 9:顧客コード 10:チャージ金額
+awk '{print $1,$4,$2,$7,substr($8,0,2)":"substr($8,3,2),$3,$5,$9,$10,$6,       \
+            $4==$5?0:1}'                                                       |
+#1:店舗コード	2:売上日付 3:レジ番号	4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額 11:レジ〆区分
+sort -k11,11 -k1,3 -k6,6                                                       >${tmp}-all
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+###レジ〆後～23時59分
+echo 店舗コード 店舗名 売上日付 レジ番号 レジ〆時刻 売上時刻 取引No 営業日 顧客コード チャージ金額 \
+     デビットチャージ金額                                                            >${tmp}-simeheader
+
+selrow -e '$2!=$7' ${tmp}-all                                                  |
+#1:店舗コード 2:売上日付 3:レジ番号 4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額 11:レジ〆区分
+awk '{print $0,substr($2,0,4)"/"substr($2,5,2)"/"substr($2,7,2),               \
+            substr($7,0,4)"/"substr($7,5,2)"/"substr($7,7,2)}'                 |
+#1:店舗コード 2:売上日付 3:レジ番号 4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額 11：レジ〆区分 12:売上日付 13:営業日
+selcol -c1 -c12 -c3,6 -c13 -c8,10                                              |
+#1:店舗コード 2:売上日付 3:レジ番号 4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額
+hrjoin -i_ -k1 <(kuniq -k1,2 ${tbld}/BRANCH)                                   |
+#1:店舗コード 2:店舗名 3:売上日付 4:レジ番号 5:レジ〆時刻 6:売上時刻 7:取引No 8:営業日
+#9:顧客コード 10:チャージ金額 11:デビットチャージ金額
+cat ${tmp}-simeheader -                                                        |
+sed 's/ /,/g;s/_//g'                                                           |
+nkf -sxLw                                                                      >${tmp}-JNL/【レジ〆後】チャージデータ_${ureday}.csv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+###集計データ
+selcol -c11 -c1,2 -c7 -c3 -c9,10 ${tmp}-all                                    |
+#1:レジ〆区分 2:店舗コード 3:売上日付 4:営業日 5:レジ番号 6:チャージ金額 7:デビットチャージ金額
+ssort -k1,5                                                                    |
+sumup -k1,5 -c6,7                                                              |
+insif -e '$1==0' -T'レジ〆前' -F'レジ〆後'                                          |
+#1:レジ〆区分 2:店舗コード 3:売上日付 4:営業日 5:レジ番号 6:チャージ金額 7:デビットチャージ金額
+#8:レジ〆区分名
+awk '{print $0,substr($3,0,4)"/"substr($3,5,2)"/"substr($3,7,2),               \
+            substr($4,0,4)"/"substr($4,5,2)"/"substr($4,7,2)}'                 |
+#1:レジ〆区分 2:店舗コード 3:売上日付 4:営業日 5:レジ番号 6:チャージ金額 7:デビットチャージ金額
+#8:レジ〆区分名 9:売上日付 10:営業日
+selcol -c8 -c2 -c9,10 -c5,7                                                    |
+#1:レジ〆区分 2:店舗コード 3:売上日付 4:営業日 5:レジ番号 6:チャージ金額 7:デビットチャージ金額
+hrjoin -i_ -k2 <(kuniq -k1,2 ${tbld}/BRANCH)                                   >${tmp}-sum
+#1:レジ〆区分 2:店舗コード 3:店舗名 4:売上日付 5:営業日 6:レジ番号 7:チャージ金額 8:デビットチャージ金額
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#0時～23時59分
+echo 店舗コード 店舗名 売上日付 レジ番号 レジ〆時刻 売上時刻 取引No 営業日 顧客コード チャージ金額 \
+    デビットチャージ金額 レジ〆区分                                                     >${tmp}-header
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+   
+insif -e '$11==0' -T'レジ〆前' -F'レジ〆後' ${tmp}-all                             |
+#1:店舗コード 2:売上日付 3:レジ番号 4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額 11:レジ〆区分 12:レジ〆区分名
+awk '{print $0,substr($2,0,4)"/"substr($2,5,2)"/"substr($2,7,2),               \
+        substr($7,0,4)"/"substr($7,5,2)"/"substr($7,7,2)}'                     |
+#1:店舗コード  2:売上日付 3:レジ番号 4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額 11:レジ〆区分 12:レジ〆区分名 13:売上日付 14:営業日
+selcol -c1 -c13 -c3,6 -c14 -c8,10 -c12                                         |
+#1:店舗コード 2:売上日付 3:レジ番号 4:レジ〆時刻 5:売上時刻 6:取引No 7:営業日 8:顧客コード
+#9:チャージ金額 10:デビットチャージ金額
+hrjoin -i_ -k1 <(kuniq -k1,2 ${tbld}/BRANCH)                                   |
+#1:店舗コード 2:店舗名 3:売上日付 4:レジ番号 5:レジ〆時刻 6:売上時刻 7:取引No 8:営業日
+#9:顧客コード 10:チャージ金額 11:デビットチャージ金額
+cat ${tmp}-header -                                                            |
+sed 's/ /,/g;s/_//g'                                                           |
+nkf -sxLw                                                                      >${tmp}-JNL/【全件】チャージデータ_${ureday}.csv
+[ $(errchk  ${PIPESTATUS[@]}) -eq 0 ] || ERROR_EXIT
+
+#成果物出力
+filename='【集計】チャージデータ_'${ureday}
+:>$tmp-script
+sheetno=1
+
+datacnt=$(($(rowc ${tmp}-sum)+2))
+echo FILLDATA ${sheetno} B3 ${tmp}-sum                                        >>$tmp-script
+echo SHEETNAME ${sheetno} '集計データ'                                           >>$tmp-script
+i=2
+while [ ${i} -le 9 ];do      
+  echo COPYSTYLE ${sheetno} 3,${i} 4,${i}:${datacnt},${i}                     >>$tmp-script
+  i=$((${i}+1))
+:;done
+
+mkExcel -t${excelpath}/チャージデータ.xlsx -o${tmp}-JNL/${filename}.xlsx -S$tmp-script
+[ $? -eq 0 ] || ERROR_EXIT
+
+##メール送信
+shl=POMPAMAKE.DAY.CHARGLIST.MAIL.SEND
+${shld}/${shl} ${tmp} ${ureday}
+[ $? -eq 0 ]||ERROR_EXIT
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0) END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}
+
+# 終了
+rm -rf ${tmp}-* &>/dev/null
+exit 0

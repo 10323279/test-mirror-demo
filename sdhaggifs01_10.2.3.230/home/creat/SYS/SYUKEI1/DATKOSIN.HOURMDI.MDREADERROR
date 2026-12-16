@@ -1,0 +1,100 @@
+#!/bin/bash -xv
+#
+# DATKOSIN.HOURSEISEN.HOURMDI.MDREADERROR >> MD取込エラーファイルLV2データの保管
+# Usage : DATKOSIN.HOURMDI.MDREADERROR [<YYYYMMDD> <HH>]
+#
+# Written by luhuabin /Date : 20180315
+
+# 走行ログの記録
+echo   "${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$" &> /dev/null
+exec 2> ${HOME}/LOG/LOG.$(basename $0).$(date +%Y%m%d_%H%M%S)_$$
+
+#/////////////////////////////////////////////////////////////////////////
+# 初期設定
+#/////////////////////////////////////////////////////////////////////////
+# パスの定義
+export PATH=/home/SMART:/home/SMART_TRIAL:/usr/local/bin:${PATH}
+export LANG=ja_JP.UTF-8
+
+# 変数の定義
+tmp=/tmp/$$-$(basename $0)_$(date +%Y%m%d%H%M%S)
+logd=${HOME}/LOG                                     # ログディレクトリ
+semd=${HOME}/SEMAPHORE                               # セマフォディレクトリ
+sname=$(basename $0)
+
+dir=MDREADERROR                                       # エラーファイルディレクトリ
+dir_asn=MDREADERROR_ASN
+asn_api=TMODI0030
+jobgrp=SYUKEI1
+lv2d=/${jobgrp}/LV2
+rcvd=/RCV/FTP/${dir}
+
+# ディフォルト日付：当日
+if [ $# -eq 0 ];then
+  sday=$(date +%Y%m%d)
+  hh=$(date +%H)
+elif [ $# -eq 2 ]; then
+  sday=$1
+  hh=$2
+else
+  echo "Usage: ${sname} [<YYYYMMDD> <HH>]"
+  exit 1
+fi;
+
+# エラー時の終了処理定義
+ERROR_EXIT(){
+ touch ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+ exit 1
+}
+NORMAL_EXIT(){
+  echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+  touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+  rm -rf ${tmp}*
+  exit 0
+}
+
+# 前回セマフォの消去
+rm -rf ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}  \
+       ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}    \
+       ${semd}/$(basename $0).${HOSTNAME}.ERROR.${sday}_${hh}
+
+# 起動時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} START $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.START.${sday}_${hh}
+
+
+#/////////////////////////////////////////////////////////////////////////
+# データの整理保管
+#/////////////////////////////////////////////////////////////////////////
+[ $(ls -1 ${rcvd}/* |rowc) -eq 0 ] && NORMAL_EXIT
+
+sudo chmod 664 ${rcvd}/*
+[ $? -eq 0 ] || ERROR_EXIT
+
+mkdir -p ${lv2d}/${dir}/${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+mkdir -p ${lv2d}/${dir_asn}/${sday}
+[ $? -eq 0 ] || ERROR_EXIT
+
+if [ $(ls -1 ${rcvd}/* |rowc ) -ne 0 ]; then
+  mv ${rcvd}/* ${lv2d}/${dir}/${sday}
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+# ASN取込エラーファイル移動
+if [ $(ls -1 ${lv2d}/${dir}/${sday}/*${asn_api}* |rowc ) -ne 0 ]; then
+  mv ${lv2d}/${dir}/${sday}/*${asn_api}* ${lv2d}/${dir_asn}/${sday}/
+  [ $? -eq 0 ] || ERROR_EXIT
+fi
+
+#/////////////////////////////////////////////////////////////////////////
+# 終了処理
+#/////////////////////////////////////////////////////////////////////////
+# 終了時刻の記録
+echo "${HOSTNAME} $(basename $0)_${sday}_${hh} END $(date +%Y%m%d%H%M%S)" >> ${logd}/UPCNT
+touch ${semd}/$(basename $0).${HOSTNAME}.END.${sday}_${hh}
+
+# 終了
+rm -rf ${tmp}*
+exit 0

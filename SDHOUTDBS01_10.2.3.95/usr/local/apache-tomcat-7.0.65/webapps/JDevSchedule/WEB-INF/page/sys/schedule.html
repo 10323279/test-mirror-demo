@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>発注スケジュール</title>
+#parse("sys/header.html")
+</head>
+<body>
+<div id="rrapp" v-cloak>
+    <div v-show="showList">
+		<div class="grid-btn">
+			<div class="form-group col-sm-1">
+				<input type="text" class="form-control" v-model="q.vendorCode" oninput="this.value=this.value.replace(/[^\d]/g,'')" 
+				onafterpaste="this.value=this.value.replace(/[^\d]/g,'')" placeholder="ベンダーCD">
+			</div>
+			<div class="form-group col-sm-1">
+				<input type="text" class="form-control" v-model="q.storeCode" oninput="this.value=this.value.replace(/[^\d]/g,'')" 
+                onafterpaste="this.value=this.value.replace(/[^\d]/g,'')" placeholder="店舗CD">
+			</div>
+			<a class="btn btn-default" @click="query"><i class="fa fa-search"></i>&nbsp;検索</a>
+			<a class="btn btn-default" @click="add"><i class="fa fa-plus"></i>&nbsp;新規</a>
+			<a class="btn btn-default" @click="update"><i class="fa fa-pencil-square-o"></i>&nbsp;編集</a>
+			<a class="btn btn-default" @click="del"><i class="fa fa-trash-o"></i>&nbsp;削除</a>
+			<a class="btn btn-default" @click="down"><i class="fa fa-download"></i>&nbsp;FMT出力</a>
+			<a class="btn btn-default" @click="upload"><i class="fa fa-file"></i>&nbsp;一括新規</a>
+            <div style="display: none">
+                <input type="file" name="xlfile" id="xlf"  contentEditable="false" 
+                       accept="application/vnd.ms-excel" @change="onxlfClick"/>
+<!--                        accept="application/vnd.ms-excel" onchange="onxlfClick(this)"/> -->
+				<a href="" download="ordscheds.xls" id="hf"></a>
+            </div>			
+		</div>
+	    <table id="jqGrid"></table>
+	    <div id="jqGridPager"></div>
+    </div>
+    
+    <div v-show="!showList" class="panel panel-default">
+		<div class="panel-heading">{{title}}</div>
+		<form class="form-horizontal">
+			<div class="form-group">
+			   	<div class="col-sm-2 control-label">ベンダーCD</div>
+			   	<div class="col-sm-10">
+			      <input type="text" class="form-control" v-model="schedule.vender" 
+			      	:disabled="optionFlag" oninput="this.value=this.value.replace(/[^\d]/g,'')" 
+                    onafterpaste="this.value=this.value.replace(/[^\d]/g,'')" placeholder="ベンダーCD"/>
+			    </div>
+			</div>
+			<div class="form-group">
+			   	<div class="col-sm-2 control-label">店CD</div>
+			   	<div class="col-sm-10">
+			      <input type="text" class="form-control" v-model="schedule.branchcode" 
+			      	:disabled="optionFlag" oninput="this.value=this.value.replace(/[^\d]/g,'')" 
+                    onafterpaste="this.value=this.value.replace(/[^\d]/g,'')" placeholder="店CD"/>
+			    </div>
+			</div>
+<!-- 			<div class="form-group">
+			   	<div class="col-sm-2 control-label">曜日CD</div>
+			   	<div class="col-sm-10">
+			      <input type="text" class="form-control" v-model="schedule.weekday" readonly/>
+			    </div>
+			</div> -->
+			<div class="form-group">
+			   	<div class="col-sm-2 control-label">曜日名</div>
+			   	<div class="col-sm-10">
+			   		<select class="form-control sel_name"　v-model="schedule.weekday"　:disabled="optionFlag">
+			   			<option v-for="option in options" :value="option.value">
+			   			{{option.text}}
+			   			</option>
+			   		</select>
+			    </div>
+			</div>
+			<div class="form-group">
+			   	<div class="col-sm-2 control-label">配達日</div>
+			   	<div class="col-sm-10">
+				   	<input type="text" class="form-control" v-model="schedule.deliveryDays" oninput="this.value=this.value.replace(/[^\d]/g,'')" 
+                        onafterpaste="this.value=this.value.replace(/[^\d]/g,'')" placeholder="deliveryDays"/>
+				</div>
+			</div>
+			<div class="form-group">
+				<div class="col-sm-2 control-label"></div> 
+				<input type="button" class="btn btn-primary" @click="saveOrUpdate" value="登録"/>
+				&nbsp;&nbsp;<input type="button" class="btn btn-warning" @click="reload" value="戻る"/>
+			</div>
+		</form>
+	</div>
+</div>
+
+<script src="${rc.contextPath}/js/sys/schedule.js?_${date.systemTime}"></script>
+</body>
+</html>

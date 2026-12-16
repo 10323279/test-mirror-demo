@@ -1,0 +1,158 @@
+#!/usr/bin/python3
+# coding: utf-8
+
+# pubsub からsemaのメッセージを受信する
+# 指定されたSubscriptionが存在しない場合
+# 自動作成を行う
+from google.cloud import pubsub_v1
+import signal, sys, getopt, re
+import datetime, time
+import os
+import json
+import concurrent
+import time
+
+#ユーザーより終了の場合
+def allterm(num, frame) :
+    sys.exit(1)
+signal.signal(signal.SIGINT, allterm)
+signal.signal(signal.SIGTERM, allterm)
+
+def show_help_and_exit():
+    print("subsema -t <Topic> -s<セマフォ名> -T<タイムアウト時間:デファクトは2359>", file=sys.stderr)
+    print("version: 20190822a", file=sys.stderr)
+    print("*readsemaは頻繁に発送されたセマフォ対応できないためsubsemaに利用してほしい", file=sys.stderr)
+    sys.exit(1)
+
+class Credential(object):
+    def __init__(self):
+        if "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ:
+            raise Exception("GOOGLE_APPLICATION_CREDENTIALS環境変数が設定されていませんでした")
+        self._crediential_file = os.environ["GOOGLE_APPLICATION_CREDENTIALS"]
+        self._project = None
+
+    def load(self):
+        with open(self._crediential_file, 'r') as f:
+            data = json.load(f)
+            self._project = data["project_id"]
+    def project(self):
+        return self._project
+
+
+class TimeOutError(Exception):
+    pass
+
+class SemaWait(object):
+    def __init__(self, credential, topic, sema, timeout=2359):
+        self._wait_sema = sema
+        self._timeout = timeout
+        self._topic = topic
+        self._credential = credential
+        self._subscriber = pubsub_v1.SubscriberClient()
+        self._hostname = os.environ["HOSTNAME"]
+        if not self._hostname:
+            raise Exception("$HOSTNAME設定されていません")
+        # The `subscription_path` method creates a fully qualified identifier
+        # in the form `projects/{project_id}/subscriptions/{subscription_name}`
+        self._subscription_name = "%s-%s" % (self._topic, self._hostname)
+        self._subscription_path = self._subscriber.subscription_path(
+              self._credential.project(), self._subscription_name)
+        
+        #topic path
+        publisher = pubsub_v1.PublisherClient()
+        topic_path = publisher.topic_path(self._credential.project(), self._topic)
+        print("info: topic: %s" % topic_path, file=sys.stderr)
+        subscriptions = [ subscription for subscription in publisher.list_topic_subscriptions(topic_path) ]
+        #subscriptionの作成
+        if self._subscription_path not in subscriptions:
+            print("info: create subscription: %s" % self._subscription_name, file=sys.stderr)
+            self._subscriber.create_subscription(self._subscription_path, topic_path)
+        print("info: use subscription: %s" % self._subscription_name, file=sys.stderr)
+        print("info: timeout: %d" % self._timeout, file=sys.stderr)
+        
+        self._received = False
+        self._data = []
+    def data(self):
+        return self._data
+    def callback(self, message):
+        try:
+            data = json.loads(message.data)
+            if data['jsonPayload']['record_type'] == 'SEMA' \
+                  and (self._wait_sema == '*' or data['jsonPayload']['sema'] == self._wait_sema):
+                    self._received = True 
+                    self._data.append(json.dumps(data['jsonPayload'], ensure_ascii=False))
+                    print("info: received sema: %s" % self._wait_sema, file=sys.stderr);
+                    message.ack()
+        except:
+            message.ack()
+            pass
+
+    def do_wait(self):
+        future = self._subscriber.subscribe(self._subscription_path, callback=self.callback)
+        while True:
+            try:
+                future.result(timeout=10)
+            except concurrent.futures.TimeoutError:
+                #タイムアウト確認
+                now = datetime.datetime.now()
+                if now.hour * 100 + now.minute >= self._timeout:
+                    raise TimeOutError
+                    break
+            except KeyboardInterrupt:
+                future.cancel()
+                raise Exception("中断されました")
+            if self._received:
+                break
+        if self._received:
+            return True
+        return False
+   
+def get_opts():
+    #引数処理
+    sema_name= ''
+    topic = ''
+    timeout = 2359
+    opts, args = getopt.getopt(sys.argv[1:], 'ht:s:T:')
+    #オプションチェック
+    for x, y in opts:
+        if x == '-h':
+            show_help_and_exit()
+        elif x == '-t':
+            topic = y 
+        elif x == '-s':
+            sema_name = y
+        elif x == '-T':
+            timeout = y
+
+    if not topic:
+        show_help_and_exit()
+
+    if not sema_name:
+        sema_name = '*'
+
+    try:
+        timeout = int(timeout)
+        if timeout > 2359 or timeout <= 0:
+            show_help_and_exit()
+    except:
+        show_help_and_exit()
+    return (topic, sema_name, timeout)
+
+topic, sema_name, timeout = get_opts()
+try:
+    #credential
+    c = Credential()
+    c.load()
+    print("info: gcp project: %s" % c._project, file=sys.stderr)
+    s = SemaWait(c, topic, sema_name, timeout)
+    if s.do_wait():
+        for row in s.data():
+            print(row)
+except TimeOutError:
+    print("info: %s" % "wait sema timeout", file=sys.stderr)
+    exit(2)
+except Exception as e:
+    print("error: %s" % e, file=sys.stderr)
+    exit(1)
+
+exit(0)

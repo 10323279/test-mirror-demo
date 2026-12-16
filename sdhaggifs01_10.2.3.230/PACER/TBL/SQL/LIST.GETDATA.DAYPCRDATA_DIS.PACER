@@ -1,0 +1,2 @@
+#1:保存ファイル名 2:SQL文 3:サーバ 4:ユーザ 5:パス 6:データベース 7:DB区分(SQL/PG) 8：保存フォルダー名 9：システム区分 10:備考
+DISCOUNTLABELLOG_REASON PROC_DISCOUNTLABLE_DISCOUNTLABELLOG_REASON 10.2.4.90 syncuser __REDACTED__ pacer PG DISCOUNTLABLE 値下ラベル 値下げ履歴

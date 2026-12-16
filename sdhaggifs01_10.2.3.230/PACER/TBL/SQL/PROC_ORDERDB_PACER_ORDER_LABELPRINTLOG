@@ -1,0 +1,17 @@
+SELECT branchcd, 
+        id, 
+        printflag, 
+        productcd, 
+        varietycd, 
+        shelfno, 
+        stage, 
+        range,
+        face, 
+        author,
+        maintainer, 
+        to_char(registered, 'yyyymmddHH24MISS') as registered, 
+        to_char(modified, 'yyyymmddHH24MISS') as modified, 
+        to_char(registeredbk, 'yyyymmddHH24MISS') as registeredbk 
+  FROM orderdb.pacer_order_labelprintlog
+     where registeredbk>=to_date(to_char(('${YYYYMMDD}'::timestamp +'-1 day'),'yyyy-mm-dd'),'yyyy-mm-dd')
+ AND 	registeredbk<to_date(to_char('${YYYYMMDD}'::timestamp,'yyyy-mm-dd'),'yyyy-mm-dd');
